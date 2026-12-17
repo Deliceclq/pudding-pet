@@ -11,7 +11,7 @@ const services = {
 };
 
 // 每行依次为城市、商圈、昵称、照片、介绍、特长、评分、服务次数、距离、喂猫和遛狗单价、休息日。
-const people = [
+let people = [
   ['上海','徐汇区','柚子姐姐','ginger','慢慢等，胆小的猫咪也会主动蹭过来。','擅长怕生猫',4.98,186,0.8,39,0,1],
   ['上海','静安区','阿木同学','walk','陪狗狗走熟悉的路，留点时间闻花草。','大犬经验',4.96,143,1.2,0,49,2],
   ['上海','长宁区','小满和豆包','white','养了两猫一狗，熟悉每只毛孩的小习惯。','多宠家庭',5,208,1.6,45,55,4],
@@ -29,6 +29,19 @@ const people = [
 const cities = [...new Set(people.map(p => p.city))];
 const find = id => people.find(p => p.id === id);
 const state = { city: cities[0], kind: 'all', date: '', sort: 'default' };
+let liveSitters = [];
+async function loadApprovedSitters() {
+  try {
+    const response = await fetch('/api/sitters?city=' + encodeURIComponent(state.city), {cache:'no-store'});
+    if (!response.ok) return;
+    const result = await response.json();
+    liveSitters = result.items || [];
+    if (!liveSitters.length) return;
+    const existing = people.filter(p => !p.live);
+    people = existing.concat(liveSitters.map(p => ({...p, id:'live-'+p.id.slice(0,8), live:true, rating:0, count:0, km:0, tag:'审核通过', off:7, cat:p.catPrice||0, dog:p.dogPrice||0, bio:p.experience || '审核通过的本地喂养师。'})));
+    render();
+  } catch { /* 首页仍可使用示例数据。 */ }
+}
 const guestKey = 'pudding.pet.favorites.v1';
 let storageKey = guestKey;
 const favorites = new Set();
@@ -71,9 +84,10 @@ function tags(p) {
 }
 
 function card(p, index) {
+  const photo = p.live ? './images/logo.svg' : './images/' + p.id + '.jpg';
   return `<article class="card">
     <button type="button" class="photo" tabindex="-1" data-profile="${p.id}" aria-label="查看${p.name}资料">
-      <img src="./images/${p.id}.jpg" width="870" height="510" ${index > 2 ? 'loading="lazy"' : ''} alt="">
+      <img src="${photo}" width="870" height="510" ${index > 2 ? 'loading="lazy"' : ''} alt="">
     </button>
     <button class="like" data-fav="${p.id}" aria-label="收藏${p.name}" aria-pressed="${favorites.has(p.id)}">${icon('heart')}</button>
     <div class="info">
@@ -137,7 +151,7 @@ function updateLikes() {
 function showSaved() {
   const entries = [...favorites].map(id => {
     const p = find(id);
-    return `<div class="entry"><button data-profile="${p.id}"><img src="./images/${p.id}.jpg" alt="">
+    return `<div class="entry"><button data-profile="${p.id}"><img src="${p.live ? './images/logo.svg' : './images/' + p.id + '.jpg'}" alt="">
       <span>${p.name}<small>${p.city} · ${p.area}</small></span></button>
       <button data-fav="${p.id}" aria-label="移除${p.name}">移除</button></div>`;
   }).join('');
@@ -145,12 +159,13 @@ function showSaved() {
 }
 
 function showProfile(p) {
+  const photo = p.live ? './images/logo.svg' : './images/' + p.id + '.jpg';
   openPanel(p.name, `
-    <img class="dialog-pic" src="./images/${p.id}.jpg" alt="">
+    <img class="dialog-pic" src="${photo}" alt="">
     <div class="row">${meta(p)}<span class="distance">${p.city} · ${p.area}</span></div>
     <p>${p.bio}</p>${tags(p)}
     ${kinds(p).map(k => `<h3>${services[k].name} · ¥${p[k]} / 次</h3><p>${services[k].plan}</p>`).join('')}
-    <p class="tips">每次约 30 分钟，${offDay(p)}休息。资料和档期仅供演示。</p>
+    <p class="tips">每次约 30 分钟。资料来自审核通过的喂养师，可在个人中心发布照护需求。</p>
     <div class="panel-actions"><button class="secondary" data-fav="${p.id}" aria-pressed="${favorites.has(p.id)}">${favorites.has(p.id) ? '已收藏' : '收藏'}</button>
     <button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button></div>`);
 }
@@ -291,3 +306,4 @@ document.addEventListener('click', event => {
 
 render();
 updateLikes();
+loadApprovedSitters();

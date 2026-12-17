@@ -8,6 +8,7 @@ const memberCenter = (() => {
   const form = $('#member-form');
   const homeTitle = document.title;
   const titles = { '#me': '个人中心', '#pets': '我的宠物', '#sitter': '申请成为喂养师' };
+  titles['#requests'] = '照护需求';
   const paths = Object.keys(titles);
   const species = { cat: '猫咪', dog: '狗狗', other: '其他' };
   const avatars = { cat: '猫咪', dog: '狗狗', paw: '爪印', logo: '布丁' };
@@ -146,7 +147,7 @@ const memberCenter = (() => {
           <li><strong>介绍照护经验</strong><p>说说你照顾过哪些宠物，如何应对它们怕生或紧张的情况。</p></li>
           <li><strong>查看审核进度</strong><p>申请提交给站点管理员审核，结果会显示在这里。</p></li>
         </ol>`}
-      <p class="privacy-note">申请资料仅用于审核。当前不收集身份证件，也未开放真实接单或结算。</p>
+      <p class="privacy-note">申请资料仅用于审核。当前不收集身份证件，也未开放在线支付或收入结算。</p>
       <div class="apply-buttons">
         ${s === 'pending' ? '<button class="remove" data-action="withdraw">撤回申请</button>' : ''}
         ${s === 'approved' ? '' : `<button class="member-cta" data-action="apply">${s === 'pending' ? '修改申请' : a ? '重新申请' : '填写申请'} ${icon('arrow')}</button>`}
@@ -154,11 +155,56 @@ const memberCenter = (() => {
     </section>`;
   }
 
+  const requestStates = {open:'待接单',matched:'待服务',in_progress:'服务中',completed:'已完成',cancelled:'已取消'};
+  const offerStates = {pending:'待确认',accepted:'已确认',rejected:'未选中',withdrawn:'已撤回'};
+  const serviceName = {cat:'上门喂猫',dog:'上门遛狗'};
+  const slotName = {上午:'上午',下午:'下午',晚上:'晚上'};
+  function statusPill(status, map = requestStates) { return `<span class="member-status status-${status}">${map[status] || status}</span>`; }
+  function requestDate(offset = 0) {
+    const d = new Date(Date.now() + 8 * 3600000); d.setUTCDate(d.getUTCDate() + offset);
+    return d.toISOString().slice(0,10);
+  }
+  function requestCard(request, owner = true) {
+    const d = request.details;
+    const offers = request.offers || [];
+    const offerRows = offers.length ? `<div class="request-offers"><strong>喂养师申请</strong>${offers.map(o => `<div class="offer-row"><span>${esc(o.sitter)}<small>${esc(o.message)}</small></span>${statusPill(o.status,offerStates)}${owner && request.status === 'open' && o.status === 'pending' ? `<button class="link-edit" data-action="confirm-offer" data-request="${request.id}" data-offer="${o.id}">确认接单</button>` : ''}</div>`).join('')}</div>` : '';
+    const sitterActions = !owner && request.status === 'open' ? `<div class="request-actions">${request.hasOffer ? statusPill(request.offerStatus,offerStates) : `<button class="member-cta" data-action="offer" data-request="${request.id}">申请接单</button>`}</div>` : '';
+    return `<article class="member-box request-row"><div class="request-heading"><div><h3>${esc(d.petName || '宠物')} · ${serviceName[d.service]}</h3><p>${esc(d.city)} · ${esc(d.area)} · ${d.date} · ${slotName[d.slot]} · 预算 ¥${d.budget}</p></div>${statusPill(request.status)}</div><dl class="member-details"><div><dt>照护说明</dt><dd>${esc(d.note || '未填写')}</dd></div>${owner ? '' : `<div><dt>发布者</dt><dd>${esc(request.owner || '宠物家庭')}</dd></div>`}</dl>${offerRows}${sitterActions}<div class="request-actions">${owner && ['open','matched'].includes(request.status) ? `<button class="remove" data-action="cancel-request" data-request="${request.id}">取消需求</button>` : ''}${owner && request.status === 'in_progress' ? `<button class="member-cta" data-action="complete-request" data-request="${request.id}">标记已完成</button>` : ''}${!owner && request.offerStatus === 'accepted' && request.status === 'matched' ? `<button class="member-cta" data-action="start-request" data-request="${request.id}">开始服务</button>` : ''}${!owner && request.offerStatus === 'pending' ? `<button class="remove" data-action="withdraw-offer" data-request="${request.id}">撤回申请</button>` : ''}</div></article>`;
+  }
+  function requestsPage() {
+    const owned = data.requests?.owned || [];
+    const opportunities = data.requests?.opportunities || [];
+    const assigned = data.requests?.assigned || [];
+    const add = '<button class="member-cta" data-action="create-request">发布照护需求</button>';
+    return `<section class="member-box requests-intro">${title('照护需求',add)}<p>发布喂猫或遛狗需求，让审核通过的附近喂养师申请接单。详细门牌地址请在确认后再沟通。</p></section>
+      <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${owned.length ? owned.map(r => requestCard(r)).join('') : '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
+      ${data.requests?.isSitter ? `<section class="member-box request-section"><div class="member-title"><h2>附近可接的需求</h2></div>${opportunities.length ? opportunities.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">暂时没有匹配的公开需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已确认的服务</h2></div>${assigned.length ? assigned.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">还没有已确认的服务。</p>'}</section>` : `<section class="member-box request-section"><p>想在空闲时间接单？先申请成为喂养师，审核通过后可以看到附近需求。</p><a class="member-cta" href="#sitter">申请成为喂养师</a></section>`}`;
+  }
+  function editRequest() {
+    const pets = data.pets || [];
+    if (!pets.length) { toast('请先添加宠物档案'); location.hash='#pets'; return; }
+    const first = pets[0];
+    openEditor('发布照护需求', `<p class="tips">填写到区县或商圈即可，确认接单后再沟通详细地址。</p>
+      <label>选择宠物<select name="petId" required>${pets.map(p=>`<option value="${p.id}">${esc(p.name)} · ${species[p.species]}</option>`).join('')}</select></label>
+      ${choices('service','服务项目',{cat:'上门喂猫',dog:'上门遛狗'},first.species==='dog'?'dog':'cat')}
+      <div class="double">${input('city','服务城市 *',profile().city,'required maxlength="24" placeholder="例如，上海"')}${input('area','区县或商圈 *','','required maxlength="40" placeholder="例如，徐汇区"')}</div>
+      <div class="double">${input('date','服务日期 *','',`type="date" required min="${requestDate()}" max="${requestDate(90)}"`)}<label>上门时段 *<select name="slot" required><option>上午</option><option>下午</option><option>晚上</option></select></label></div>
+      ${input('budget','预算（元/次）*','50','type="number" required min="1" max="9999" inputmode="numeric"')}
+      ${area('note','照护说明','','例如喂食份量、遛狗习惯和注意事项',500)}`,
+      '发布需求','requests', fields => ({petId:fields.get('petId'),service:fields.get('service'),city:fields.get('city'),area:fields.get('area'),date:fields.get('date'),slot:fields.get('slot'),budget:Number(fields.get('budget')),note:fields.get('note')}));
+    form.elements.petId.onchange = () => { const pet = pets.find(p=>p.id===form.elements.petId.value); form.querySelectorAll('[name=service]').forEach(el => { el.disabled = !((pet.species==='cat' && el.value==='cat') || (pet.species==='dog' && el.value==='dog') || pet.species==='other'); }); };
+    form.elements.petId.onchange();
+  }
+  function offerEditor(request) {
+    openEditor('申请接单', `<p class="tips">向宠物家庭介绍你的照护经验，不要填写联系方式或详细住址。</p><p><strong>${esc(request.details.petName)} · ${serviceName[request.details.service]}</strong><br>${esc(request.details.city)} · ${esc(request.details.area)} · ${request.details.date} · ${slotName[request.details.slot]}</p>${area('message','申请留言','','例如你熟悉的宠物类型和照护方式',240,1)}`,
+      '提交接单申请','offers', fields => ({requestId:request.id,message:fields.get('message')}));
+  }
+
   function draw() {
     const p = profile();
     sidebar.innerHTML = `<div class="member-avatar">${art(p.avatar)}</div><div><strong>${esc(p.nickname)}</strong>
       <small>账号　${esc(user.username)}</small></div>`;
-    body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() : overview();
+    body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() : location.hash === '#requests' ? requestsPage() : overview();
   }
 
   async function reload() {
@@ -167,6 +213,7 @@ const memberCenter = (() => {
     body.innerHTML = '<p class="member-box" role="status">正在读取资料…</p>';
     try {
       const model = await request('me');
+      if (location.hash === '#requests') model.requests = await request('requests');
       if (revision !== serial) return;
       data = model;
       draw();
@@ -395,9 +442,13 @@ const memberCenter = (() => {
         if (result.profile) data.profile = result.profile;
         if (result.application) data.application = result.application;
         editor.close();
-        draw();
+        if (action === 'requests' || action === 'offers' || action.startsWith('requests/') || action.startsWith('offers/')) {
+          await reload();
+        } else draw();
         toast(({profile:'个人资料已保存', pets:'宠物档案已保存', 'pets/remove':'已删除宠物档案',
-          application:'申请已提交，等待审核', 'application/withdraw':'申请已撤回'})[action]);
+          application:'申请已提交，等待审核', 'application/withdraw':'申请已撤回', requests:'照护需求已发布', offers:'接单申请已提交',
+          'requests/cancel':'需求已取消', 'requests/start':'服务已开始', 'requests/complete':'已标记完成',
+          'requests/confirm':'已确认喂养师', 'offers/withdraw':'接单申请已撤回'})[action] || '操作已完成');
       } catch (error) {
         if (revision === serial && editor.open) showError(error.message);
       } finally {
@@ -429,6 +480,13 @@ const memberCenter = (() => {
       case 'add': return editPet();
       case 'edit': return editPet(pet);
       case 'apply': return editApplication();
+      case 'create-request': return editRequest();
+      case 'offer': return offerEditor((data.requests.opportunities || []).find(r => r.id === btn.dataset.request));
+      case 'cancel-request': return openEditor('取消照护需求','<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p>','确认取消','requests/cancel',() => ({id:btn.dataset.request}),true);
+      case 'withdraw-offer': return openEditor('撤回接单申请','<p>撤回后可以再次申请这个需求。</p>','确认撤回','offers/withdraw',() => ({id:btn.dataset.request}),true);
+      case 'start-request': return openEditor('开始服务','<p>确认你已到达并准备开始本次照护服务吗？</p>','确认开始','requests/start',() => ({id:btn.dataset.request}));
+      case 'complete-request': return openEditor('完成服务','<p>确认本次照护已经完成吗？完成后双方可以在后续功能中互相评价。</p>','确认完成','requests/complete',() => ({id:btn.dataset.request}));
+      case 'confirm-offer': return openEditor('确认喂养师','<p>确认选择这位喂养师接单吗？其他待确认申请会自动结束。</p>','确认接单','requests/confirm',() => ({requestId:btn.dataset.request,offerId:btn.dataset.offer}));
       case 'remove': return openEditor('删除宠物档案',
         `<p>确认删除「${esc(pet.name)}」的档案和照片吗？删除后无法恢复。</p>`,
         '确认删除','pets/remove',() => ({id:pet.id,version:pet.version}),true);

@@ -81,6 +81,23 @@
 .sitter-steps p { margin-top:3px; }
 .privacy-note { margin-top:20px; padding:15px 0 0; border-top:1px solid var(--line); }
 .apply-buttons:not(:empty) { margin-top:20px; gap:24px; flex-wrap:wrap; }
+.request-section { display:grid; gap:16px; }
+.request-section > .member-title { margin-bottom:0; }
+.request-row { border:1px solid var(--line); border-radius:17px; padding:20px; background:#fbfdfd; }
+.request-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; }
+.request-heading h3 { margin:0 0 4px; font-size:17px; }
+.request-heading p { margin:0; }
+.status-open { background:#fff3d8; color:#8a5c14; }
+.status-matched,.status-in_progress { background:var(--mint); color:#08716c; }
+.status-completed { background:#e8f0ff; color:#3d649d; }
+.status-cancelled { background:#f0f2f3; color:#68767c; }
+.request-actions { display:flex; flex-wrap:wrap; align-items:center; gap:14px; border-top:1px solid var(--line); padding-top:14px; margin-top:4px; }
+.request-offers { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:14px; }
+.offer-row { display:flex; align-items:center; gap:9px; padding:9px 10px; background:white; border-radius:11px; }
+.offer-row > span:first-child { margin-right:auto; }
+.offer-row small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+.member-empty-text { padding:16px 0; }
+#editor select { margin-top:7px; width:100%; min-height:46px; padding:10px 12px; border:1px solid #dae6e5; border-radius:12px; background:#fbfdfd; font:inherit; }
 #editor { width:min(560px,calc(100% - 26px)); padding:0 25px; }
 #editor .panel-head { position:sticky; z-index:1; top:0; background:white; padding:18px 0 14px; border-bottom:1px solid var(--line); margin:0; }
 #editor form { padding-top:6px; }
@@ -137,6 +154,8 @@
   .member-links + section .section-head { margin-top:18px; }
   .member-cta { padding:8px 14px; }
   .member-title h2 { font-size:18px; }
+  .request-heading { flex-direction:column; gap:8px; }
+  .request-row { padding:16px; }
   #editor { padding:0 16px; }
   #editor .pick { gap:6px; }
   .pick span { font-size:13px; padding:6px 2px; flex-wrap:wrap; }

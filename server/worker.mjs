@@ -1,6 +1,7 @@
 // Cloudflare Workers + D1. 只接受同源请求，不向网页脚本返回会话令牌。
 import { memberRoute } from './members.mjs';
 import { adminRoute } from './admin.mjs';
+import { orderRoute, sitterRoute } from './orders.mjs';
 const COOKIE = '__Host-pudding';
 const TTL = 7 * 24 * 3600;
 const ROUNDS = 100000; // Workers Web Crypto 的 PBKDF2 上限，另使用独立的 Worker Secret。
@@ -82,8 +83,13 @@ async function route(request, env) {
     return error('请从本站发起请求。', 403);
   }
   const member = ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
+  const orders = ['/api/requests','/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw'].includes(path);
   const admin = path.startsWith('/api/admin/');
-  if (admin || member || (path === '/api/session' && request.method === 'GET')) {
+  if (path === '/api/sitters') {
+    if (request.method !== 'GET') return error('请求方法错误。',405);
+    return sitterRoute(url, DB, reply);
+  }
+  if (admin || member || orders || (path === '/api/session' && request.method === 'GET')) {
     const key = await sessionKey(request);
     const user = key && await DB.prepare(
       `SELECT a.id, a.display_name AS username, s.expires_at AS expiresAt,
@@ -92,14 +98,14 @@ async function route(request, env) {
        LEFT JOIN admin_accounts g ON a.id=g.account_id
        WHERE s.token_hash=? AND s.expires_at>?`
     ).bind(key, now).first();
-    if (!member && !admin) return reply({ user: user ? {
+    if (!member && !admin && !orders) return reply({ user: user ? {
       id:user.id, username:user.username, expiresAt:user.expiresAt,
       isAdmin:user.grantedAt !== null, adminSession:user.grantedAt !== null && user.startedAt >= user.grantedAt
     } : null });
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? path === '/api/admin/review' : path !== '/api/me';
+    const write = admin ? path === '/api/admin/review' : path === '/api/requests' ? request.method === 'POST' : path !== '/api/me';
     if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);
     if (write && (origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))) {
       return error('请从本站提交资料。',403);
@@ -109,6 +115,7 @@ async function route(request, env) {
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
     if (write && !(await env.USER_LIMIT.limit({key:'member:' + user.id})).success) return limited();
+    if (orders) return orderRoute(path, DB, user.id, write ? await readBody(request, 12000) : null, reply);
     return memberRoute(path, DB, user.id, write ? await readBody(request, path === '/api/pets' ? 65536 : 8192) : null, reply);
   }
   if (!['/api/logout', '/api/register', '/api/login'].includes(path)) return error('接口不存在。', 404);

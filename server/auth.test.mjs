@@ -10,6 +10,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0001_accounts.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0002_members.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0003_admin.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0004_orders.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -20,6 +21,7 @@ function setup() {
           bind(...args) {
             return {
               first: () => statement.get(...args), run: () => statement.run(...args),
+              all: () => ({ results: statement.all(...args) }),
               execute: () => ({ results: statement.all(...args) })
             };
           }
@@ -268,4 +270,40 @@ test('审核列表筛选、用户隐私、驳回反馈、重新提交、并发�
   assert.equal(history.total,2);
   assert.equal(history.items.find(i=>i.id===again.id).feedback,reject.feedback);
   assert(history.items.every(i=>i.reviewer===a.user.username));
+});
+
+test('照护需求、接单申请和订单状态流转隔离账号', async t => {
+  const {db,a,b,as,call}=await members(t);
+  const ownerPet=(await as(a,'pets',{...pet,name:'小橘'},201)).pet;
+  await as(b,'application',application);
+  db.prepare("UPDATE sitter_applications SET status='approved',reviewed_at=unixepoch() WHERE account_id=?").run(b.user.id);
+  assert.equal((await call('sitters',null,200)).total,1);
+  const invalid={accountId:a.user.id,petId:ownerPet.id,service:'cat',city:'上海',area:'徐汇区',date:'2099-01-01',slot:'上午',budget:50,note:'测试'};
+  await as(a,'requests',invalid,400);
+  const day=new Date(Date.now()+8*3600000); day.setUTCDate(day.getUTCDate()+3);
+  const date=day.toISOString().slice(0,10);
+  const created=(await as(a,'requests',{...invalid,date},201)).request;
+  assert.equal(created.status,'open');
+  await as(b,'offers',{requestId:created.id,message:'我可以照顾这只猫。'},201);
+  await as(b,'offers',{requestId:created.id,message:'重复申请'},409);
+  const bdata=await as(b,'requests');
+  assert.equal(bdata.opportunities.length,1);
+  const owner=await as(a,'requests');
+  assert.equal(owner.owned[0].offers.length,1);
+  const offer=owner.owned[0].offers[0];
+  await as(a,'requests/confirm',{requestId:created.id,offerId:offer.id});
+  await as(a,'requests/confirm',{requestId:created.id,offerId:offer.id},409);
+  assert.equal((await as(a,'requests')).owned[0].status,'matched');
+  await as(a,'requests/start',{id:created.id},409);
+  await as(b,'requests/start',{id:created.id});
+  await as(b,'requests/start',{id:created.id},409);
+  await as(b,'requests/complete',{id:created.id},409);
+  await as(a,'requests/complete',{id:created.id});
+  assert.equal((await as(a,'requests')).owned[0].status,'completed');
+  const otherPet=(await as(b,'pets',{...pet,name:'小白'},201)).pet;
+  const other=(await as(b,'requests',{...invalid,accountId:b.user.id,petId:otherPet.id,date},201)).request;
+  await as(a,'offers',{requestId:other.id,message:'越权'},403);
+  await as(a,'requests/cancel',{id:created.id},409);
+  await as(b,'requests/cancel',{id:other.id});
+  assert.equal((await as(b,'requests')).owned[0].status,'cancelled');
 });
