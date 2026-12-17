@@ -1,0 +1,25 @@
+{
+  "name": "pudding-pet",
+  "main": "server/worker.mjs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./.dist",
+    "run_worker_first": ["/api/*"]
+  },
+  "build": { "command": "node server/build.mjs" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pudding-pet-auth",
+      "database_id": "0dc29f3f-d22c-41be-a4e9-08b31db69f3e",
+      "migrations_dir": "server/migrations"
+    }
+  ],
+  "ratelimits": [
+    { "name": "IP_LIMIT", "namespace_id": "207658031", "simple": { "limit": 24, "period": 60 } },
+    { "name": "USER_LIMIT", "namespace_id": "207658032", "simple": { "limit": 8, "period": 60 } },
+    { "name": "SIGNUP_LIMIT", "namespace_id": "207658033", "simple": { "limit": 5, "period": 60 } }
+  ]
+}

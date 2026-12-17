@@ -1,0 +1,8 @@
+.wrangler/
+.dist/
+.dev.vars*
+.env*
+node_modules/
+*.log
+*.sqlite*
+*.local.json

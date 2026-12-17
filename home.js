@@ -29,12 +29,25 @@ const people = [
 const cities = [...new Set(people.map(p => p.city))];
 const find = id => people.find(p => p.id === id);
 const state = { city: cities[0], kind: 'all', date: '', sort: 'default' };
-const storageKey = 'pudding.pet.favorites.v1';
+const guestKey = 'pudding.pet.favorites.v1';
+let storageKey = guestKey;
 const favorites = new Set();
-try {
-  const saved = JSON.parse(localStorage.getItem(storageKey));
-  if (Array.isArray(saved)) saved.filter(find).forEach(id => favorites.add(id));
-} catch { /* 禁用存储时，本次打开仍可使用收藏。 */ }
+function loadFavorites() {
+  favorites.clear();
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (Array.isArray(saved)) saved.filter(find).forEach(id => favorites.add(id));
+  } catch { /* 禁用存储时，本次打开仍可使用收藏。 */ }
+}
+loadFavorites();
+window.addEventListener('pudding-account', event => {
+  const key = event.detail ? guestKey + '.' + event.detail : guestKey;
+  if (storageKey === key) return;
+  if (panel.open && content.querySelector('[data-fav],.empty')) panel.close();
+  storageKey = key;
+  loadFavorites();
+  updateLikes();
+});
 
 const icon = id => `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`;
 const available = (p, date) => !date || new Date(date + 'T12:00:00').getDay() !== p.off;

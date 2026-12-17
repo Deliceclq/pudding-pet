@@ -1,0 +1,156 @@
+// Cloudflare Workers + D1. 只接受同源请求，不向网页脚本返回会话令牌。
+const COOKIE = '__Host-pudding';
+const TTL = 7 * 24 * 3600;
+const ROUNDS = 100000; // Workers Web Crypto 的 PBKDF2 上限，另使用独立的 Worker Secret。
+const encoder = new TextEncoder();
+const strings = {
+  input: '请检查账号和密码格式。',
+  fail: '账号或密码不正确，请重新输入。',
+  unavailable: '账号服务暂时不可用，请稍后重试。',
+  limit: '操作过于频繁，请稍等一分钟再试。'
+};
+
+function reply(data, status = 200, extra = {}) {
+  return Response.json(data, {
+    status,
+    headers: {
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      ...extra
+    }
+  });
+}
+const error = (message, status) => reply({ message }, status);
+const limited = () => reply({ message: strings.limit }, 429, { 'Retry-After': '60' });
+const cookie = (value, age) => ({
+  'Set-Cookie': COOKIE + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age
+});
+const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+const random = bytes => hex(crypto.getRandomValues(new Uint8Array(bytes)));
+const digest = async value => hex(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+
+async function sessionKey(request) {
+  const value = (request.headers.get('cookie') || '').split(';')
+    .map(item => item.trim()).find(item => item.startsWith(COOKIE + '='));
+  const token = value?.slice(COOKIE.length + 1);
+  return /^[a-f0-9]{64}$/.test(token) ? digest(token) : null;
+}
+
+async function passwordMac(password, salt, iterations, pepper, stored) {
+  if (!pepper || pepper.length < 32) throw new Error('Missing password secret');
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({
+    name: 'PBKDF2', hash: 'SHA-256', iterations, salt: encoder.encode(salt)
+  }, key, 256);
+  const mac = await crypto.subtle.importKey('raw', encoder.encode(pepper),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+  if (stored === undefined) return hex(await crypto.subtle.sign('HMAC', mac, bits));
+  const signature = Uint8Array.from(stored.match(/../g), pair => parseInt(pair, 16));
+  return crypto.subtle.verify('HMAC', mac, signature, bits);
+}
+
+async function readBody(request) {
+  if (!request.body || Number(request.headers.get('content-length')) > 4096) return null;
+  const reader = request.body.getReader();
+  const buf = new Uint8Array(4096);
+  let offset = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (offset + value.length > buf.length) {
+      await reader.cancel();
+      return null;
+    }
+    buf.set(value, offset);
+    offset += value.length;
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(buf.subarray(0, offset)));
+  } catch { return null; }
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const DB = env.DB;
+  const now = Math.floor(Date.now() / 1000);
+  const path = url.pathname;
+  const origin = request.headers.get('origin');
+  if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+    return error('请从本站发起请求。', 403);
+  }
+  if (path === '/api/session' && request.method === 'GET') {
+    const key = await sessionKey(request);
+    if (!key) return reply({ user: null });
+    const user = await DB.prepare(
+      'SELECT a.id, a.display_name AS username, s.expires_at AS expiresAt FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?'
+    ).bind(key, now).first();
+    return reply({ user: user || null });
+  }
+  if (!['/api/logout', '/api/register', '/api/login'].includes(path)) return error('接口不存在。', 404);
+  if (request.method !== 'POST') return error('请使用 POST 请求。', 405);
+  if (origin !== url.origin) return error('请从本站发起请求。', 403);
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return error('仅支持 JSON。', 415);
+  }
+  if (path === '/api/logout') {
+    const key = await sessionKey(request);
+    if (key) await DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(key).run();
+    return reply({ user: null }, 200, cookie('', 0));
+  }
+  const ip = request.headers.get('cf-connecting-ip') || 'local';
+  if (!(await env.IP_LIMIT.limit({key:ip})).success) return limited();
+  const form = await readBody(request);
+  if (typeof form?.username !== 'string' || typeof form.password !== 'string') return error(strings.input, 400);
+  const display = form.username.normalize('NFKC').trim();
+  const name = display.toLowerCase();
+  const { password } = form;
+  if (!/^[a-z0-9_\u4e00-\u9fff]{3,24}$/.test(name)) return error('账号需为 3–24 个汉字、字母、数字或下划线。', 400);
+  if ([...password].length < 10 || [...password].length > 128 || !password.trim()) {
+    return error('密码需为 10–128 个字符，不能全为空格。', 400);
+  }
+  const registering = path === '/api/register';
+  if (!(await env.USER_LIMIT.limit({key:name})).success) return limited();
+  if (registering && !(await env.SIGNUP_LIMIT.limit({key:ip})).success) return limited();
+
+  const existing = await DB.prepare('SELECT * FROM accounts WHERE username=?').bind(name).first();
+  const statements = [];
+  let account;
+  if (registering) {
+    if (existing) return error('这个账号已被使用，请换一个或直接登录。', 409);
+    const salt = random(16);
+    const hash = await passwordMac(password, salt, ROUNDS, env.AUTH_PEPPER);
+    account = { id: crypto.randomUUID(), username: display };
+    statements.push(DB.prepare(
+      'INSERT INTO accounts (id,username,display_name,password_salt,password_hash,iterations,created_at) VALUES (?,?,?,?,?,?,?)'
+    ).bind(account.id, name, display, salt, hash, ROUNDS, now));
+  } else {
+    const valid = await passwordMac(password, existing?.password_salt ?? random(16),
+      existing?.iterations ?? ROUNDS, env.AUTH_PEPPER, existing?.password_hash ?? '00'.repeat(32));
+    if (!existing || !valid) return error(strings.fail, 401);
+    account = { id: existing.id, username: existing.display_name };
+  }
+  const token = random(32);
+  const oldKey = await sessionKey(request);
+  if (oldKey) statements.push(DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(oldKey));
+  statements.push(
+    DB.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at<=? LIMIT 50)').bind(now),
+    DB.prepare('INSERT INTO sessions (token_hash,account_id,expires_at) VALUES (?,?,?)').bind(await digest(token),account.id,now+TTL)
+  );
+  try {
+    await DB.batch(statements);
+  } catch (err) {
+    if (registering && String(err.message).includes('UNIQUE constraint failed: accounts.username')) {
+      return error('这个账号已被使用，请换一个或直接登录。', 409);
+    }
+    throw err;
+  }
+  return reply({ user: { ...account, expiresAt: now + TTL } }, registering ? 201 : 200, cookie(token, TTL));
+}
+
+export default {
+  async fetch(request, env) {
+    try { return await route(request, env); }
+    catch { return error(strings.unavailable, 503); }
+  }
+};

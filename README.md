@@ -1,6 +1,6 @@
 # 布丁宠物 · 上门喂猫遛狗
 
-[查看网页演示](https://deliceclq.github.io/pudding-pet/)
+[打开网站](https://pudding-pet.pudding-pet.workers.dev/) · [登录或注册](https://pudding-pet.pudding-pet.workers.dev/#login) · [GitHub Pages 访客入口](https://deliceclq.github.io/pudding-pet/)
 
 单页设计练习，参考 [2023 年公开的微信布丁预约教程](https://jingyan.baidu.com/article/d8072ac4d6c2ebad95cefde7.html) 中的喂养师推荐列表、青色按钮、粉色评分和服务标签。本站与布丁宠物无官方关联。
 
@@ -10,13 +10,30 @@
 
 资料、距离、评价、价格和休息日都是演示数据。页面不调用定位或支付服务，不收集地址或联系方式，也不会发出订单。
 
+## 账号和登录
+
+注册会在 Cloudflare D1 中创建真实账号。用户可以在不同设备上登录，当前设备的会话有效期为 7 天。点击顶部账号名可查看有效期并退出。访客与各账号的收藏分别保存在当前站点的当前浏览器中，暂不跨设备同步。暂不支持自助找回密码。
+
+账号为 3–24 个汉字、英文字母、数字或下划线，英文不区分大小写。密码为 10–128 个字符。后端使用独立随机盐、PBKDF2-SHA256 和服务端 HMAC 密钥验证密码。浏览器只通过 Secure、HttpOnly、SameSite=Lax Cookie 持有会话令牌，数据库仅保留令牌摘要。注册和登录按客户端 IP 与账号限频。
+
 ## 本地预览与发布
 
-直接打开 `index.html`，也可以在项目目录运行 `python -m http.server 8080 --bind 127.0.0.1`。页面无需构建，GitHub Pages 从 `main` 分支根目录发布。
+GitHub Pages 从 `main` 根目录发布静态首页，登录入口跳转到托管前端和接口的同一 Workers 域名。直接打开本地 HTML 也会转到线上登录。请勿在静态服务器上输入测试密码。
+
+使用 Node 22.19 或更高版本。运行 `node --test server/auth.test.mjs` 可在内存数据库中测试登录逻辑。完整本地预览用 Wrangler 4，先在未跟踪的 `.dev.vars` 中设置单独的随机 `AUTH_PEPPER`，再运行以下命令。
+
+```sh
+npx wrangler d1 migrations apply pudding-pet-auth --local
+npx wrangler dev
+```
+
+线上 D1 和 Worker 已配置。后续如有新的数据库迁移，先运行 `npx wrangler d1 migrations apply pudding-pet-auth --remote`。修改后用 `npx wrangler deploy` 更新 Workers。保留 Cloudflare 中现有的 `AUTH_PEPPER` 密钥，直接替换会导致原有密码无法验证。不要把密钥写入代码或静态文件。GitHub 推送只会更新 Pages。
 
 - `index.html` 包含首页布局与小图标。
 - `home.css` 定义电脑、平板与手机布局。
 - `home.js` 包含演示数据、筛选、收藏与弹窗交互。
+- `auth.js` 处理账号界面、注册登录、状态恢复和退出。
+- `server/worker.mjs` 提供同源账号接口，`server/migrations` 保存数据库迁移。
 - `images/logo.svg` 与 `images/friends.svg` 为本站绘制的图形。
 
 ## 宠物照片

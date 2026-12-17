@@ -7,8 +7,9 @@
   <meta name="description" content="布丁宠物网页设计演示。按城市、上门服务和日期浏览喂养师，收藏喜欢的资料，预览喂猫和遛狗计划。">
   <title>布丁宠物 · 上门喂猫遛狗｜首页演示</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./home.css">
-  <script defer src="./home.js"></script>
+  <link rel="stylesheet" href="./home.css?v=2">
+  <script defer src="./home.js?v=2"></script>
+  <script defer src="./auth.js?v=2"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -17,6 +18,7 @@
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
     <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.6 12.4A5.8 5.8 0 0 1 12 4.5a5.8 5.8 0 0 1 8.4 7.9Z"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
     <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h2m5 0h2"/></symbol>
     <symbol id="order" viewBox="0 0 24 24"><path d="M8 4v16m-4-4 4 4 4-4m4 4V4m-4 4 4-4 4 4"/></symbol>
     <symbol id="star" viewBox="0 0 24 24"><path fill="currentColor" d="m12 2 3 6.4 7 1-5 4.9 1.2 7L12 18l-6.2 3.3 1.2-7-5-4.9 7-1Z"/></symbol>
@@ -49,7 +51,10 @@
         <a href="#sitters">找喂养师</a>
         <button id="guide">服务指南</button>
       </nav>
-      <button class="saved" id="saved" aria-haspopup="dialog"><svg class="icon"><use href="#heart"/></svg><span>我的收藏</span><b hidden>0</b></button>
+      <div class="account-actions">
+        <button class="saved" id="saved" aria-haspopup="dialog"><svg class="icon"><use href="#heart"/></svg><span>我的收藏</span><b hidden>0</b></button>
+        <button id="account" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#person"/></svg><span>登录</span></button>
+      </div>
     </div>
   </header>
   <main id="top" class="wrap">
@@ -106,6 +111,40 @@
       <button class="dismiss" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button>
     </div>
     <div id="content"></div>
+  </dialog>
+  <dialog id="auth" aria-labelledby="auth-title">
+    <div class="panel-head">
+      <div class="auth-heading"><img src="./images/logo.svg" width="42" height="42" alt=""><h2 id="auth-title">登录布丁宠物</h2></div>
+      <button id="auth-close" class="dismiss" aria-label="关闭账号窗口"><svg class="icon"><use href="#close"/></svg></button>
+    </div>
+    <form id="credentials" method="post" hidden>
+      <div class="auth-tabs" role="group" aria-label="账号操作">
+        <button type="button" data-mode="login" aria-pressed="true">账号登录</button>
+        <button type="button" data-mode="register" aria-pressed="false">注册账号</button>
+      </div>
+      <label for="username">账号</label>
+      <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="24" placeholder="3–24 个汉字、字母、数字或下划线">
+      <label for="password">密码</label>
+      <div class="secret-input">
+        <input type="password" id="password" name="password" autocomplete="current-password" required placeholder="请输入密码">
+        <button type="button" id="reveal" aria-pressed="false">显示</button>
+      </div>
+      <div id="confirm-wrap" hidden>
+        <label for="confirm-password">确认密码</label>
+        <input id="confirm-password" type="password" autocomplete="new-password" placeholder="请再次输入密码" disabled>
+        <p class="auth-hint">账号不区分英文大小写。请使用独立密码并妥善保存，暂不支持自助找回。</p>
+      </div>
+      <button type="submit" class="primary" id="submit-auth">登录</button>
+      <p class="auth-hint">这是非官方演示站，注册会真实创建账号。此设备保持登录 7 天，使用公共设备后请退出。</p>
+    </form>
+    <section id="signed-in" hidden>
+      <div class="identity"><svg class="icon"><use href="#person"/></svg><div><strong id="my-name"></strong><p id="valid-until"></p></div></div>
+      <p class="auth-hint">可用同一账号在其他设备登录。收藏按账号保存在当前浏览器中。</p>
+      <button class="secondary" id="my-saved">查看我的收藏</button>
+      <button class="exit" id="sign-out">退出当前账号</button>
+    </section>
+    <p role="alert" id="auth-error"></p>
+    <button class="secondary" id="retry-auth" hidden>重试连接</button>
   </dialog>
   <div role="status" id="toast"></div>
 </body>
