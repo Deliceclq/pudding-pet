@@ -116,7 +116,7 @@ function openPanel(title, html) {
   content.innerHTML = html;
   if (!panel.open) panel.showModal();
   panel.scrollTop = 0;
-  $('.dismiss').focus({preventScroll: true});
+  $('#panel .dismiss').focus({preventScroll: true});
 }
 
 let toastTimer;
@@ -243,7 +243,7 @@ $('#sort').onchange = event => {
 $('#city').onclick = () => openPanel('切换城市', `
   <p>选择要查看的示例服务区域。</p>
   <div class="locations">${cities.map(c => `<button data-city="${c}" aria-pressed="${c === state.city}">${c}</button>`).join('')}</div>`);
-$('.dismiss').onclick = () => panel.close();
+$('#panel .dismiss').onclick = () => panel.close();
 panel.addEventListener('click', event => {
   if (event.target !== panel) return;
   const box = panel.getBoundingClientRect();
@@ -282,7 +282,8 @@ document.addEventListener('click', event => {
     else toast(favorites.has(id) ? '已加入我的收藏' : '已取消收藏');
   } else if ('browse' in data) {
     panel.close();
-    $('#sitters').scrollIntoView();
+    if ($('#top').hidden) location.hash = '#sitters';
+    else $('#sitters').scrollIntoView();
   } else if ('close' in data) {
     panel.close();
   }

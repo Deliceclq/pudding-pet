@@ -1,4 +1,5 @@
 // Cloudflare Workers + D1. 只接受同源请求，不向网页脚本返回会话令牌。
+import { memberRoute } from './members.mjs';
 const COOKIE = '__Host-pudding';
 const TTL = 7 * 24 * 3600;
 const ROUNDS = 100000; // Workers Web Crypto 的 PBKDF2 上限，另使用独立的 Worker Secret。
@@ -50,10 +51,10 @@ async function passwordMac(password, salt, iterations, pepper, stored) {
   return crypto.subtle.verify('HMAC', mac, signature, bits);
 }
 
-async function readBody(request) {
-  if (!request.body || Number(request.headers.get('content-length')) > 4096) return null;
+async function readBody(request, maxBytes = 4096) {
+  if (!request.body || Number(request.headers.get('content-length')) > maxBytes) return null;
   const reader = request.body.getReader();
-  const buf = new Uint8Array(4096);
+  const buf = new Uint8Array(maxBytes);
   let offset = 0;
   while (true) {
     const { done, value } = await reader.read();
@@ -79,13 +80,21 @@ async function route(request, env) {
   if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
     return error('请从本站发起请求。', 403);
   }
-  if (path === '/api/session' && request.method === 'GET') {
+  const member = ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
+  if (member || (path === '/api/session' && request.method === 'GET')) {
     const key = await sessionKey(request);
-    if (!key) return reply({ user: null });
-    const user = await DB.prepare(
+    const user = key && await DB.prepare(
       'SELECT a.id, a.display_name AS username, s.expires_at AS expiresAt FROM sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token_hash=? AND s.expires_at>?'
     ).bind(key, now).first();
-    return reply({ user: user || null });
+    if (!member) return reply({ user: user || null });
+    if (!user) return error('登录已失效，请重新登录。', 401);
+    const write = path !== '/api/me';
+    if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);
+    if (write && (origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))) {
+      return error('请从本站提交资料。',403);
+    }
+    if (write && !(await env.USER_LIMIT.limit({key:'member:' + user.id})).success) return limited();
+    return memberRoute(path, DB, user.id, write ? await readBody(request, path === '/api/pets' ? 65536 : 8192) : null, reply);
   }
   if (!['/api/logout', '/api/register', '/api/login'].includes(path)) return error('接口不存在。', 404);
   if (request.method !== 'POST') return error('请使用 POST 请求。', 405);

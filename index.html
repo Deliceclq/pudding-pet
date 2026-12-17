@@ -7,9 +7,11 @@
   <meta name="description" content="布丁宠物网页设计演示。按城市、上门服务和日期浏览喂养师，收藏喜欢的资料，预览喂猫和遛狗计划。">
   <title>布丁宠物 · 上门喂猫遛狗｜首页演示</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./home.css?v=2">
-  <script defer src="./home.js?v=2"></script>
-  <script defer src="./auth.js?v=2"></script>
+  <link rel="stylesheet" href="./home.css?v=3">
+  <link rel="stylesheet" href="./members.css?v=3">
+  <script defer src="./home.js?v=3"></script>
+  <script defer src="./members.js?v=3"></script>
+  <script defer src="./auth.js?v=3"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -38,6 +40,9 @@
       <ellipse cx="18" cy="24" rx="8" ry="6" fill="#fff5de" stroke="none"/>
       <path stroke="#543e33" d="M12 17v2m12-2v2m-9 5q1 2 3-1 2 3 3 1m-4-2h2"/>
     </symbol>
+    <symbol id="edit-icon" viewBox="0 0 24 24"><path d="m4 15-1 6 6-1L21 8l-5-5ZM13 6l5 5"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="bag" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V5q0-2 2-2h4q2 0 2 2v2M3 12q9 4 18 0M12 13v3"/></symbol>
   </svg>
   <header class="top">
     <div class="wrap bar">
@@ -72,6 +77,10 @@
       <svg class="trail paw-b icon" aria-hidden="true"><use href="#paw"/></svg>
       <img class="friends" src="./images/friends.svg" alt="一只橘猫和一只戴红领巾的柯基趴在窗台上" width="670" height="338" fetchpriority="high">
     </section>
+    <div class="member-links">
+      <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
+      <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>申请成为喂养师<svg class="icon small"><use href="#arrow"/></svg></a>
+    </div>
     <section id="sitters" aria-labelledby="list-title">
       <div class="section-head">
         <h2 id="list-title"><svg class="icon"><use href="#paw"/></svg>推荐喂养师</h2>
@@ -100,9 +109,26 @@
       <noscript>请开启 JavaScript 查看喂养师资料和演示档期。</noscript>
     </section>
   </main>
+  <main id="member" class="wrap" hidden>
+    <div class="member-top">
+      <a href="#top"><svg class="icon"><use href="#arrow"/></svg>返回首页</a>
+      <button id="sign-out" class="exit">退出当前账号</button>
+    </div>
+    <div class="member-layout">
+      <aside>
+        <div id="member-card"></div>
+        <div class="member-tabs" role="navigation" aria-label="个人中心导航">
+          <a href="#me"><svg class="icon"><use href="#person"/></svg>个人中心</a>
+          <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
+          <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>喂养师申请</a>
+        </div>
+      </aside>
+      <section id="member-body" tabindex="-1" aria-label="账号内容"></section>
+    </div>
+  </main>
   <footer class="wrap">
     <span><img src="./images/logo.svg" width="25" height="25" alt="">布丁宠物 · 首页设计演示</span>
-    <p>非官方页面，人员、评价、距离、档期及价格均为示例，不接受真实订单。</p>
+    <p>非官方页面。首页推荐的喂养师、档期和价格为示例，暂不接受真实订单。</p>
     <a href="#top">回到顶部 ↑</a>
   </footer>
   <dialog id="panel" aria-labelledby="panel-title">
@@ -111,6 +137,13 @@
       <button class="dismiss" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button>
     </div>
     <div id="content"></div>
+  </dialog>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="panel-head">
+      <h2 id="editor-title"></h2>
+      <button id="cancel-edit" class="dismiss" aria-label="关闭编辑窗口"><svg class="icon"><use href="#close"/></svg></button>
+    </div>
+    <form id="member-form" method="post" autocomplete="off"></form>
   </dialog>
   <dialog id="auth" aria-labelledby="auth-title">
     <div class="panel-head">
@@ -137,12 +170,6 @@
       <button type="submit" class="primary" id="submit-auth">登录</button>
       <p class="auth-hint">这是非官方演示站，注册会真实创建账号。此设备保持登录 7 天，使用公共设备后请退出。</p>
     </form>
-    <section id="signed-in" hidden>
-      <div class="identity"><svg class="icon"><use href="#person"/></svg><div><strong id="my-name"></strong><p id="valid-until"></p></div></div>
-      <p class="auth-hint">可用同一账号在其他设备登录。收藏按账号保存在当前浏览器中。</p>
-      <button class="secondary" id="my-saved">查看我的收藏</button>
-      <button class="exit" id="sign-out">退出当前账号</button>
-    </section>
     <p role="alert" id="auth-error"></p>
     <button class="secondary" id="retry-auth" hidden>重试连接</button>
   </dialog>

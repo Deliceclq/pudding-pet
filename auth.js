@@ -3,11 +3,14 @@
 (() => {
   const get = id => document.getElementById(id);
   const account = get('account');
+  const memberPage = () => ['#me','#pets','#sitter'].includes(location.hash);
   // GitHub Pages 保持访客浏览，登录时转到与接口同源的站点。
   const liveSite = 'https://pudding-pet.pudding-pet.workers.dev/';
   if (location.hostname.endsWith('.github.io') || location.protocol === 'file:') {
     account.removeAttribute('aria-haspopup');
     account.onclick = () => location.assign(liveSite + '#login');
+    document.querySelectorAll('.member-links a').forEach(a => { a.href = liveSite + a.hash; });
+    if (memberPage()) location.replace(liveSite + location.hash);
     return;
   }
 
@@ -78,16 +81,12 @@
 
   function display() {
     form.hidden = !!user || offline;
-    get('signed-in').hidden = !user;
     retry.hidden = !offline;
     if (offline) {
       get('auth-title').textContent = '账号服务';
       message.textContent = '暂时无法确认登录状态，请重试。';
     } else if (user) {
-      get('auth-title').textContent = '我的账号';
-      get('my-name').textContent = user.username;
-      get('valid-until').textContent = '登录有效期至 ' + new Date(user.expiresAt * 1000).toLocaleString('zh-CN');
-      message.textContent = '';
+      if (dialog.open) dialog.close();
     } else {
       switchMode('login');
     }
@@ -97,13 +96,16 @@
     const changed = offline || user?.id !== next?.id;
     offline = false;
     user = next;
-    account.querySelector('span').textContent = user ? user.username : '登录';
-    account.setAttribute('aria-label', user ? '我的账号，' + user.username : '登录或注册');
+    account.querySelector('span').textContent = user ? '个人中心' : '登录';
+    if (user) account.removeAttribute('aria-haspopup');
+    else account.setAttribute('aria-haspopup','dialog');
+    account.setAttribute('aria-label', user ? '个人中心，' + user.username : '登录或注册');
     clearTimeout(expiryTimer);
     if (user) expiryTimer = setTimeout(() => refresh(), Math.max(1000, user.expiresAt * 1000 - Date.now() + 1000));
     if (changed) {
       window.dispatchEvent(new CustomEvent('pudding-account', { detail: user?.id || null }));
       if (dialog.open) display();
+      memberCenter.session(user);
     }
   }
 
@@ -143,6 +145,7 @@
         }
       }
       setUser(next);
+      if (!next && memberPage()) location.hash = '#top';
       channel?.postMessage('changed');
       if (dialog.open) dialog.close();
       toast(next ? (action === 'register' ? '注册成功，已登录' : '登录成功') : '已退出登录');
@@ -188,16 +191,20 @@
   };
   retry.onclick = () => refresh();
   logout.onclick = () => change('logout', {});
-  get('my-saved').onclick = () => { dialog.close(); get('saved').click(); };
   get('auth-close').onclick = () => dialog.close();
   dialog.addEventListener('close', () => {
     form.reset();
     mask();
     message.textContent = '';
-    get('my-name').textContent = get('valid-until').textContent = '';
+    if (!user && memberPage()) location.hash = '#top';
   });
   account.onclick = () => {
     if (busy) return;
+    if (user) {
+      if (location.hash === '#me') memberCenter.reload();
+      else location.hash = '#me';
+      return;
+    }
     display();
     dialog.showModal();
     if (!form.hidden) input.focus();
@@ -206,7 +213,16 @@
   if (channel) channel.onmessage = () => refresh();
   window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  function openRoute() {
+    if (memberPage() && !user && !dialog.open) account.click();
+  }
+  window.addEventListener('pudding-expired', () => {
+    setUser(null);
+    openRoute();
+  });
   refresh().then(() => {
+    window.addEventListener('hashchange', openRoute);
+    openRoute();
     if (location.hash === '#login') {
       history.replaceState(null, '', location.pathname + location.search);
       if (!dialog.open && !document.querySelector('dialog[open]')) account.click();

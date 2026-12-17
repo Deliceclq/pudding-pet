@@ -1,6 +1,6 @@
 /*
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: default-src 'self'; object-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
@@ -11,4 +11,8 @@
 /auth.js
   Cache-Control: no-cache
 /home.css
+  Cache-Control: no-cache
+/members.js
+  Cache-Control: no-cache
+/members.css
   Cache-Control: no-cache
