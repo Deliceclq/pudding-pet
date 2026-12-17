@@ -11,6 +11,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0002_members.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0003_admin.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0004_orders.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0005_messaging.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -306,4 +307,101 @@ test('照护需求、接单申请和订单状态流转隔离账号', async t => 
   await as(a,'requests/cancel',{id:created.id},409);
   await as(b,'requests/cancel',{id:other.id});
   assert.equal((await as(b,'requests')).owned[0].status,'cancelled');
+});
+
+async function orderFixture(t, days = 1) {
+  const ctx = await members(t);
+  const {db,a,b,as} = ctx;
+  const petId = (await as(a,'pets',pet,201)).pet.id;
+  await as(b,'application',application);
+  db.prepare("UPDATE sitter_applications SET status='approved',reviewed_at=unixepoch() WHERE account_id=?").run(b.user.id);
+  const date = new Date(Date.now()+(days*24+8)*3600000).toISOString().slice(0,10);
+  const fields = {petId,service:'cat',city:'上海',area:'徐汇区',date,slot:'上午',budget:50,note:'按量添粮'};
+  const id = (await as(a,'requests',fields,201)).request.id;
+  const apply = async () => (await as(b,'offers',{requestId:id,message:'有养猫经验'},201)).offer.id;
+  const confirm = offerId => as(a,'requests/confirm',{requestId:id,offerId});
+  return {...ctx,id,fields,apply,confirm,detail:'request-detail?id='+id};
+}
+
+test('确认前后订单访问权限、图文、重复未读、已读隔离和完成后只读',async t=>{
+  const {db,a,b,as,call,id,fields,apply,confirm,detail} = await orderFixture(t);
+  const c = await call('register',{username:'其他喂养师',password:randomBytes(20).toString('hex')},201);
+  const msg = {requestId:id,body:'吃完啦！'};
+  await call(detail,null,401);
+  await as(a,'requests',{...fields,note:'门口 2栋 301室'},400);
+  await as(a,'requests',{...fields,note:'超'.repeat(6000)},400);
+  await as(a,'messages',msg,409);
+  const first = await apply();
+  await as(b,detail,null,404);
+  assert.equal((await as(a,detail)).order.offers[0].sitter,application.name);
+  await as(b,'offers/withdraw',{id});
+  assert.equal((await as(a,'notifications')).unread,0);
+  const second = await apply();
+  await as(a,'requests/confirm',{requestId:id,offerId:first},409);
+  await as(c,'application',application);
+  db.prepare("UPDATE sitter_applications SET status='approved',reviewed_at=unixepoch() WHERE account_id=?").run(c.user.id);
+  await as(c,'offers',{requestId:id},201);
+  await confirm(second);
+  await as(c,detail,null,404);
+  await as(c,'messages',msg,409);
+  assert.equal((await as(b,detail)).order.owner,'宠物主人');
+  for (const body of ['','  ','联系 138 0000 0000','3单元','门锁密码 3210','a'.repeat(501)]) {
+    await as(a,'messages',{...msg,body},400);
+  }
+  await as(b,'messages',{...msg,photo:'data:text/html,html'},400);
+  await as(b,'messages',{...msg,accountId:a.user.id},409);
+  const photo = 'data:image/jpeg;base64,'+Buffer.from([255,216,255,...Array(150).fill(0),255,217]).toString('base64');
+  await as(b,'messages',{requestId:id,photo},201);
+  const notices = await as(a,'notifications');
+  assert.equal(notices.unread,2);
+  const n = notices.items.find(item=>item.kind==='message');
+  await as(b,'notifications/read',{id:n.id,accountId:a.user.id},409);
+  await as(b,'notifications/read',{id:n.id});
+  assert.equal((await as(a,'notifications')).unread,2);
+  const read = {all:true,asOf:notices.asOf,through:notices.through};
+  assert.equal((await as(a,'notifications/read',read)).unread,0);
+  await as(b,'messages',msg,201);
+  assert.equal((await as(a,'notifications/read',{id:n.id})).unread,1);
+  assert.equal((await as(a,'notifications/read',read)).unread,1);
+  await as(b,'requests/start',{id});
+  assert(!(await as(a,'notifications')).items.some(n=>n.kind==='upcoming'));
+  await as(a,'messages',{...msg,body:'谢谢！'},201);
+  await as(a,'requests/complete',{id});
+  await as(a,'messages',msg,409);
+  await as(b,'messages',msg,409);
+  const history = (await as(b,detail)).order;
+  assert.equal(history.messages[0].photo,photo);
+  assert.deepEqual(history.messages.map(m=>m.own),[true,true,false]);
+  assert((await as(b,'notifications')).items.some(n=>n.kind==='completed'));
+});
+
+test('北京时间前一天提醒、跨日隐藏、匹配取消后历史可读',async t=>{
+  const {a,b,as,db,id,apply,confirm,fields,detail}=await orderFixture(t,4);
+  await confirm(await apply());
+  const due = Date.parse(fields.date+'T00:00:00+08:00')/1000-86400;
+  const rows = db.prepare("SELECT due_at FROM care_notifications WHERE kind='upcoming'").all();
+  assert.deepEqual(rows.map(r=>r.due_at),[due,due]);
+  assert.equal((await as(a,'notifications')).unread,0);
+  assert.equal((await as(b,'notifications')).unread,1);
+  await as(a,'messages',{requestId:id,body:'先换水'},201);
+  await as(a,'requests/cancel',{id});
+  assert.equal((await as(b,detail)).order.messages[0].body,'先换水');
+  assert.equal((await as(b,'requests')).assigned[0].status,'cancelled');
+  await as(b,'messages',{requestId:id,body:'收到'},409);
+  assert((await as(b,'notifications')).items.some(n=>n.kind==='cancelled'));
+  assert.equal(db.prepare("SELECT count(*) n FROM care_notifications WHERE kind='upcoming'").get().n,0);
+});
+
+test('消息分页与增量刷新，不漏掉同秒内的新消息',async t=>{
+  const {a,b,as,id,apply,confirm,detail}=await orderFixture(t);
+  await confirm(await apply());
+  for (let i=1;i<=22;i++) await as(b,'messages',{requestId:id,body:String(i)},201);
+  const latest=(await as(a,detail)).order;
+  assert.equal(latest.more,true);
+  assert.equal(latest.messages[0].body,'3');
+  assert.equal(latest.messages.at(-1).body,'22');
+  const older=(await as(a,detail+'&before='+latest.messages[0].id)).order;
+  assert.deepEqual(older.messages.map(m=>m.body),['1','2']);
+  assert.equal(older.more,false);
+  assert.deepEqual((await as(a,detail+'&after='+latest.messages.at(-2).id)).order.messages.map(m=>m.body),['22']);
 });

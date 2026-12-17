@@ -4,23 +4,30 @@ const requestStates = {
 const offerStates = { pending: '待确认', accepted: '已确认', rejected: '未选中', withdrawn: '已撤回' };
 const services = ['cat', 'dog'];
 const slots = ['上午', '下午', '晚上'];
+class Invalid extends Error {}
+function checkPrivacy(value) {
+  const compact = value.normalize('NFKC').replace(/[\s‐‑–—\-()·\u200b-\u200f]/g,'');
+  if (/1[3-9]\d{9}|0\d{9,11}|\d+(?:栋|幢|单元|号楼|室|弄|号院)|(?:路|街|巷)\d+号|(?:门牌|密码|门锁|门禁)[^\d]{0,6}\d{2,}/.test(compact)) {
+    throw new Invalid('请移除电话、门牌号或门锁密码等敏感信息。');
+  }
+}
 const text = (value, max, label, min = 0) => {
   const result = typeof value === 'string' ? value.trim() : '';
   if (result.length < min || result.length > max || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(result)) {
-    throw new Error('请检查' + label + '的内容和长度。');
+    throw new Invalid('请检查' + label + '的内容和长度。');
   }
   return result;
 };
 const choice = (value, values, label) => {
-  if (!values.includes(value)) throw new Error('请选择' + label + '。');
+  if (!values.includes(value)) throw new Invalid('请选择' + label + '。');
   return value;
 };
 const integer = (value, min, max, label) => {
-  if (!Number.isInteger(value) || value < min || value > max) throw new Error('请检查' + label + '。');
+  if (!Number.isInteger(value) || value < min || value > max) throw new Invalid('请检查' + label + '。');
   return value;
 };
 const uuid = (value, label) => {
-  if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/.test(value)) throw new Error('请检查' + label + '。');
+  if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/.test(value)) throw new Invalid('请检查' + label + '。');
   return value;
 };
 function todayString() {
@@ -37,12 +44,12 @@ function requestFields(data, pet) {
   const service = choice(data.service, services, '服务项目');
   const city = text(data.city, 24, '服务城市', 1);
   const area = text(data.area, 40, '服务区域', 1);
-  if (!validDate(data.date)) throw new Error('服务日期需为未来 90 天内的有效日期。');
+  if (!validDate(data.date)) throw new Invalid('服务日期需为未来 90 天内的有效日期。');
   const slot = choice(data.slot, slots, '上门时段');
   const budget = integer(data.budget, 1, 9999, '预算');
   const note = text(data.note, 500, '照护说明');
-  if (pet.species === 'cat' && service !== 'cat') throw new Error('这只猫咪请选择上门喂猫。');
-  if (pet.species === 'dog' && service !== 'dog') throw new Error('这只狗狗请选择上门遛狗。');
+  if (pet.species === 'cat' && service !== 'cat') throw new Invalid('这只猫咪请选择上门喂猫。');
+  if (pet.species === 'dog' && service !== 'dog') throw new Invalid('这只狗狗请选择上门遛狗。');
   return { service, city, area, date: data.date, slot, budget, note,
     petId: pet.id, petName: pet.name, petSpecies: pet.species };
 }
@@ -55,7 +62,7 @@ async function approvedApplication(db, uid) {
   return row ? parse(row.details) : null;
 }
 function cleanOffer(row) {
-  return { id: row.id, sitter: row.sitter, message: row.message, status: row.status,
+  return { id: row.id, sitter: row.sitter || '喂养师', message: row.message, status: row.status,
     statusLabel: offerStates[row.status] || row.status, createdAt: row.createdAt };
 }
 function cleanRequest(row, offers = []) {
@@ -63,17 +70,105 @@ function cleanRequest(row, offers = []) {
     statusLabel: requestStates[row.status] || row.status, createdAt: row.createdAt,
     updatedAt: row.updatedAt, offers: offers.map(cleanOffer) };
 }
+const offerColumns = `o.id,o.request_id AS requestId,o.message,o.status,o.created_at AS createdAt,
+  json_extract(a.details,'$.name') AS sitter FROM care_offers o
+  LEFT JOIN sitter_applications a ON a.account_id=o.sitter_id`;
+const ownerName = "COALESCE(NULLIF(p.nickname,account.display_name),'宠物主人')";
+const pageSize = 20;
+function cursor(value) {
+  if (value === null) return 0;
+  return integer(Number(value),1,Number.MAX_SAFE_INTEGER,'分页位置');
+}
+async function detail(db, uid, query, reply) {
+  const id = uuid(query.get('id'),'订单编号');
+  const before = cursor(query.get('before')), after = cursor(query.get('after'));
+  if (before && after) return invalid('请选择一个翻页方向。',reply);
+  const row = await db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
+      r.owner_id AS ownerId,${ownerName} AS owner,json_extract(s.details,'$.name') AS sitter,o.sitter_id AS sitterId
+      FROM care_requests r JOIN accounts account ON account.id=r.owner_id
+      LEFT JOIN member_profiles p ON p.account_id=r.owner_id
+      LEFT JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+      LEFT JOIN sitter_applications s ON s.account_id=o.sitter_id
+      WHERE r.id=? AND (r.owner_id=? OR o.sitter_id=?)`).bind(id,uid,uid).first();
+  if (!row) return invalid('订单不存在或你无权查看。',reply,404);
+  const isOwner = uid === row.ownerId;
+  const offers = isOwner && row.status === 'open' ?
+    (await db.prepare(`SELECT ${offerColumns} WHERE o.request_id=? AND o.status='pending' ORDER BY o.created_at`).bind(id).all()).results : [];
+  const { results } = await db.prepare(`SELECT id,body,photo,created_at AS createdAt,sender_id AS senderId
+    FROM care_messages WHERE request_id=? AND id ${after ? '> ? ORDER BY id ASC' : '< ? ORDER BY id DESC'} LIMIT ?`)
+    .bind(id,after || before || Number.MAX_SAFE_INTEGER,pageSize+1).all();
+  const messages = results.slice(0,pageSize).map(({senderId,...m}) => ({...m,own:senderId===uid}));
+  const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,
+    sitter:row.sitterId ? (row.sitter || '喂养师') : null,
+    messages:after ? messages : messages.reverse(), more:results.length>pageSize };
+  return reply({accountId:uid,order});
+}
+
+function validatePhoto(value) {
+  if (!value) return '';
+  if (typeof value === 'string' && value.length<=54000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    try {
+      const bytes = atob(value.slice(23));
+      if (bytes.length>100 && bytes.endsWith('\xff\xd9')) return value;
+    } catch { /* report bad image below */ }
+  }
+  throw new Invalid('请重新选择 JPG、PNG 或 WebP 图片。');
+}
+async function sendMessage(db, uid, body, reply) {
+  const id = uuid(body.requestId,'订单编号');
+  const photo = validatePhoto(body.photo);
+  const message = text(body.body,500,'消息',photo ? 0 : 1);
+  checkPrivacy(message);
+  const result = await db.prepare(`INSERT INTO care_messages(request_id,sender_id,body,photo)
+    SELECT r.id,?,?,? FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+    WHERE r.id=? AND (r.owner_id=? OR o.sitter_id=?) AND r.status IN ('matched','in_progress')
+    RETURNING id,created_at AS createdAt`).bind(uid,message,photo,id,uid,uid).first();
+  if (!result) return invalid('仅已确认的订单双方可在服务结束前发送消息。',reply,409);
+  return reply({accountId:uid,message:{...result,body:message,photo,own:true}},201);
+}
+
+const noticeTitles = {
+  offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
+  in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息'
+};
+async function notifications(db, uid, query, body, reply) {
+  if (body) {
+    if (body.all === true) {
+      await db.prepare(`UPDATE care_notifications SET read_at=unixepoch() WHERE account_id=?
+        AND read_at IS NULL AND due_at<=? AND id<=? AND due_at<=unixepoch()`)
+        .bind(uid,integer(body.asOf,1,Number.MAX_SAFE_INTEGER,'提醒时间'),integer(body.through,1,Number.MAX_SAFE_INTEGER,'提醒编号')).run();
+    } else {
+      const ids = body.ids || [body.id];
+      if (!Array.isArray(ids) || !ids.length || ids.length>20) throw new Invalid('请检查提醒编号。');
+      const params = ids.map(id=>integer(id,1,Number.MAX_SAFE_INTEGER,'提醒编号'));
+      await db.prepare(`UPDATE care_notifications SET read_at=unixepoch() WHERE account_id=?
+        AND read_at IS NULL AND due_at<=unixepoch() AND id IN (${params.map(()=>'?').join(',')})`).bind(uid,...params).run();
+    }
+  }
+  const before = cursor(query.get('before')), time = cursor(query.get('time'));
+  const [stats, rows] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM care_notifications
+      WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL`).bind(uid),
+    db.prepare(`SELECT n.id,n.request_id AS requestId,n.kind,n.due_at AS createdAt,n.read_at AS readAt,r.details
+      FROM care_notifications n JOIN care_requests r ON r.id=n.request_id
+      WHERE n.account_id=? AND n.due_at<=unixepoch() AND (n.due_at,n.id)<(?,?)
+      ORDER BY n.due_at DESC,n.id DESC LIMIT ?`).bind(uid,time||Number.MAX_SAFE_INTEGER,before||Number.MAX_SAFE_INTEGER,pageSize+1)
+  ]);
+  const items = rows.results.slice(0,pageSize).map(({details,...n})=>{
+    const d = parse(details);
+    return {...n,title:noticeTitles[n.kind],body:[d.petName,d.service==='cat'?'上门喂猫':'上门遛狗',d.date,d.slot].join(' · ')};
+  });
+  return reply({accountId:uid,...stats.results[0],items,more:rows.results.length>pageSize});
+}
 
 async function listRequests(db, uid, reply) {
   const [owned, offerRows, app, assigned] = await db.batch([
     db.prepare('SELECT id,details,status,created_at AS createdAt,updated_at AS updatedAt FROM care_requests WHERE owner_id=? ORDER BY created_at DESC LIMIT 50').bind(uid),
-    db.prepare(`SELECT o.id,o.request_id AS requestId,o.message,o.status,o.created_at AS createdAt,
-      a.display_name AS sitter FROM care_offers o JOIN accounts a ON a.id=o.sitter_id
-      WHERE o.request_id IN (SELECT id FROM care_requests WHERE owner_id=?) ORDER BY o.created_at`).bind(uid),
+    db.prepare(`SELECT ${offerColumns} WHERE o.request_id IN (SELECT id FROM care_requests WHERE owner_id=?) ORDER BY o.created_at`).bind(uid),
     db.prepare("SELECT details FROM sitter_applications WHERE account_id=? AND status='approved'").bind(uid),
     db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
-      o.status AS offerStatus,a.display_name AS sitter,o.message
-      FROM care_requests r JOIN care_offers o ON o.request_id=r.id JOIN accounts a ON a.id=r.owner_id
+      o.status AS offerStatus,${ownerName} AS owner,o.message
+      FROM care_requests r JOIN care_offers o ON o.request_id=r.id JOIN accounts account ON account.id=r.owner_id LEFT JOIN member_profiles p ON p.account_id=r.owner_id
       WHERE o.sitter_id=? AND o.status='accepted' ORDER BY r.updated_at DESC LIMIT 50`).bind(uid)
   ]);
   const offers = new Map();
@@ -84,108 +179,92 @@ async function listRequests(db, uid, reply) {
   const opportunities = [];
   const sitter = app.results[0] && parse(app.results[0].details);
   if (sitter) {
-    const open = await db.prepare(`SELECT id,details,status,created_at AS createdAt,updated_at AS updatedAt
-      FROM care_requests WHERE status='open' AND owner_id<>? ORDER BY created_at LIMIT 50`).bind(uid).all();
+    const open = await db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
+      o.status AS offerStatus FROM care_requests r LEFT JOIN care_offers o ON r.id=o.request_id AND o.sitter_id=?
+      WHERE r.status='open' AND r.owner_id<>? AND json_extract(r.details,'$.city')=?
+      AND json_extract(r.details,'$.service') IN (SELECT value FROM json_each(?))
+      AND json_extract(r.details,'$.date')>=date('now','+8 hours')
+      ORDER BY r.created_at DESC LIMIT 50`).bind(uid,uid,sitter.city,JSON.stringify(sitter.services)).all();
     for (const row of open.results) {
-      const d = parse(row.details);
-      if (d.city === sitter.city && sitter.services?.includes(d.service)) {
-        const existing = await db.prepare("SELECT status FROM care_offers WHERE request_id=? AND sitter_id=?").bind(row.id, uid).first();
-        opportunities.push({ ...cleanRequest(row), hasOffer: Boolean(existing), offerStatus: existing?.status || null });
-      }
+      const request = cleanRequest(row);
+      delete request.details.petId;
+      opportunities.push({...request,hasOffer:Boolean(row.offerStatus),offerStatus:row.offerStatus});
     }
   }
   return reply({ accountId: uid, isSitter: Boolean(sitter), owned: owned.results.map(row => cleanRequest(row, offers.get(row.id) || [])), opportunities,
-    assigned: assigned.results.map(row => ({...cleanRequest(row), offerStatus:row.offerStatus, owner:row.sitter, message:row.message})) });
+    assigned: assigned.results.map(row => ({...cleanRequest(row), offerStatus:row.offerStatus, owner:row.owner, message:row.message})) });
 }
 
 async function createRequest(db, uid, body, reply) {
-  if (body?.accountId !== uid) return invalid('当前账号已切换，请刷新页面。', reply, 409);
-  let pet;
-  try { pet = await db.prepare('SELECT id,details FROM pets WHERE id=? AND account_id=?').bind(uuid(body.petId, '宠物'), uid).first(); }
-  catch (error) { return invalid(error.message, reply); }
+  const pet = await db.prepare('SELECT id,details FROM pets WHERE id=? AND account_id=?').bind(uuid(body.petId, '宠物'), uid).first();
   if (!pet) return invalid('请选择自己账号下的宠物档案。', reply, 409);
-  try {
-    const details = requestFields(body, { ...parse(pet.details), id: pet.id });
-    const now = Math.floor(Date.now() / 1000), id = crypto.randomUUID();
-    const created = await db.prepare(`INSERT INTO care_requests (id,owner_id,pet_id,details,status,created_at,updated_at)
-      SELECT ?,?,?,?,'open',?,? WHERE (SELECT COUNT(*) FROM care_requests WHERE owner_id=? AND status IN ('open','matched','in_progress')) < 20
-      RETURNING id,status`).bind(id,uid,pet.id,JSON.stringify(details),now,now,uid).first();
-    return created ? reply({ request: cleanRequest({ ...created, details: JSON.stringify(details), createdAt: now, updatedAt: now }) }, 201) : invalid('最多同时保留 20 个进行中的照护需求。', reply, 409);
-  } catch (error) { return invalid(error.message, reply); }
+  const details = requestFields(body, { ...parse(pet.details), id: pet.id });
+  checkPrivacy([details.city,details.area,details.petName,details.note].join('，'));
+  const id = crypto.randomUUID();
+  const created = await db.prepare(`INSERT INTO care_requests (id,owner_id,pet_id,details,status,created_at,updated_at)
+    SELECT ?,?,?,?,'open',unixepoch(),unixepoch() WHERE (SELECT COUNT(*) FROM care_requests
+      WHERE owner_id=? AND status IN ('open','matched','in_progress')) < 20
+    RETURNING id,status,details,created_at AS createdAt,updated_at AS updatedAt`).bind(id,uid,pet.id,JSON.stringify(details),uid).first();
+  return created ? reply({ request: cleanRequest(created) },201) : invalid('最多同时保留 20 个进行中的照护需求。',reply,409);
 }
 async function offer(db, uid, body, reply) {
-  if (body?.accountId !== uid) return invalid('当前账号已切换，请刷新页面。', reply, 409);
-  const sitter = await approvedApplication(db, uid);
-  if (!sitter) return invalid('只有审核通过的喂养师可以申请接单。', reply, 403);
-  let message;
-  try { message = text(body.message, 240, '申请留言'); uuid(body.requestId, '需求编号'); }
-  catch (error) { return invalid(error.message, reply); }
-  const request = await db.prepare("SELECT id,details,status,owner_id FROM care_requests WHERE id=?").bind(body.requestId).first();
-  if (!request || request.status !== 'open' || request.owner_id === uid) return invalid('该需求已变更，暂时不能申请。', reply, 409);
-  const details = parse(request.details);
-  if (details.city !== sitter.city || !sitter.services?.includes(details.service)) return invalid('你的服务范围与该需求不匹配。', reply, 409);
-  const now = Math.floor(Date.now() / 1000), id = crypto.randomUUID();
-  const created = await db.prepare(`INSERT INTO care_offers (id,request_id,sitter_id,message,status,created_at,updated_at)
-    VALUES (?,?,?,?,'pending',?,?) ON CONFLICT(request_id,sitter_id) DO NOTHING RETURNING id`).bind(id,body.requestId,uid,message,now,now).first();
-  return created ? reply({ offer: { id, requestId: body.requestId, message, status: 'pending' } }, 201) : invalid('你已经申请过这个需求。', reply, 409);
+  const sitter = await approvedApplication(db,uid);
+  if (!sitter) return invalid('只有审核通过的喂养师可以申请接单。',reply,403);
+  const message = text(body.message,240,'申请留言');
+  checkPrivacy(message);
+  const requestId = uuid(body.requestId,'需求编号'), id = crypto.randomUUID();
+  const created = await db.prepare(`INSERT INTO care_offers(id,request_id,sitter_id,message,status,created_at,updated_at)
+    SELECT ?,id,?,?,'pending',unixepoch(),unixepoch() FROM care_requests
+    WHERE id=? AND status='open' AND owner_id<>? AND json_extract(details,'$.city')=?
+    AND json_extract(details,'$.service') IN (SELECT value FROM json_each(?))
+    AND json_extract(details,'$.date')>=date('now','+8 hours')
+    ON CONFLICT(request_id,sitter_id) DO NOTHING RETURNING id`)
+    .bind(id,uid,message,requestId,uid,sitter.city,JSON.stringify(sitter.services)).first();
+  return created ? reply({offer:{id,requestId,message,status:'pending'}},201) :
+    invalid('该需求已变更、已申请或超出你的服务范围。',reply,409);
 }
 async function updateRequest(db, uid, body, action, reply) {
-  if (body?.accountId !== uid) return invalid('当前账号已切换，请刷新页面。', reply, 409);
-  let id; try { id = uuid(body.id || body.requestId, '需求编号'); } catch (error) { return invalid(error.message, reply); }
-  const request = await db.prepare('SELECT id,status,owner_id FROM care_requests WHERE id=?').bind(id).first();
-  if (!request) return invalid('需求不存在或已删除。', reply, 404);
-  const now = Math.floor(Date.now() / 1000);
+  const id = uuid(body.id || body.requestId,'需求编号');
+  let stmt;
   if (action === 'cancel') {
-    if (request.owner_id !== uid || !['open','matched'].includes(request.status)) return invalid('当前状态不能取消需求。', reply, 409);
-    const result = await db.batch([
-      db.prepare("UPDATE care_requests SET status='cancelled',updated_at=? WHERE id=? AND owner_id=? AND status IN ('open','matched') RETURNING id,status").bind(now,id,uid),
-      db.prepare("UPDATE care_offers SET status='rejected',updated_at=? WHERE request_id=? AND status IN ('pending','accepted')").bind(now,id)
-    ]);
-    return result[0].results[0] ? reply(result[0].results[0]) : invalid('需求状态已变化，请刷新。', reply, 409);
-  }
-  if (action === 'start') {
-    const result = await db.prepare(`UPDATE care_requests SET status='in_progress',updated_at=? WHERE id=? AND status='matched'
-      AND EXISTS(SELECT 1 FROM care_offers WHERE request_id=? AND sitter_id=? AND status='accepted') RETURNING id,status`).bind(now,id,id,uid).first();
-    return result ? reply(result) : invalid('只有已确认的喂养师可以开始服务。', reply, 409);
-  }
-  if (action === 'complete') {
-    const result = await db.prepare("UPDATE care_requests SET status='completed',updated_at=? WHERE id=? AND owner_id=? AND status='in_progress' RETURNING id,status").bind(now,id,uid).first();
-    return result ? reply(result) : invalid('当前状态不能标记完成。', reply, 409);
-  }
-  if (action === 'withdraw') {
-    const result = await db.prepare("UPDATE care_offers SET status='withdrawn',updated_at=? WHERE request_id=? AND sitter_id=? AND status='pending' RETURNING id,status").bind(now,id,uid).first();
-    return result ? reply(result) : invalid('申请状态已变化，请刷新。', reply, 409);
-  }
-  return invalid('接口不存在。', reply, 404);
+    stmt = db.prepare(`UPDATE care_requests SET status='cancelled',updated_at=unixepoch()
+      WHERE id=? AND owner_id=? AND status IN ('open','matched') RETURNING id,status`).bind(id,uid);
+  } else if (action === 'start') {
+    stmt = db.prepare(`UPDATE care_requests SET status='in_progress',updated_at=unixepoch()
+      WHERE id=? AND status='matched' AND EXISTS(SELECT 1 FROM care_offers
+        WHERE request_id=? AND sitter_id=? AND status='accepted') RETURNING id,status`).bind(id,id,uid);
+  } else if (action === 'complete') {
+    stmt = db.prepare(`UPDATE care_requests SET status='completed',updated_at=unixepoch()
+      WHERE id=? AND owner_id=? AND status='in_progress' RETURNING id,status`).bind(id,uid);
+  } else if (action === 'withdraw') {
+    stmt = db.prepare(`DELETE FROM care_offers WHERE request_id=? AND sitter_id=? AND status='pending'
+      RETURNING id,'withdrawn' AS status`).bind(id,uid);
+  } else if (action === 'confirm') {
+    const accepted = await db.prepare(`UPDATE care_offers SET status='accepted',updated_at=unixepoch()
+      WHERE request_id=? AND id=? AND status='pending'
+      AND EXISTS(SELECT 1 FROM care_requests WHERE id=? AND owner_id=? AND status='open'
+        AND json_extract(details,'$.date')>=date('now','+8 hours'))
+      AND EXISTS(SELECT 1 FROM sitter_applications WHERE account_id=care_offers.sitter_id AND status='approved')
+      RETURNING request_id AS id,'matched' AS status`).bind(id,uuid(body.offerId,'申请编号'),id,uid).first();
+    return accepted ? reply(accepted) : invalid('申请已变更或服务日期已过，请刷新。',reply,409);
+  } else return invalid('接口不存在。',reply,404);
+  const result = await stmt.first();
+  return result ? reply(result) : invalid('当前状态或账号无法进行该操作，请刷新。',reply,409);
 }
-async function confirm(db, uid, body, reply) {
-  if (body?.accountId !== uid) return invalid('当前账号已切换，请刷新页面。', reply, 409);
-  let requestId, offerId;
-  try { requestId=uuid(body.requestId,'需求编号'); offerId=uuid(body.offerId,'申请编号'); } catch (error) { return invalid(error.message, reply); }
-  const request = await db.prepare("SELECT id FROM care_requests WHERE id=? AND owner_id=? AND status='open'").bind(requestId,uid).first();
-  const offer = await db.prepare("SELECT id FROM care_offers WHERE id=? AND request_id=? AND status='pending'").bind(offerId,requestId).first();
-  if (!request || !offer) return invalid('申请已变更，请刷新后重新选择。', reply, 409);
-  const now = Math.floor(Date.now() / 1000);
-  const matched = await db.prepare("UPDATE care_requests SET status='matched',updated_at=? WHERE id=? AND owner_id=? AND status='open' RETURNING id,status").bind(now,requestId,uid).first();
-  if (!matched) return invalid('需求状态已变化，请刷新。', reply, 409);
-  await db.batch([
-    db.prepare("UPDATE care_offers SET status='accepted',updated_at=? WHERE id=? AND request_id=? AND status='pending'").bind(now,offerId,requestId),
-    db.prepare("UPDATE care_offers SET status='rejected',updated_at=? WHERE request_id=? AND id<>? AND status='pending'").bind(now,requestId,offerId)
-  ]);
-  return reply({id:requestId,status:'matched'});
-}
-export async function orderRoute(path, db, uid, body, reply) {
+export async function orderRoute(url, db, uid, body, reply) {
+  const path = url.pathname;
   try {
-    if (path === '/api/requests' && body === null) return listRequests(db,uid,reply);
-    if (path === '/api/requests') return createRequest(db,uid,body,reply);
-    if (path === '/api/offers') return offer(db,uid,body,reply);
-    if (path === '/api/requests/confirm') return confirm(db,uid,body,reply);
-    if (path === '/api/requests/cancel') return updateRequest(db,uid,body,'cancel',reply);
-    if (path === '/api/requests/start') return updateRequest(db,uid,body,'start',reply);
-    if (path === '/api/requests/complete') return updateRequest(db,uid,body,'complete',reply);
-    if (path === '/api/offers/withdraw') return updateRequest(db,uid,body,'withdraw',reply);
-    return invalid('接口不存在。',reply,404);
-  } catch (error) { return invalid(error.message || '请求失败，请稍后重试。',reply,400); }
+    if (body && body.accountId !== uid) return invalid('当前账号已切换，请刷新页面。',reply,409);
+    if (path === '/api/request-detail') return await detail(db,uid,url.searchParams,reply);
+    if (path === '/api/messages') return await sendMessage(db,uid,body,reply);
+    if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
+    if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply);
+    if (path === '/api/offers') return await offer(db,uid,body,reply);
+    return await updateRequest(db,uid,body,path.split('/').pop(),reply);
+  } catch (error) {
+    if (error instanceof Invalid) return invalid(error.message,reply);
+    throw error;
+  }
 }
 export async function sitterRoute(url, db, reply) {
   if (url.pathname !== '/api/sitters' || url.searchParams.get('status') === 'all') return invalid('接口不存在。',reply,404);

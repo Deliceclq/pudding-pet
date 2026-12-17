@@ -7,11 +7,11 @@
   <meta name="description" content="布丁宠物。发布喂猫、遛狗照护需求，寻找附近审核通过的喂养师。">
   <title>布丁宠物 · 上门喂猫遛狗｜首页演示</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./home.css?v=3">
-  <link rel="stylesheet" href="./members.css?v=3">
-  <script defer src="./home.js?v=3"></script>
-  <script defer src="./members.js?v=3"></script>
-  <script defer src="./auth.js?v=4"></script>
+  <link rel="stylesheet" href="./home.css?v=7">
+  <link rel="stylesheet" href="./members.css?v=7">
+  <script defer src="./home.js?v=7"></script>
+  <script defer src="./members.js?v=7"></script>
+  <script defer src="./auth.js?v=7"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -21,6 +21,8 @@
     <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.6 12.4A5.8 5.8 0 0 1 12 4.5a5.8 5.8 0 0 1 8.4 7.9Z"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
     <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 5-2.5 5.5-2.5 8h17C20.5 14.5 18 14 18 9ZM10 20q2 2 4 0"/></symbol>
+    <symbol id="bubble" viewBox="0 0 24 24"><path d="M20 13a5 5 0 0 1-5 5H9l-5 3V9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5ZM8 10h8m-8 4h4"/></symbol>
     <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h2m5 0h2"/></symbol>
     <symbol id="order" viewBox="0 0 24 24"><path d="M8 4v16m-4-4 4 4 4-4m4 4V4m-4 4 4-4 4 4"/></symbol>
     <symbol id="star" viewBox="0 0 24 24"><path fill="currentColor" d="m12 2 3 6.4 7 1-5 4.9 1.2 7L12 18l-6.2 3.3 1.2-7-5-4.9 7-1Z"/></symbol>
@@ -57,8 +59,9 @@
         <button id="guide">服务指南</button>
       </nav>
       <div class="account-actions">
+        <a href="#notifications" id="notice-link" aria-label="服务提醒" title="服务提醒" hidden><svg class="icon"><use href="#bell"/></svg><b class="notice-count" data-unread hidden></b></a>
         <button class="saved" id="saved" aria-haspopup="dialog"><svg class="icon"><use href="#heart"/></svg><span>我的收藏</span><b hidden>0</b></button>
-        <button id="account" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#person"/></svg><span>登录</span></button>
+        <a id="account" href="https://pudding-pet.pudding-pet.workers.dev/#login" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#person"/></svg><span>登录</span></a>
       </div>
     </div>
   </header>
@@ -123,6 +126,7 @@
           <a href="#me"><svg class="icon"><use href="#person"/></svg>个人中心</a>
           <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
           <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
+          <a href="#notifications"><svg class="icon"><use href="#bell"/></svg>服务提醒<b class="notice-count" data-unread hidden></b></a>
           <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>喂养师申请</a>
         </div>
       </aside>
@@ -159,10 +163,10 @@
         <button type="button" data-mode="register" aria-pressed="false">注册账号</button>
       </div>
       <label for="username">账号</label>
-      <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="24" placeholder="3–24 个汉字、字母、数字或下划线">
+      <input id="username" name="username" autocomplete="username" enterkeyhint="next" autocorrect="off" autocapitalize="none" spellcheck="false" required maxlength="24" placeholder="3–24 个汉字、字母、数字或下划线">
       <label for="password">密码</label>
       <div class="secret-input">
-        <input type="password" id="password" name="password" autocomplete="current-password" required placeholder="请输入密码">
+        <input type="password" id="password" name="password" autocomplete="current-password" enterkeyhint="go" required placeholder="请输入密码">
         <button type="button" id="reveal" aria-pressed="false">显示</button>
       </div>
       <div id="confirm-wrap" hidden>
@@ -170,10 +174,11 @@
         <input id="confirm-password" type="password" autocomplete="new-password" placeholder="请再次输入密码" disabled>
         <p class="auth-hint">账号不区分英文大小写。请使用独立密码并妥善保存，暂不支持自助找回。</p>
       </div>
+      <p role="alert" id="auth-error"></p>
       <button type="submit" class="primary" id="submit-auth">登录</button>
       <p class="auth-hint">这是非官方演示站，注册会真实创建账号。此设备保持登录 7 天，使用公共设备后请退出。</p>
     </form>
-    <p role="alert" id="auth-error"></p>
+    <p id="auth-offline" class="auth-hint" hidden>暂时无法连接账号服务。请检查网络，也可以用手机自带浏览器打开本站重试。</p>
     <button class="secondary" id="retry-auth" hidden>重试连接</button>
   </dialog>
   <div role="status" id="toast"></div>

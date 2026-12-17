@@ -1,5 +1,26 @@
 'use strict';
 
+// Older mobile webviews may expose <dialog> without showModal or close.
+for (const dialog of document.querySelectorAll('dialog')) {
+  if (typeof dialog.showModal === 'function' && typeof dialog.close === 'function') continue;
+  dialog.classList.add('legacy-dialog');
+  dialog.setAttribute('role','dialog');
+  dialog.setAttribute('aria-modal','true');
+  dialog.showModal = () => {
+    dialog.open = true;
+    dialog.setAttribute('open','');
+    document.body.classList.add('legacy-modal');
+    dialog.scrollTop = 0;
+  };
+  dialog.close = () => {
+    if (!dialog.open) return;
+    dialog.open = false;
+    dialog.removeAttribute('open');
+    document.body.classList.remove('legacy-modal');
+    dialog.dispatchEvent(new Event('close'));
+  };
+}
+
 const $ = selector => document.querySelector(selector);
 const panel = $('#panel');
 const cards = $('#cards');
@@ -29,17 +50,19 @@ let people = [
 const cities = [...new Set(people.map(p => p.city))];
 const find = id => people.find(p => p.id === id);
 const state = { city: cities[0], kind: 'all', date: '', sort: 'default' };
-let liveSitters = [];
+const html = value => String(value == null ? '' : value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 async function loadApprovedSitters() {
+  if (location.hostname.endsWith('.github.io') || location.protocol==='file:') return;
   try {
-    const response = await fetch('/api/sitters?city=' + encodeURIComponent(state.city), {cache:'no-store'});
+    const response = await fetch('/api/sitters',{cache:'no-store'});
     if (!response.ok) return;
-    const result = await response.json();
-    liveSitters = result.items || [];
-    if (!liveSitters.length) return;
-    const existing = people.filter(p => !p.live);
-    people = existing.concat(liveSitters.map(p => ({...p, id:'live-'+p.id.slice(0,8), live:true, rating:0, count:0, km:0, tag:'审核通过', off:7, cat:p.catPrice||0, dog:p.dogPrice||0, bio:p.experience || '审核通过的本地喂养师。'})));
+    const {items} = await response.json();
+    people = items.map(p=>({...p,id:'live-'+p.id.slice(0,8),live:true,tag:'审核通过',
+      cat:p.catPrice||0,dog:p.dogPrice||0,bio:p.experience})).concat(people.filter(p=>!p.live));
+    for (const p of items) if (!cities.includes(p.city)) cities.push(p.city);
+    loadFavorites();
     render();
+    updateLikes();
   } catch { /* 首页仍可使用示例数据。 */ }
 }
 const guestKey = 'pudding.pet.favorites.v1';
@@ -63,7 +86,11 @@ window.addEventListener('pudding-account', event => {
 });
 
 const icon = id => `<svg class="icon" aria-hidden="true"><use href="#${id}"/></svg>`;
-const available = (p, date) => !date || new Date(date + 'T12:00:00').getDay() !== p.off;
+const available = (p,date) => {
+  if (!date) return true;
+  const day = new Date(date+'T12:00:00').getDay();
+  return p.live ? p.days.includes(day===0 || day===6 ? '周末' : '工作日') || p.days.includes('节假日') : day!==p.off;
+};
 const kinds = p => Object.keys(services).filter(key => p[key]);
 const price = p => state.kind === 'all' ? Math.min(...kinds(p).map(k => p[k])) : p[state.kind];
 const dateLabel = day => `${Number(day.slice(5,7))}月${Number(day.slice(8))}日`;
@@ -75,31 +102,32 @@ function dayString(offset = 0) {
 }
 
 function meta(p) {
+  if (p.live) return `<div class="meta"><span>${html(p.days.join('、'))} · ${html(p.times.join('、'))}</span></div>`;
   return `<div class="meta"><span class="score" aria-label="评分 ${p.rating.toFixed(2)} 分">${icon('star').repeat(5)}${p.rating.toFixed(2)}</span>
     <span>服务 ${p.count} 次</span></div>`;
 }
 
 function tags(p) {
-  return `<div class="tags">${kinds(p).map(k => `<span>${services[k].name}</span>`).join('')}<span class="special">${p.tag}</span></div>`;
+  return `<div class="tags">${kinds(p).map(k => `<span>${services[k].name}</span>`).join('')}<span class="special">${p.tag}</span>${p.live?'':'<span>示例</span>'}</div>`;
 }
 
 function card(p, index) {
   const photo = p.live ? './images/logo.svg' : './images/' + p.id + '.jpg';
   return `<article class="card">
-    <button type="button" class="photo" tabindex="-1" data-profile="${p.id}" aria-label="查看${p.name}资料">
+    <button type="button" class="photo" tabindex="-1" data-profile="${p.id}" aria-label="查看${html(p.name)}资料">
       <img src="${photo}" width="870" height="510" ${index > 2 ? 'loading="lazy"' : ''} alt="">
     </button>
-    <button class="like" data-fav="${p.id}" aria-label="收藏${p.name}" aria-pressed="${favorites.has(p.id)}">${icon('heart')}</button>
+    <button class="like" data-fav="${p.id}" aria-label="收藏${html(p.name)}" aria-pressed="${favorites.has(p.id)}">${icon('heart')}</button>
     <div class="info">
-      <div class="row"><h3>${p.name}</h3>
-        <span class="distance">${icon('pin')}${p.area} · ${p.km} km</span>
+      <div class="row"><h3>${html(p.name)}</h3>
+        <span class="distance">${icon('pin')}${html(p.area)} · ${p.live?'服务半径 '+p.radius:p.km} km</span>
       </div>
       ${meta(p)}
-      <p class="blurb">${p.bio}</p>
+      <p class="blurb">${html(p.bio)}</p>
       ${tags(p)}
       <div class="row price-row">
         <span class="rate"><b><small>¥</small>${price(p)}</b> / 次${state.kind === 'all' && p.cat && p.dog ? '起' : ''}</span>
-        <button class="visit" data-profile="${p.id}" aria-label="进入主页，${p.name}">进入主页${icon('arrow')}</button>
+        <button class="visit" data-profile="${p.id}" aria-label="进入主页，${html(p.name)}">进入主页${icon('arrow')}</button>
       </div>
     </div>
   </article>`;
@@ -117,11 +145,12 @@ function render() {
   $('.filters label span').textContent = select.selectedOptions[0].textContent;
   const list = people.filter(p => p.city === state.city && (state.kind === 'all' || p[state.kind]) && available(p,state.date));
   const sorts = {
-    rating: (a,b) => b.rating - a.rating,
-    distance: (a,b) => a.km - b.km,
+    rating: (a,b) => (b.rating || 0) - (a.rating || 0),
+    distance: (a,b) => (a.live ? Infinity : a.km) - (b.live ? Infinity : b.km),
     price: (a,b) => price(a) - price(b)
   };
   if (sorts[state.sort]) list.sort(sorts[state.sort]);
+  $('.section-head .notice').textContent = list.some(p=>p.live)?'含示例资料':'演示数据';
   cards.innerHTML = list.map(card).join('') || '<div class="empty"><p>当天暂无可约的喂养师</p><button class="secondary" data-reset>查看全部档期</button></div>';
 }
 
@@ -152,8 +181,8 @@ function showSaved() {
   const entries = [...favorites].map(id => {
     const p = find(id);
     return `<div class="entry"><button data-profile="${p.id}"><img src="${p.live ? './images/logo.svg' : './images/' + p.id + '.jpg'}" alt="">
-      <span>${p.name}<small>${p.city} · ${p.area}</small></span></button>
-      <button data-fav="${p.id}" aria-label="移除${p.name}">移除</button></div>`;
+      <span>${html(p.name)}<small>${html(p.city)} · ${html(p.area)}</small></span></button>
+      <button data-fav="${p.id}" aria-label="移除${html(p.name)}">移除</button></div>`;
   }).join('');
   openPanel('我的收藏', entries || '<p class="empty">点击喂养师照片上的爱心，就能收藏到这里。</p><button class="primary" data-browse>去找喂养师</button>');
 }
@@ -162,12 +191,12 @@ function showProfile(p) {
   const photo = p.live ? './images/logo.svg' : './images/' + p.id + '.jpg';
   openPanel(p.name, `
     <img class="dialog-pic" src="${photo}" alt="">
-    <div class="row">${meta(p)}<span class="distance">${p.city} · ${p.area}</span></div>
-    <p>${p.bio}</p>${tags(p)}
+    <div class="row">${meta(p)}<span class="distance">${html(p.city)} · ${html(p.area)}</span></div>
+    <p>${html(p.bio)}</p>${tags(p)}
     ${kinds(p).map(k => `<h3>${services[k].name} · ¥${p[k]} / 次</h3><p>${services[k].plan}</p>`).join('')}
-    <p class="tips">每次约 30 分钟。资料来自审核通过的喂养师，可在个人中心发布照护需求。</p>
+    <p class="tips">${p.live?'每次约 30 分钟。实际档期以接单确认为准，发布的需求对同城匹配的喂养师可见。':'这是示例资料，可预览服务流程。'}</p>
     <div class="panel-actions"><button class="secondary" data-fav="${p.id}" aria-pressed="${favorites.has(p.id)}">${favorites.has(p.id) ? '已收藏' : '收藏'}</button>
-    <button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button></div>`);
+    ${p.live?'<a class="primary" href="#requests">发布照护需求</a>':`<button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button>`}</div>`);
 }
 
 function dateField(date) {
@@ -196,7 +225,7 @@ function plan(p, preset = {}) {
   const times = ['上午 08:00–11:00','午后 13:00–16:00','傍晚 17:00–20:00'];
   openPanel('预约预览', `
     <form id="preview">
-      <p>${p.name} · ${p.city}${p.area} · 每次 30 分钟</p>
+      <p>${html(p.name)} · ${html(p.city)}${html(p.area)} · 每次 30 分钟</p>
       <label for="service">服务项目</label>
       <select id="service">${kinds(p).map(k => `<option value="${k}">${services[k].name}</option>`).join('')}</select>
       ${dateField(date)}
@@ -212,7 +241,7 @@ function plan(p, preset = {}) {
     const day = $('#date').value;
     const free = available(p, day);
     $('#amount').textContent = '¥' + p[$('#service').value];
-    $('#availability').textContent = free ? '仅预览，不提交订单或扣费。' : `${p.name}每${offDay(p)}休息，请改选其他日期。`;
+    $('#availability').textContent = free ? '仅预览，不提交订单或扣费。' : `${html(p.name)}每${offDay(p)}休息，请改选其他日期。`;
     $('#preview button').disabled = !free;
   }
   $('#preview').oninput = quote;
@@ -225,9 +254,9 @@ function plan(p, preset = {}) {
     const time = times[$('#slot').selectedIndex];
     if (!available(p,date)) return;
     openPanel('预约清单', `
-      <p>${p.city} · ${p.area} · ${p.name}</p>
+      <p>${html(p.city)} · ${html(p.area)} · ${html(p.name)}</p>
       <h3>${services[kind].name} · 30 分钟 · ¥${p[kind]}</h3>
-      <p class="detail">${date.replaceAll('-',' / ')}　${time}</p>
+      <p class="detail">${date.split('-').join(' / ')}　${time}</p>
       <p>${services[kind].plan}</p>
       <p class="tips">这是演示清单，未提交订单，也不会安排上门。</p>
       <div class="panel-actions"><button class="secondary" id="edit">修改</button>
@@ -242,8 +271,8 @@ function guide() {
     <h3>上门喂猫</h3><p>${services.cat.plan}</p>
     <h3>上门遛狗</h3><p>${services.dog.plan}</p>
     <h3>如何预约</h3>
-    <p>先选城市、服务和日期，点击「进入主页」了解喂养师，再点「预约预览」选择上门时段，查看清单和预估费用。</p>
-    <p class="tips">本页为非官方设计演示，不收集联系方式、住址或门锁信息，不提供实际下单及支付。</p>
+    <p>在「照护需求」里选择宠物，发布日期、区域和预算。确认喂养师后，在订单详情里沟通上门安排、查看照护照片，并在服务结束后确认完成。</p>
+    <p class="tips">服务提醒在站内查看。示例资料仅供预览，本站暂不支持在线支付。</p>
     <button class="primary" data-browse>去找喂养师</button>`);
 }
 
@@ -256,8 +285,8 @@ $('#sort').onchange = event => {
   render();
 };
 $('#city').onclick = () => openPanel('切换城市', `
-  <p>选择要查看的示例服务区域。</p>
-  <div class="locations">${cities.map(c => `<button data-city="${c}" aria-pressed="${c === state.city}">${c}</button>`).join('')}</div>`);
+  <p>选择要查看的服务城市。</p>
+  <div class="locations">${cities.map(c => `<button data-city="${html(c)}" aria-pressed="${c === state.city}">${html(c)}</button>`).join('')}</div>`);
 $('#panel .dismiss').onclick = () => panel.close();
 panel.addEventListener('click', event => {
   if (event.target !== panel) return;

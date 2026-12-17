@@ -3,14 +3,16 @@
 (() => {
   const get = id => document.getElementById(id);
   const account = get('account');
-  const memberPage = () => ['#me','#pets','#requests','#sitter'].includes(location.hash);
+  const memberPage = () => ['#me','#pets','#requests','#sitter','#notifications'].includes(location.hash) ||
+    /^#order\/[0-9a-f-]{36}$/.test(location.hash);
   // GitHub Pages 保持访客浏览，登录时转到与接口同源的站点。
   const liveSite = 'https://pudding-pet.pudding-pet.workers.dev/';
   if (location.hostname.endsWith('.github.io') || location.protocol === 'file:') {
     account.removeAttribute('aria-haspopup');
-    account.onclick = () => location.assign(liveSite + '#login');
+    account.href = liveSite + '#login';
+    account.setAttribute('aria-label','打开登录页');
     document.querySelectorAll('.member-links a').forEach(a => { a.href = liveSite + a.hash; });
-    if (memberPage()) location.replace(liveSite + location.hash);
+    if (memberPage() || location.hash === '#login') location.replace(liveSite + location.hash);
     return;
   }
 
@@ -25,7 +27,10 @@
   const message = get('auth-error');
   const retry = get('retry-auth');
   const buttons = form.querySelectorAll('[data-mode]');
-  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pudding-account') : null;
+  let channel;
+  try {
+    if (typeof BroadcastChannel === 'function') channel = new BroadcastChannel('pudding-account');
+  } catch { /* 部分内置浏览器限制跨标签通信，切回页面时仍会检查会话。 */ }
   let user = null;
   let mode = 'login';
   let version = 0;
@@ -34,8 +39,8 @@
   let offline = false;
 
   async function api(action, body) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller && setTimeout(() => controller.abort(), 15000);
     let response, data;
     try {
       response = await fetch('/api/' + action, {
@@ -45,11 +50,11 @@
         redirect: 'error',
         headers: body ? { 'Content-Type': 'application/json' } : {},
         body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal
+        signal: controller ? controller.signal : undefined
       });
       data = await response.json();
     } catch {
-      throw new Error('暂时连不上账号服务，请检查网络后重试。');
+      throw new Error('暂时连不上账号服务，请切换网络或用手机自带浏览器重试。');
     } finally {
       clearTimeout(timer);
     }
@@ -80,12 +85,11 @@
   }
 
   function display() {
-    form.hidden = !!user || offline;
+    form.hidden = !!user;
+    get('auth-offline').hidden = !offline;
     retry.hidden = !offline;
-    if (offline) {
-      get('auth-title').textContent = '账号服务';
-      message.textContent = '暂时无法确认登录状态，请重试。';
-    } else if (user) {
+    if (offline) return;
+    if (user) {
       if (dialog.open) dialog.close();
     } else {
       switchMode('login');
@@ -93,10 +97,12 @@
   }
 
   function setUser(next) {
-    const changed = offline || user?.id !== next?.id;
+    const changed = (user && user.id) !== (next && next.id);
+    get('auth-offline').hidden = retry.hidden = true;
     offline = false;
     user = next;
-    get('admin-link').hidden = !user?.isAdmin;
+    get('admin-link').hidden = !(user && user.isAdmin);
+    account.href = user ? '#me' : '#login';
     account.querySelector('span').textContent = user ? '个人中心' : '登录';
     if (user) account.removeAttribute('aria-haspopup');
     else account.setAttribute('aria-haspopup','dialog');
@@ -104,7 +110,7 @@
     clearTimeout(expiryTimer);
     if (user) expiryTimer = setTimeout(() => refresh(), Math.max(1000, user.expiresAt * 1000 - Date.now() + 1000));
     if (changed) {
-      window.dispatchEvent(new CustomEvent('pudding-account', { detail: user?.id || null }));
+      window.dispatchEvent(new CustomEvent('pudding-account', { detail: (user && user.id) || null }));
       if (dialog.open) display();
       memberCenter.session(user);
     }
@@ -148,11 +154,14 @@
       }
       setUser(next);
       if (!next && memberPage()) location.hash = '#top';
-      channel?.postMessage('changed');
+      if (channel) channel.postMessage('changed');
       if (dialog.open) dialog.close();
       toast(next ? (action === 'register' ? '注册成功，已登录' : '登录成功') : '已退出登录');
     } catch (err) {
-      if (dialog.open) message.textContent = err.message;
+      if (dialog.open) {
+        message.textContent = err.message;
+        message.scrollIntoView({block:'nearest'});
+      }
       else toast(err.message);
     } finally {
       setBusy(false);
@@ -200,7 +209,8 @@
     message.textContent = '';
     if (!user && memberPage()) location.hash = '#top';
   });
-  account.onclick = () => {
+  account.onclick = event => {
+    event.preventDefault();
     if (busy) return;
     if (user) {
       if (location.hash === '#me') memberCenter.reload();
@@ -208,26 +218,28 @@
       return;
     }
     display();
-    dialog.showModal();
-    if (!form.hidden) input.focus();
+    if (!dialog.open) dialog.showModal();
+    if (!form.hidden && !input.value) input.focus();
     if (offline) refresh();
   };
   if (channel) channel.onmessage = () => refresh();
   window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   function openRoute() {
-    if (memberPage() && !user && !dialog.open) account.click();
+    if (location.hash === '#login') {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch { /* 内置浏览器可能禁用历史记录写入。 */ }
+      if (!document.querySelector('dialog[open]')) account.click();
+    } else if (memberPage() && !user && !dialog.open) account.click();
   }
   window.addEventListener('pudding-expired', () => {
     setUser(null);
     openRoute();
   });
+  window.addEventListener('hashchange', openRoute);
+  const loginLink = location.hash==='#login';
+  if (loginLink) openRoute();
   refresh().then(() => {
-    window.addEventListener('hashchange', openRoute);
-    openRoute();
-    if (location.hash === '#login') {
-      history.replaceState(null, '', location.pathname + location.search);
-      if (!dialog.open && !document.querySelector('dialog[open]')) account.click();
-    }
+    if (loginLink && user && !location.hash) location.hash = '#me';
+    else openRoute();
   });
 })();

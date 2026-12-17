@@ -9,11 +9,13 @@ const memberCenter = (() => {
   const homeTitle = document.title;
   const titles = { '#me': '个人中心', '#pets': '我的宠物', '#sitter': '申请成为喂养师' };
   titles['#requests'] = '照护需求';
-  const paths = Object.keys(titles);
+  titles['#notifications'] = '服务提醒';
+  titles['#order'] = '订单详情';
+  const memberPage = () => currentPage()==='#order' ? Boolean(orderId()) : Object.prototype.hasOwnProperty.call(titles,location.hash);
   const species = { cat: '猫咪', dog: '狗狗', other: '其他' };
   const avatars = { cat: '猫咪', dog: '狗狗', paw: '爪印', logo: '布丁' };
   const statuses = { pending: '待审核', approved: '已通过', rejected: '未通过', withdrawn: '已撤回' };
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
+  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c =>
     ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
   const date = seconds => new Date(seconds * 1000).toLocaleDateString('zh-CN');
   const art = key => key === 'logo' ? '<img src="./images/logo.svg" alt="">' :
@@ -33,25 +35,25 @@ const memberCenter = (() => {
 
   async function request(path, payload) {
     const owner = user.id;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 18000);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timeout = controller && setTimeout(() => controller.abort(), 18000);
     let response, result;
     try {
       response = await fetch('/api/' + path, {
         method: payload ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
         headers: payload ? { 'Content-Type': 'application/json' } : {},
         body: payload ? JSON.stringify({ ...payload, accountId: owner }) : undefined,
-        signal: controller.signal
+        signal: controller ? controller.signal : undefined
       });
       result = await response.json();
     } catch {
       throw new Error('网络连接异常，请检查网络并刷新资料。');
     } finally { clearTimeout(timeout); }
-    if (owner !== user?.id) throw new Error('账号已变更。');
+    if (owner !== (user && user.id)) throw new Error('账号已变更。');
     if (response.status === 401 || (result.accountId && result.accountId !== owner)) {
       window.dispatchEvent(new Event('pudding-expired'));
     }
-    if (!response.ok || owner !== user?.id) throw new Error(result.message || '请重新登录。');
+    if (!response.ok || owner !== (user && user.id)) throw new Error(result.message || '请重新登录。');
     return result;
   }
 
@@ -61,7 +63,7 @@ const memberCenter = (() => {
 
   function overview() {
     const p = profile();
-    const status = statuses[data.application?.status] || '未申请';
+    const status = statuses[data.application && data.application.status] || '未申请';
     const previews = data.pets.slice(0,3).map(pet => `
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
     return `<section class="member-box">
@@ -116,13 +118,13 @@ const memberCenter = (() => {
 
   function sitter() {
     const a = data.application;
-    const s = a?.status;
+    const s = (a && a.status);
     const hasDetails = a && s !== 'withdrawn';
-    const details = a?.details;
+    const details = (a && a.details);
     const prompt = {
       pending: '已收到你的申请。审核前可修改或撤回，重新提交后会按新资料审核。',
       rejected: '请根据审核意见修改资料后重新提交。',
-      approved: '申请已通过。当前版本暂未开放接单和结算。',
+      approved: '申请已通过。前往照护需求，查看同城家庭的接单机会。',
       withdrawn: '你已撤回申请，原申请资料已清除，可重新申请。'
     };
     return `<section class="member-box">
@@ -147,10 +149,10 @@ const memberCenter = (() => {
           <li><strong>介绍照护经验</strong><p>说说你照顾过哪些宠物，如何应对它们怕生或紧张的情况。</p></li>
           <li><strong>查看审核进度</strong><p>申请提交给站点管理员审核，结果会显示在这里。</p></li>
         </ol>`}
-      <p class="privacy-note">申请资料仅用于审核。当前不收集身份证件，也未开放在线支付或收入结算。</p>
+      <p class="privacy-note">通过后，称呼、服务范围、报价、时间与经验会在首页公开。当前不收集身份证件，也未开放在线支付或收入结算。</p>
       <div class="apply-buttons">
         ${s === 'pending' ? '<button class="remove" data-action="withdraw">撤回申请</button>' : ''}
-        ${s === 'approved' ? '' : `<button class="member-cta" data-action="apply">${s === 'pending' ? '修改申请' : a ? '重新申请' : '填写申请'} ${icon('arrow')}</button>`}
+        ${s === 'approved' ? '<a href="#requests" class="member-cta">查看照护需求</a>' : `<button class="member-cta" data-action="apply">${s === 'pending' ? '修改申请' : a ? '重新申请' : '填写申请'} ${icon('arrow')}</button>`}
       </div>
     </section>`;
   }
@@ -164,27 +166,55 @@ const memberCenter = (() => {
     const d = new Date(Date.now() + 8 * 3600000); d.setUTCDate(d.getUTCDate() + offset);
     return d.toISOString().slice(0,10);
   }
-  function requestCard(request, owner = true) {
-    const d = request.details;
-    const offers = request.offers || [];
-    const offerRows = offers.length ? `<div class="request-offers"><strong>喂养师申请</strong>${offers.map(o => `<div class="offer-row"><span>${esc(o.sitter)}<small>${esc(o.message)}</small></span>${statusPill(o.status,offerStates)}${owner && request.status === 'open' && o.status === 'pending' ? `<button class="link-edit" data-action="confirm-offer" data-request="${request.id}" data-offer="${o.id}">确认接单</button>` : ''}</div>`).join('')}</div>` : '';
-    const sitterActions = !owner && request.status === 'open' ? `<div class="request-actions">${request.hasOffer ? statusPill(request.offerStatus,offerStates) : `<button class="member-cta" data-action="offer" data-request="${request.id}">申请接单</button>`}</div>` : '';
-    return `<article class="member-box request-row"><div class="request-heading"><div><h3>${esc(d.petName || '宠物')} · ${serviceName[d.service]}</h3><p>${esc(d.city)} · ${esc(d.area)} · ${d.date} · ${slotName[d.slot]} · 预算 ¥${d.budget}</p></div>${statusPill(request.status)}</div><dl class="member-details"><div><dt>照护说明</dt><dd>${esc(d.note || '未填写')}</dd></div>${owner ? '' : `<div><dt>发布者</dt><dd>${esc(request.owner || '宠物家庭')}</dd></div>`}</dl>${offerRows}${sitterActions}<div class="request-actions">${owner && ['open','matched'].includes(request.status) ? `<button class="remove" data-action="cancel-request" data-request="${request.id}">取消需求</button>` : ''}${owner && request.status === 'in_progress' ? `<button class="member-cta" data-action="complete-request" data-request="${request.id}">标记已完成</button>` : ''}${!owner && request.offerStatus === 'accepted' && request.status === 'matched' ? `<button class="member-cta" data-action="start-request" data-request="${request.id}">开始服务</button>` : ''}${!owner && request.offerStatus === 'pending' ? `<button class="remove" data-action="withdraw-offer" data-request="${request.id}">撤回申请</button>` : ''}</div></article>`;
+  function offerList(order) {
+    if (!order.offers || !order.offers.length) return '';
+    return `<div class="request-offers"><strong>喂养师申请</strong>${order.offers.map(o=>`
+      <div class="offer-row"><span>${esc(o.sitter)}<small>${esc(o.message)}</small></span>
+        ${statusPill(o.status,offerStates)}
+        ${order.status==='open' && o.status==='pending' ? `<button class="link-edit" data-action="confirm-offer" data-request="${order.id}" data-offer="${o.id}">确认接单</button>`:''}
+      </div>`).join('')}</div>`;
+  }
+  function orderActions(order, owner, detail=false) {
+    const actions = [];
+    const button = (style,action,label)=>actions.push(`<button class="${style}" data-action="${action}" data-request="${order.id}">${label}</button>`);
+    if (!detail && (owner || order.offerStatus==='accepted')) {
+      actions.push(`<a class="link-edit" href="#order/${order.id}">${chatOpen(order)?'订单详情与沟通':'查看订单详情'} ${icon('arrow')}</a>`);
+    }
+    if (owner && ['open','matched'].includes(order.status)) button('remove','cancel-request','取消需求');
+    if (owner && order.status==='in_progress') button('member-cta','complete-request','标记已完成');
+    if (!owner && order.status==='matched') button('member-cta','start-request','开始服务');
+    if (!owner && order.status==='open') {
+      if (order.hasOffer) {
+        actions.push(statusPill(order.offerStatus,offerStates));
+        if (order.offerStatus==='pending') button('remove','withdraw-offer','撤回申请');
+      } else button('member-cta','offer','申请接单');
+    }
+    return actions.length ? `<div class="request-actions">${actions.join('')}</div>` : '';
+  }
+  function requestCard(order, owner=true) {
+    const d = order.details;
+    return `<article class="request-row">
+      <div class="request-heading"><div><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
+      <p>${esc(d.city)} · ${esc(d.area)} · ${d.date} · ${d.slot} · 预算 ¥${d.budget}</p></div>${statusPill(order.status)}</div>
+      <dl class="member-details">${info('照护说明',d.note || '未填写')}${info('宠物主人',order.owner)}</dl>
+      ${offerList(order)}${orderActions(order,owner)}</article>`;
   }
   function requestsPage() {
-    const owned = data.requests?.owned || [];
-    const opportunities = data.requests?.opportunities || [];
-    const assigned = data.requests?.assigned || [];
+    const owned = (data.requests && data.requests.owned) || [];
+    const opportunities = (data.requests && data.requests.opportunities) || [];
+    const assigned = (data.requests && data.requests.assigned) || [];
     const add = '<button class="member-cta" data-action="create-request">发布照护需求</button>';
-    return `<section class="member-box requests-intro">${title('照护需求',add)}<p>发布喂猫或遛狗需求，让审核通过的附近喂养师申请接单。详细门牌地址请在确认后再沟通。</p></section>
+    return `<section class="member-box requests-intro">${title('照护需求',add)}
+      <p>发布后，同城提供对应服务的喂养师可以申请。确认人选后，就能在订单详情中沟通。</p>
+      <a href="#notifications" class="link-edit">服务提醒 <b class="notice-count" data-unread hidden></b> ${icon('arrow')}</a></section>
       <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${owned.length ? owned.map(r => requestCard(r)).join('') : '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
-      ${data.requests?.isSitter ? `<section class="member-box request-section"><div class="member-title"><h2>附近可接的需求</h2></div>${opportunities.length ? opportunities.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">暂时没有匹配的公开需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已确认的服务</h2></div>${assigned.length ? assigned.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">还没有已确认的服务。</p>'}</section>` : `<section class="member-box request-section"><p>想在空闲时间接单？先申请成为喂养师，审核通过后可以看到附近需求。</p><a class="member-cta" href="#sitter">申请成为喂养师</a></section>`}`;
+      ${(data.requests && data.requests.isSitter) ? `<section class="member-box request-section"><div class="member-title"><h2>附近可接的需求</h2></div>${opportunities.length ? opportunities.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">暂时没有匹配的公开需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已确认的服务</h2></div>${assigned.length ? assigned.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">还没有已确认的服务。</p>'}</section>` : `<section class="member-box request-section"><p>想在空闲时间接单？先申请成为喂养师，审核通过后可以看到附近需求。</p><a class="member-cta" href="#sitter">申请成为喂养师</a></section>`}`;
   }
   function editRequest() {
     const pets = data.pets || [];
     if (!pets.length) { toast('请先添加宠物档案'); location.hash='#pets'; return; }
     const first = pets[0];
-    openEditor('发布照护需求', `<p class="tips">填写到区县或商圈即可，确认接单后再沟通详细地址。</p>
+    openEditor('发布照护需求', `<p class="tips">填写到区县或商圈即可。请勿填写电话、门牌号或门锁密码。</p>
       <label>选择宠物<select name="petId" required>${pets.map(p=>`<option value="${p.id}">${esc(p.name)} · ${species[p.species]}</option>`).join('')}</select></label>
       ${choices('service','服务项目',{cat:'上门喂猫',dog:'上门遛狗'},first.species==='dog'?'dog':'cat')}
       <div class="double">${input('city','服务城市 *',profile().city,'required maxlength="24" placeholder="例如，上海"')}${input('area','区县或商圈 *','','required maxlength="40" placeholder="例如，徐汇区"')}</div>
@@ -192,28 +222,277 @@ const memberCenter = (() => {
       ${input('budget','预算（元/次）*','50','type="number" required min="1" max="9999" inputmode="numeric"')}
       ${area('note','照护说明','','例如喂食份量、遛狗习惯和注意事项',500)}`,
       '发布需求','requests', fields => ({petId:fields.get('petId'),service:fields.get('service'),city:fields.get('city'),area:fields.get('area'),date:fields.get('date'),slot:fields.get('slot'),budget:Number(fields.get('budget')),note:fields.get('note')}));
-    form.elements.petId.onchange = () => { const pet = pets.find(p=>p.id===form.elements.petId.value); form.querySelectorAll('[name=service]').forEach(el => { el.disabled = !((pet.species==='cat' && el.value==='cat') || (pet.species==='dog' && el.value==='dog') || pet.species==='other'); }); };
+    form.elements.petId.onchange = () => {
+      const pet = pets.find(p=>p.id===form.elements.petId.value);
+      form.querySelectorAll('[name=service]').forEach(el => {
+        el.disabled = pet.species!=='other' && el.value!==pet.species;
+        if (pet.species!=='other') el.checked = !el.disabled;
+      });
+    };
     form.elements.petId.onchange();
   }
   function offerEditor(request) {
     openEditor('申请接单', `<p class="tips">向宠物家庭介绍你的照护经验，不要填写联系方式或详细住址。</p><p><strong>${esc(request.details.petName)} · ${serviceName[request.details.service]}</strong><br>${esc(request.details.city)} · ${esc(request.details.area)} · ${request.details.date} · ${slotName[request.details.slot]}</p>${area('message','申请留言','','例如你熟悉的宠物类型和照护方式',240,1)}`,
       '提交接单申请','offers', fields => ({requestId:request.id,message:fields.get('message')}));
   }
+  const timestamp = seconds => new Date(seconds * 1000).toLocaleString('zh-CN',{
+    timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false
+  });
+  const orderId = () => (/^#order\/([0-9a-f-]{36})$/.exec(location.hash) || [])[1];
+  const currentPage = () => orderId() ? '#order' : location.hash;
+  const chatOpen = order => ['matched','in_progress'].includes(order.status);
+  let inbox = null;
+  let inboxVersion = 0;
+
+  function badges() {
+    const unread = inbox && inbox.unread || 0;
+    $('#notice-link').hidden = !user;
+    $('#notice-link').setAttribute('aria-label','服务提醒，' + unread + ' 条未读');
+    document.querySelectorAll('[data-unread]').forEach(el=>{
+      el.hidden = !unread;
+      el.textContent = unread > 99 ? '99+' : unread;
+    });
+  }
+  function noticePage() {
+    const items = inbox.items.map(n=>`
+      <button data-action="read-notice" data-notice="${n.id}" data-request="${n.requestId}" class="${n.readAt?'':'unread'}">
+        <span class="notice-icon">${icon(n.kind==='message'?'bubble':'calendar')}</span>
+        <span><strong>${esc(n.title)}</strong>${n.readAt?'':'<em>未读</em>'}<small>${esc(n.body)}</small></span>
+        <time>${timestamp(n.createdAt)}</time>
+      </button>`).join('');
+    return `<section class="member-box inbox">
+      ${title('服务提醒',inbox.unread ? '<button class="link-edit" data-action="read-all">全部标为已读</button>' : '')}
+      <p>服务前一天（北京时间）开始提醒。当日确认的订单会立即提醒。</p>
+      <div class="notice-list">${items || '<div class="member-empty"><img src="./images/friends.svg" alt="" width="170"><h3>暂时没有提醒</h3><p>接单申请、订单进度和新消息都会出现在这里。</p><a class="link-edit" href="#requests">查看照护需求</a></div>'}</div>
+      ${inbox.more?'<button class="link-edit more" data-action="older-notices">查看更多提醒</button>':''}
+      <p id="notice-sync" role="status"></p>
+    </section>`;
+  }
+  async function syncInbox(payload, older = false) {
+    const serial = ++inboxVersion;
+    const last = inbox && inbox.items[inbox.items.length-1];
+    const path = older ? 'notifications?before='+last.id+'&time='+last.createdAt :
+      payload ? 'notifications/read' : 'notifications';
+    const result = await request(path,payload);
+    if (serial !== inboxVersion) return;
+    if (older) result.items = inbox.items.concat(result.items);
+    const changed = !inbox || inbox.unread !== result.unread ||
+      JSON.stringify(inbox.items.slice(0,20))!==JSON.stringify(result.items.slice(0,20));
+    if (changed || older || payload) inbox = result;
+    if ($('#notice-sync')) $('#notice-sync').textContent = '';
+    badges();
+    if (location.hash==='#notifications' && data && (changed || older || payload)) body.innerHTML = noticePage();
+  }
+  async function noticeAction(btn) {
+    const serial = revision;
+    btn.disabled = true;
+    try {
+      if (btn.dataset.action==='older-notices') return await syncInbox(null,true);
+      if (btn.dataset.action==='read-all') {
+        return await syncInbox({all:true,through:inbox.through,asOf:inbox.asOf});
+      }
+      if (btn.classList.contains('unread')) syncInbox({id:Number(btn.dataset.notice)}).catch(()=>{});
+      if (serial===revision) location.hash='#order/'+btn.dataset.request;
+    } catch (error) {
+      if (serial===revision) toast(error.message);
+    } finally { btn.disabled = false; }
+  }
+  function summary(order) {
+    const d = order.details;
+    const owner = order.isOwner;
+    return `<div class="order-heading"><a href="#requests" class="link-edit">${icon('arrow')}照护需求</a>
+        ${statusPill(order.status)}</div>
+      <div class="order-hero"><span>${art(d.petSpecies)}</span><div>
+        <h2>${esc(d.petName)} · ${serviceName[d.service]}</h2>
+        <p>${d.date}　${d.slot} · ${esc(d.city)} ${esc(d.area)}</p></div><b>¥${d.budget}<small> 预算</small></b></div>
+      <dl class="member-details">
+        ${info('宠物主人',order.owner + (owner?'（我）':''))}
+        ${info('喂养师',order.sitter ? order.sitter + (owner?'':'（我）') : '尚未确认')}
+        ${info('照护说明',d.note || '未填写')}${info('订单编号',order.id)}
+      </dl>
+      ${offerList(order)}
+      ${orderActions(order,owner,true)}`;
+  }
+  function messageRows(order, rows) {
+    return rows.map(m=>`<div class="message ${m.own?'mine':''}">
+      <small>${m.own?'我':esc(order.isOwner?order.sitter:order.owner)}　${timestamp(m.createdAt)}</small>
+      <div>${m.photo?`<img src="${esc(m.photo)}" alt="照护照片" loading="lazy">`:''}${m.body?`<p>${esc(m.body)}</p>`:''}</div>
+    </div>`).join('');
+  }
+  function composer(order) {
+    if (!chatOpen(order)) return `<p class="chat-note">${order.status==='open' ?
+      '确认一位喂养师后，即可在这里沟通上门安排。' : '订单'+requestStates[order.status]+'，聊天记录仅供查看。'}</p>`;
+    return `<form id="chat-form">
+      <textarea aria-label="订单消息" maxlength="500" rows="2" placeholder="聊聊上门安排，或分享毛孩子的近况…"></textarea>
+      <div id="chat-preview" hidden><img alt="待发送照片"><button type="button" class="remove">移除照片</button></div>
+      <div class="chat-controls"><label class="picker">${icon('plus')}添加照片<input type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <button class="member-cta" type="submit">发送消息</button></div>
+      <p role="alert" id="chat-error"></p>
+      <p class="chat-note">仅订单双方可见。请勿发送电话、门牌号、门锁密码等敏感信息，照片也请注意遮挡。</p>
+    </form>`;
+  }
+  function orderPage(order) {
+    return `<section class="member-box" id="order-summary">${summary(order)}</section>
+      <section class="member-box chat">
+        ${title('站内沟通','<button class="link-edit" data-action="refresh-order">刷新</button>')}
+        <p id="chat-sync" role="status"></p>
+        <div class="messages" role="log" aria-label="聊天记录" tabindex="0">
+          <button data-action="older" class="link-edit" ${order.more?'':'hidden'}>查看更早消息</button>
+          <p id="no-messages" ${order.messages.length?'hidden':''}>暂无消息</p>
+          ${messageRows(order,order.messages)}
+        </div>
+        <div id="composer">${composer(order)}</div>
+      </section>`;
+  }
+  function connectChat() {
+    const order = data.order;
+    const chat = $('#chat-form');
+    if (!chat) return;
+    const picker = chat.querySelector('input');
+    const field = chat.querySelector('textarea');
+    const send = chat.querySelector('[type=submit]');
+    const preview = $('#chat-preview');
+    const alert = $('#chat-error');
+    let jpg = '', running = false;
+    function selectPhoto(value) {
+      jpg = value;
+      preview.hidden = !value;
+      if (value) preview.querySelector('img').src=value;
+      else preview.querySelector('img').removeAttribute('src');
+      picker.value = '';
+    }
+    preview.querySelector('button').onclick = () => selectPhoto('');
+    picker.onchange = async () => {
+      if (!picker.files[0]) return;
+      send.disabled = picker.disabled = true;
+      alert.textContent = '';
+      try { selectPhoto(await thumbnail(picker.files[0],true)); }
+      catch (error) { alert.textContent = error.name==='Error'?error.message:'照片读取失败，请重新选择。'; }
+      finally { send.disabled = picker.disabled = false; }
+    };
+    chat.onsubmit = async event => {
+      event.preventDefault();
+      if (running || send.disabled || order!==(data && data.order)) return;
+      const value = field.value.trim();
+      if (!value && !jpg) { alert.textContent='请输入文字或选择一张照片。'; field.focus(); return; }
+      running = send.disabled = picker.disabled = field.disabled = preview.querySelector('button').disabled = true;
+      send.textContent = '发送中…';
+      alert.textContent = '';
+      try {
+        await request('messages',{requestId:order.id,body:value,photo:jpg});
+        if (order!==(data && data.order) || !chat.isConnected) return;
+        field.value='';
+        selectPhoto('');
+        await refreshOrder('sent');
+      } catch (error) { alert.textContent = error.message; }
+      finally {
+        running = send.disabled = picker.disabled = field.disabled = preview.querySelector('button').disabled = false;
+        send.textContent = '发送消息';
+      }
+    };
+  }
+  async function refreshOrder(mode) {
+    const order = data && data.order;
+    if (!order || order.id!==orderId()) return;
+    if (order.loading) {
+      if (mode==='sent') order.retry = true;
+      return;
+    }
+    const older = mode==='older';
+    order.loading = true;
+    const log = $('.messages');
+    const sync = $('#chat-sync');
+    if (mode==='manual') sync.textContent='正在刷新…';
+    const last = order.messages[order.messages.length-1];
+    const page = older ? '&before='+order.messages[0].id : last ? '&after='+last.id : '';
+    const serial = revision;
+    const notices = inbox;
+    try {
+      const {order:next} = await request('request-detail?id='+order.id+page);
+      if (order!==(data && data.order) || serial!==revision) return;
+      const changed = order.status!==next.status;
+      const chatChanged = changed && !(chatOpen(order) && chatOpen(next));
+      const summaryChanged = changed || JSON.stringify(order.offers)!==JSON.stringify(next.offers);
+      const messages = order.messages;
+      const rows = next.messages;
+      const nearBottom = log.scrollHeight-log.scrollTop-log.clientHeight<48;
+      const oldHeight = log.scrollHeight;
+      if (older) messages.unshift(...rows);
+      else messages.push(...rows);
+      Object.assign(order,next,{messages,more:older||!last?next.more:order.more});
+      if (summaryChanged) $('#order-summary').innerHTML=summary(order);
+      if (chatChanged) { $('#composer').innerHTML=composer(order); connectChat(); }
+      if (rows.length) {
+        $('#no-messages').hidden = true;
+        if (older) $('#no-messages').insertAdjacentHTML('afterend',messageRows(order,rows));
+        else log.insertAdjacentHTML('beforeend',messageRows(order,rows));
+      }
+      log.querySelector('[data-action=older]').hidden = !order.more;
+      if (older) log.scrollTop += log.scrollHeight-oldHeight;
+      else if (nearBottom || mode==='sent') log.scrollTop = log.scrollHeight;
+      if (!older && last && next.more) order.retry = true;
+      sync.textContent = '';
+      if (mode==='manual') toast('订单与消息已刷新');
+      if (mode==='manual' && !inbox) syncInbox().catch(()=>{});
+      if (!older && !order.retry && !document.hidden) markViewed(order,notices);
+    } catch (err) {
+      if (serial===revision) sync.textContent = '刷新失败，'+err.message;
+    } finally {
+      order.loading = false;
+      if (order.retry && serial===revision) { order.retry=false; refreshOrder('sent'); }
+    }
+  }
+  function markViewed(order,notices) {
+    const ids = notices && notices.items.filter(n=>n.requestId===order.id && !n.readAt).map(n=>n.id);
+    if (ids && ids.length) syncInbox({ids}).catch(()=>{});
+  }
+  function poll() {
+    if (!user || document.hidden) return;
+    if (orderId() && data && data.order && !['completed','cancelled'].includes(data.order.status)) refreshOrder();
+    else if (location.hash==='#notifications' || location.hash==='#requests') syncInbox().catch(()=>{
+      if ($('#notice-sync')) $('#notice-sync').textContent='暂时无法更新提醒，请稍后刷新。';
+    });
+  }
+  setInterval(poll,12000);
+  setInterval(()=>{
+    if (user && !document.hidden && !['#notifications','#requests'].includes(location.hash)) syncInbox().catch(()=>{});
+  },30000);
+  document.addEventListener('visibilitychange',poll);
 
   function draw() {
     const p = profile();
     sidebar.innerHTML = `<div class="member-avatar">${art(p.avatar)}</div><div><strong>${esc(p.nickname)}</strong>
       <small>账号　${esc(user.username)}</small></div>`;
-    body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() : location.hash === '#requests' ? requestsPage() : overview();
+    if (data.order) {
+      body.innerHTML = orderPage(data.order);
+      const log = $('.messages');
+      log.scrollTop = log.scrollHeight;
+      connectChat();
+      if (!document.hidden) markViewed(data.order,data.notices);
+    } else if (location.hash==='#notifications') body.innerHTML = noticePage();
+    else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
+      location.hash === '#requests' ? requestsPage() : overview();
+    badges();
   }
 
   async function reload() {
-    if (!user || !paths.includes(location.hash)) return;
+    if (!user || !memberPage()) return;
     const serial = ++revision;
-    body.innerHTML = '<p class="member-box" role="status">正在读取资料…</p>';
+    data = null;
+    body.innerHTML = '<p class="member-box" role="status">正在加载…</p>';
     try {
-      const model = await request('me');
-      if (location.hash === '#requests') model.requests = await request('requests');
+      const id = orderId();
+      const notices = inbox;
+      const [model,extra] = await Promise.all([
+        request('me'),
+        id ? request('request-detail?id='+id) : location.hash==='#requests' ? request('requests') : null,
+        location.hash==='#notifications' ? syncInbox() : null
+      ]);
+      if (id) {
+        model.order = extra.order;
+        model.notices = notices;
+      }
+      else if (extra) model.requests = extra;
       if (revision !== serial) return;
       data = model;
       draw();
@@ -224,13 +503,13 @@ const memberCenter = (() => {
   }
 
   function route() {
-    const active = Boolean(user && paths.includes(location.hash));
+    const active = Boolean(user && memberPage());
     revision++;
     if (editor.open) editor.close();
     if (panel.open) panel.close();
     root.hidden = !active;
     $('#top').hidden = active;
-    document.title = active ? titles[location.hash] + ' · 布丁宠物' : homeTitle;
+    document.title = active ? titles[currentPage()] + ' · 布丁宠物' : homeTitle;
     document.body.classList.toggle('in-center',active);
     if (!active) {
       sidebar.replaceChildren();
@@ -241,7 +520,7 @@ const memberCenter = (() => {
       return;
     }
     document.querySelectorAll('.member-tabs a').forEach(a => {
-      if (a.hash === location.hash) a.setAttribute('aria-current','page');
+      if (a.hash === (orderId() ? '#requests' : location.hash)) a.setAttribute('aria-current','page');
       else a.removeAttribute('aria-current');
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -277,28 +556,43 @@ const memberCenter = (() => {
       ${input('nickname','昵称',p.nickname,'required maxlength="24"')}
       ${input('city','常住城市',p.city,'placeholder="例如，上海" maxlength="24"')}
       ${area('bio','个人简介',p.bio,'介绍一下自己和家里的小伙伴',160)}
-      <p class="auth-hint">修改昵称不会更改登录账号。资料只在个人中心展示。</p>`,
+      <p class="auth-hint">修改昵称不会更改登录账号。昵称会向已确认的喂养师展示。</p>`,
       '保存资料','profile', fields => Object.fromEntries(fields));
   }
 
-  async function thumbnail(file) {
+  async function thumbnail(file, full = false) {
     if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024)
       throw new Error('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。');
-    const image = await createImageBitmap(file);
+    let image;
+    if (typeof createImageBitmap === 'function') image = await createImageBitmap(file);
+    else {
+      const url = URL.createObjectURL(file);
+      try {
+        image = await new Promise((resolve,reject)=>{
+          const picture = new Image();
+          picture.onload = () => resolve(picture);
+          picture.onerror = () => reject(new Error('照片读取失败，请重新选择。'));
+          picture.src = url;
+        });
+      } finally { URL.revokeObjectURL(url); }
+    }
     try {
       const canvas = document.createElement('canvas');
       const context = canvas.getContext('2d');
       const size = Math.min(image.width,image.height);
-      for (const side of [360,280,180]) {
-        canvas.width = canvas.height = side;
+      for (const side of full ? [800,600,440,320,200] : [360,280,180]) {
+        const scale = Math.min(1,side/Math.max(image.width,image.height));
+        canvas.width = full ? Math.max(1,Math.round(image.width*scale)) : side;
+        canvas.height = full ? Math.max(1,Math.round(image.height*scale)) : side;
         context.fillStyle = 'white';
-        context.fillRect(0,0,side,side);
-        context.drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,side,side);
+        context.fillRect(0,0,canvas.width,canvas.height);
+        if (full) context.drawImage(image,0,0,canvas.width,canvas.height);
+        else context.drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,side,side);
         const jpg = canvas.toDataURL('image/jpeg',0.8);
         if (jpg.length <= 54000) return jpg;
       }
       throw new Error('图片压缩失败，请换一张照片。');
-    } finally { image.close(); }
+    } finally { if (image.close) image.close(); }
   }
 
   function editPet(pet = {}) {
@@ -359,17 +653,17 @@ const memberCenter = (() => {
 
   function editApplication() {
     const a = data.application;
-    const d = a?.details || {};
+    const d = (a && a.details) || {};
     const p = profile();
     const prices = Object.entries(services).map(([key,service]) =>
       input(key + 'Price',service.name + '（元/次）',d[key + 'Price'],
         'type="number" inputmode="numeric" required min="1" max="999" placeholder="填写报价"')).join('');
-    openEditor(a?.status === 'pending' ? '修改喂养师申请' : '申请成为喂养师',`
+    openEditor((a && a.status) === 'pending' ? '修改喂养师申请' : '申请成为喂养师',`
       <p class="tips">填写可服务的片区即可，请不要填写门牌号、证件号码或联系方式。</p>
-      ${input('name','希望大家怎么称呼你 *',d.name || p.nickname,'required maxlength="24"')}
+      ${input('name','希望大家怎么称呼你 *',d.name || (data.profile && data.profile.nickname) || '','required maxlength="24"')}
       <div class="double">${input('city','服务城市 *',d.city || p.city,'required maxlength="24" placeholder="上海"')}
         ${input('area','区县或商圈 *',d.area,'required maxlength="40" placeholder="徐汇区"')}</div>
-      ${input('radius','服务半径（公里）*',d.radius ?? 3,'type="number" required min="1" max="30" inputmode="numeric"')}
+      ${input('radius','服务半径（公里）*',d.radius || 3,'type="number" required min="1" max="30" inputmode="numeric"')}
       ${choices('services','服务项目 * · 可多选',{cat:'上门喂猫',dog:'上门遛狗'},d.services || [],true)}
       <div class="double">${prices}</div>
       <p class="auth-hint">每次约 30 分钟。报价为期望服务费，可填 1–999 元整数。</p>
@@ -377,8 +671,8 @@ const memberCenter = (() => {
       ${choices('times','空闲时段 * · 可多选',{上午:'上午',下午:'下午',晚上:'晚上'},d.times || [],true)}
       ${area('experience','养宠或照护经验 *',d.experience,'请用 10–500 字介绍照护经验和擅长的宠物类型',500,10)}
       <label class="agreement"><input type="checkbox" name="agree" required>我确认填写的资料真实，愿意遵守约定、保护宠物和家庭隐私，并同意将此申请交由站点管理员审核。</label>`,
-      a?.status === 'pending' ? '更新并重新提交' : '提交申请','application', fields => ({
-        id:a?.id, name:fields.get('name'), city:fields.get('city'), area:fields.get('area'),
+      (a && a.status) === 'pending' ? '更新并重新提交' : '提交申请','application', fields => ({
+        id:(a && a.id), name:fields.get('name'), city:fields.get('city'), area:fields.get('area'),
         radius:Number(fields.get('radius')), services:fields.getAll('services'),
         catPrice:Number(fields.get('catPrice')), dogPrice:Number(fields.get('dogPrice')),
         days:fields.getAll('days'), times:fields.getAll('times'),
@@ -472,7 +766,7 @@ const memberCenter = (() => {
   body.addEventListener('click', event => {
     const btn = event.target.closest('[data-action]');
     if (!btn || saving) return;
-    const pet = data?.pets[btn.dataset.index];
+    const pet = data && data.pets[btn.dataset.index];
     switch (btn.dataset.action) {
       case 'reload': return reload();
       case 'favorites': return $('#saved').click();
@@ -481,11 +775,16 @@ const memberCenter = (() => {
       case 'edit': return editPet(pet);
       case 'apply': return editApplication();
       case 'create-request': return editRequest();
+      case 'read-notice':
+      case 'read-all':
+      case 'older-notices': return noticeAction(btn);
+      case 'refresh-order': return refreshOrder('manual');
+      case 'older': return refreshOrder('older');
       case 'offer': return offerEditor((data.requests.opportunities || []).find(r => r.id === btn.dataset.request));
       case 'cancel-request': return openEditor('取消照护需求','<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p>','确认取消','requests/cancel',() => ({id:btn.dataset.request}),true);
       case 'withdraw-offer': return openEditor('撤回接单申请','<p>撤回后可以再次申请这个需求。</p>','确认撤回','offers/withdraw',() => ({id:btn.dataset.request}),true);
       case 'start-request': return openEditor('开始服务','<p>确认你已到达并准备开始本次照护服务吗？</p>','确认开始','requests/start',() => ({id:btn.dataset.request}));
-      case 'complete-request': return openEditor('完成服务','<p>确认本次照护已经完成吗？完成后双方可以在后续功能中互相评价。</p>','确认完成','requests/complete',() => ({id:btn.dataset.request}));
+      case 'complete-request': return openEditor('完成服务','<p>确认本次照护已经完成吗？完成后将关闭发送，双方仍可查看聊天记录。</p>','确认完成','requests/complete',() => ({id:btn.dataset.request}));
       case 'confirm-offer': return openEditor('确认喂养师','<p>确认选择这位喂养师接单吗？其他待确认申请会自动结束。</p>','确认接单','requests/confirm',() => ({requestId:btn.dataset.request,offerId:btn.dataset.offer}));
       case 'remove': return openEditor('删除宠物档案',
         `<p>确认删除「${esc(pet.name)}」的档案和照片吗？删除后无法恢复。</p>`,
@@ -499,6 +798,10 @@ const memberCenter = (() => {
   return {
     session(next) {
       user = next;
+      inboxVersion++;
+      inbox = null;
+      badges();
+      if (user && location.hash!=='#notifications') syncInbox().catch(()=>{});
       sidebar.replaceChildren();
       data = null;
       route();
