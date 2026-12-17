@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="布丁宠物网页设计演示。按城市、上门服务和日期浏览喂养师，收藏喜欢的资料，预览喂猫和遛狗计划。">
+  <title>布丁宠物 · 上门喂猫遛狗｜首页演示</title>
+  <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./home.css">
+  <script defer src="./home.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.75"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3.6 12.4A5.8 5.8 0 0 1 12 4.5a5.8 5.8 0 0 1 8.4 7.9Z"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h2m5 0h2"/></symbol>
+    <symbol id="order" viewBox="0 0 24 24"><path d="M8 4v16m-4-4 4 4 4-4m4 4V4m-4 4 4-4 4 4"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path fill="currentColor" d="m12 2 3 6.4 7 1-5 4.9 1.2 7L12 18l-6.2 3.3 1.2-7-5-4.9 7-1Z"/></symbol>
+    <symbol id="paw" viewBox="0 0 24 24">
+      <g stroke="none" fill="currentColor"><ellipse cx="8.1" cy="5.2" rx="2.35" ry="3.45" transform="rotate(-13 8 5)"/><ellipse cx="15.9" cy="5.2" rx="2.35" ry="3.45" transform="rotate(13 16 5)"/>
+      <ellipse cx="3.4" cy="11" rx="2.15" ry="3" transform="rotate(-27 3 11)"/><ellipse cx="20.6" cy="11" rx="2.15" ry="3" transform="rotate(27 21 11)"/>
+      <path d="M5 16c3-5 4-6 7-6s4 1 7 6c2 4-1 7-4 6q-3-1-6 0c-3 1-6-2-4-6"/></g>
+    </symbol>
+    <symbol id="cat" viewBox="0 0 36 36">
+      <path fill="#fff5de" stroke="#543e33" d="M3 19 5 6q0-3 3-1l7 5h6l7-5q3-2 3 1l2 13c3 17-33 17-30 0Z"/>
+      <path stroke="#ffac5e" d="m9 11-2 4m20-4 2 4m-11-4v3m-4-3 1 2m7-2-1 2"/>
+      <path stroke="#543e33" d="M12 19v2m12-2v2m-9 2q1 2 3-1 2 3 3 1M3 22l4 1m26-1-4 1"/>
+    </symbol>
+    <symbol id="pup" viewBox="0 0 36 36">
+      <path fill="#ffdfa2" stroke="#543e33" d="M5 20C4 0 32 0 31 20c3 15-29 15-26 0Z"/>
+      <path fill="#db995a" stroke="#543e33" d="M11 7C3 1-3 21 4 21q4 0 7-14Zm14 0c8-6 14 14 7 14q-4 0-7-14Z"/>
+      <ellipse cx="18" cy="24" rx="8" ry="6" fill="#fff5de" stroke="none"/>
+      <path stroke="#543e33" d="M12 17v2m12-2v2m-9 5q1 2 3-1 2 3 3 1m-4-2h2"/>
+    </symbol>
+  </svg>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="布丁宠物首页">
+        <img src="./images/logo.svg" width="46" height="46" alt="">
+        布丁宠物
+      </a>
+      <button class="city" id="city" aria-haspopup="dialog"><svg class="icon"><use href="#pin"/></svg><span>上海</span><svg class="icon small"><use href="#down"/></svg></button>
+      <nav aria-label="首页导航">
+        <a href="#top" aria-current="page">首页</a>
+        <a href="#sitters">找喂养师</a>
+        <button id="guide">服务指南</button>
+      </nav>
+      <button class="saved" id="saved" aria-haspopup="dialog"><svg class="icon"><use href="#heart"/></svg><span>我的收藏</span><b hidden>0</b></button>
+    </div>
+  </header>
+  <main id="top" class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div class="intro">
+        <div class="rubric"><svg class="icon"><use href="#paw"/></svg> 布丁上门喂养</div>
+        <h1 id="title">上门喂猫<span>，</span>陪伴遛狗</h1>
+        <p>出门在外，也能让毛孩子安心待在熟悉的家。</p>
+        <div class="choices">
+          <button data-kind="cat"><svg class="icon face"><use href="#cat"/></svg>上门喂猫<svg class="icon"><use href="#arrow"/></svg></button>
+          <button data-kind="dog"><svg class="icon face"><use href="#pup"/></svg>上门遛狗<svg class="icon"><use href="#arrow"/></svg></button>
+        </div>
+      </div>
+      <svg class="trail paw-a icon" aria-hidden="true"><use href="#paw"/></svg>
+      <svg class="trail paw-b icon" aria-hidden="true"><use href="#paw"/></svg>
+      <img class="friends" src="./images/friends.svg" alt="一只橘猫和一只戴红领巾的柯基趴在窗台上" width="670" height="338" fetchpriority="high">
+    </section>
+    <section id="sitters" aria-labelledby="list-title">
+      <div class="section-head">
+        <h2 id="list-title"><svg class="icon"><use href="#paw"/></svg>推荐喂养师</h2>
+        <span class="notice">演示数据</span>
+        <button id="steps">如何预约<svg class="icon small"><use href="#down"/></svg></button>
+      </div>
+      <div class="toolbar">
+        <div class="types" role="group" aria-label="服务类型">
+          <button aria-pressed="true" data-kind="all">全部服务</button>
+          <button aria-pressed="false" data-kind="cat">上门喂猫</button>
+          <button aria-pressed="false" data-kind="dog">上门遛狗</button>
+        </div>
+        <div class="filters">
+          <button id="when" aria-haspopup="dialog"><svg class="icon"><use href="#calendar"/></svg><span>服务日期</span><svg class="icon small"><use href="#down"/></svg></button>
+          <label for="sort"><svg class="icon"><use href="#order"/></svg><span>综合排序</span><svg class="icon small"><use href="#down"/></svg>
+            <select id="sort" aria-label="排序方式">
+              <option value="default">综合排序</option>
+              <option value="distance">距离最近</option>
+              <option value="rating">评分最高</option>
+              <option value="price">价格最低</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="grid" id="cards"></div>
+      <noscript>请开启 JavaScript 查看喂养师资料和演示档期。</noscript>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span><img src="./images/logo.svg" width="25" height="25" alt="">布丁宠物 · 首页设计演示</span>
+    <p>非官方页面，人员、评价、距离、档期及价格均为示例，不接受真实订单。</p>
+    <a href="#top">回到顶部 ↑</a>
+  </footer>
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="panel-head">
+      <h2 id="panel-title"></h2>
+      <button class="dismiss" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button>
+    </div>
+    <div id="content"></div>
+  </dialog>
+  <div role="status" id="toast"></div>
+</body>
+</html>
