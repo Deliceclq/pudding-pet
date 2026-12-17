@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>管理后台 · 布丁宠物</title>
+  <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./admin.css?v=1">
+  <script src="./admin.js?v=1" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="3"/><rect x="9" y="2" width="6" height="4" rx="1" fill="white"/><path d="m8 13 3 3 5-6"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a7 5 0 0 1 14 0v1m0-16a4 4 0 0 1 0 8m2 3q4 1 4 5"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6m3-3v6l3 2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6ZM8 12l3 3 5-6"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6l4 2"/></symbol>
+    <symbol id="pets" viewBox="0 0 24 24"><ellipse cx="8" cy="5" rx="2" ry="3"/><ellipse cx="16" cy="5" rx="2" ry="3"/><ellipse cx="3" cy="11" rx="2" ry="2.6"/><ellipse cx="21" cy="11" rx="2" ry="2.6"/><path d="M6 15q6-10 12 0c4 5 0 8-4 6q-2-1-4 0c-4 2-8-1-4-6Z"/></symbol>
+    <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M21 10a9 9 0 1 0-1 7M21 4v6h-6"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M21 12H3m7 7-7-7 7-7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+  </svg>
+  <div id="gate">
+    <section class="login">
+      <a class="brand" href="./"><img src="./images/logo.svg" alt="">布丁宠物</a>
+      <h1>管理员登录</h1>
+      <p id="message" role="status">正在确认登录状态…</p>
+      <form id="auth" method="post" hidden>
+        <label>登录账号<input id="username" autocomplete="username" required maxlength="24" placeholder="请输入管理员账号"></label>
+        <label>密码<input id="password" type="password" autocomplete="current-password" required placeholder="请输入登录密码"></label>
+        <p id="auth-error" role="alert"></p>
+        <button class="primary" id="submit-login">登录管理后台</button>
+      </form>
+      <button id="retry" class="primary" hidden>重新连接</button>
+      <a class="back" href="./"><svg><use href="#back"/></svg>返回网站首页</a>
+    </section>
+  </div>
+  <div id="workspace" hidden>
+    <aside>
+      <a class="brand" href="./"><img src="./images/logo.svg" alt="">布丁宠物</a>
+      <div class="section-name">管理后台</div>
+      <nav aria-label="管理后台">
+        <button data-view="applications"><svg><use href="#check"/></svg>喂养师审核<b id="badge" hidden></b></button>
+        <button data-view="users"><svg><use href="#users"/></svg>用户列表</button>
+        <button data-view="reviews"><svg><use href="#history"/></svg>审核记录</button>
+      </nav>
+      <a class="return" href="./#me"><svg><use href="#back"/></svg>个人中心</a>
+    </aside>
+    <main>
+      <header>
+        <h1 id="title">喂养师审核</h1>
+        <div class="account"><svg><use href="#shield"/></svg><strong id="identity"></strong></div>
+        <button id="logout">退出登录</button>
+      </header>
+      <div class="stats">
+        <button data-view="applications" data-status="pending"><i><svg><use href="#clock"/></svg></i><span>待审核</span><strong id="stat-pending">—</strong></button>
+        <button data-view="applications" data-status="approved"><i><svg><use href="#shield"/></svg></i><span>已通过</span><strong id="stat-approved">—</strong></button>
+        <button data-view="users"><i><svg><use href="#users"/></svg></i><span>注册用户</span><strong id="stat-users">—</strong></button>
+        <div><i><svg><use href="#pets"/></svg></i><span>宠物档案</span><strong id="stat-pets">—</strong></div>
+      </div>
+      <section id="list">
+        <div class="tools">
+          <div id="filters" role="group" aria-label="申请状态">
+            <button data-status="pending">待审核</button><button data-status="approved">已通过</button>
+            <button data-status="rejected">已驳回</button><button data-status="withdrawn">已撤回</button>
+            <button data-status="all">全部</button>
+          </div>
+          <form id="search" role="search">
+            <input type="search" maxlength="60" id="query" placeholder="账号、称呼或服务区域" aria-label="搜索内容">
+            <button aria-label="搜索" title="搜索"><svg><use href="#search-icon"/></svg></button>
+          </form>
+          <button id="refresh" class="outline"><svg><use href="#refresh-icon"/></svg>刷新</button>
+        </div>
+        <div id="results" aria-live="polite"></div>
+        <footer id="pages" hidden>
+          <span id="count"></span><button id="prev" class="outline">上一页</button><span id="page"></span>
+          <button id="next" class="outline">下一页</button>
+        </footer>
+      </section>
+      <p class="note" id="hint"></p>
+    </main>
+  </div>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head"><h2 id="detail-title">喂养师申请</h2><button id="dismiss" aria-label="关闭详情"><svg><use href="#close"/></svg></button></div>
+    <div id="content"></div>
+    <form id="review" method="post" hidden>
+      <label>审核意见<textarea id="feedback" rows="3" maxlength="300" placeholder="申请人可见，驳回时请说明需要补充的内容"></textarea></label>
+      <div class="decisions">
+        <button type="button" class="reject" data-decision="rejected">驳回申请</button>
+        <button type="button" class="primary" data-decision="approved">通过申请</button>
+      </div>
+      <div id="confirm" hidden>
+        <p id="question"></p>
+        <div class="decisions"><button type="button" class="outline" id="cancel">返回修改</button>
+          <button type="submit" id="send" class="primary"></button></div>
+      </div>
+      <p role="alert" id="error"></p>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

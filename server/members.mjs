@@ -129,7 +129,7 @@ export async function memberRoute(path, db, uid, data, reply) {
       // 每次修改均产生新的申请编号，审核旧资料时不能意外批准新内容。
       const result = data.id
         ? await db.prepare(`UPDATE sitter_applications SET id=?,details=?,status='pending',submitted_at=?,
-            reviewed_at=NULL,feedback='' WHERE account_id=? AND id=? AND status!='approved' RETURNING id`)
+            reviewed_at=NULL,reviewed_by=NULL,feedback='' WHERE account_id=? AND id=? AND status!='approved' RETURNING id`)
             .bind(id,JSON.stringify(details),now,uid,text(data.id,36,'申请编号',36)).first()
         : await db.prepare(`INSERT INTO sitter_applications (account_id,id,details,status,submitted_at)
             VALUES (?,?,?,'pending',?) ON CONFLICT(account_id) DO NOTHING RETURNING id`)

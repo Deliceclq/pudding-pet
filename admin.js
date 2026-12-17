@@ -1,0 +1,315 @@
+'use strict';
+
+(() => {
+  if (location.hostname.endsWith('.github.io') || location.protocol === 'file:') {
+    location.replace('https://pudding-pet.pudding-pet.workers.dev/admin');
+    return;
+  }
+  const get = id => document.getElementById(id);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
+    ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
+  const date = seconds => seconds ? new Intl.DateTimeFormat('zh-CN',{
+    timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+  }).format(seconds*1000) : '—';
+  const labels = {pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
+  const titles = {applications:'喂养师审核',users:'用户列表',reviews:'审核记录'};
+  const tips = {
+    applications:'审核意见会展示给申请人。通过后暂不公开资料，也不会自动接单。',
+    users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
+    reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。'
+  };
+  const columns = {
+    applications:['申请人','服务区域','服务及报价','提交时间','状态','操作'],
+    users:['登录账号','昵称','账号类型','宠物数量','喂养师申请','注册时间'],
+    reviews:['申请账号','审核结果','审核意见','审核人','审核时间']
+  };
+  const panel = get('detail');
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pudding-account') : null;
+  let user, expiry, toastTimer, active, choice;
+  let sessionVersion=0, listVersion=0, sending=false;
+  let view='applications', status='pending', page=1, query='', items=[];
+
+  async function request(action, body) {
+    const controller = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(),18000);
+    try {
+      const response = await fetch('/api/'+action,{
+        method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',
+        headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,
+        signal:controller.signal
+      });
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(new Error(result.message || '请求失败，请重试。'),{code:response.status});
+      return result;
+    } catch (error) {
+      if (typeof error.code === 'number' && error.code >= 400) throw error;
+      throw new Error('暂时无法确认结果，请检查网络并刷新。');
+    } finally { clearTimeout(timeout); }
+  }
+
+  function toast(message) {
+    get('toast').textContent=message;
+    get('toast').hidden=false;
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>{ get('toast').hidden=true; },3200);
+  }
+
+  function clearDetail() {
+    if (panel.open) panel.close();
+    get('content').replaceChildren();
+    get('feedback').value='';
+    get('question').textContent='';
+    get('error').textContent='';
+    choice=null;
+    active=null;
+  }
+  function lock(message, offline=false) {
+    user=null;
+    listVersion++;
+    clearTimeout(expiry);
+    clearDetail();
+    items=[];
+    get('workspace').hidden=true;
+    get('gate').hidden=false;
+    get('auth').hidden=offline;
+    get('retry').hidden=!offline;
+    get('message').textContent=message;
+    get('identity').textContent='';
+    get('results').replaceChildren();
+    get('query').value=query='';
+    get('password').value='';
+    get('auth-error').textContent='';
+    get('toast').hidden=true;
+    get('pages').hidden=true;
+    document.querySelectorAll('.stats strong').forEach(el=>{el.textContent='—';});
+    get('badge').hidden=true;
+  }
+
+  async function session(force=false) {
+    const current=++sessionVersion;
+    try {
+      const {user:next}=await request('session');
+      if (current!==sessionVersion) return;
+      if (!next?.adminSession) {
+        lock(!next ? '请使用已授权的布丁宠物账号登录。' : next.isAdmin ?
+          '管理员权限已开通，请重新登录。' : '当前账号没有管理权限，请切换到管理员账号。');
+        return;
+      }
+      if (user?.id===next.id && !force) return;
+      lock('');
+      user=next;
+      get('gate').hidden=true;
+      get('workspace').hidden=false;
+      get('identity').textContent=user.username;
+      get('username').value='';
+      expiry=setTimeout(()=>session(true),Math.max(2000,user.expiresAt*1000-Date.now()+1000));
+      navigate('applications');
+    } catch (error) {
+      if (current===sessionVersion) lock(error.message,true);
+    }
+  }
+  get('retry').onclick=()=>session(true);
+  get('auth').onsubmit=async event=>{
+    event.preventDefault();
+    const btn=get('submit-login');
+    if (btn.disabled) return;
+    ++sessionVersion;
+    btn.disabled=true;
+    btn.textContent='正在登录…';
+    get('auth-error').textContent='';
+    try {
+      await request('login',{username:get('username').value.trim(),password:get('password').value,admin:true});
+      channel?.postMessage('changed');
+      await session(true);
+      if (!user && !get('auth').hidden) get('auth-error').textContent='请允许本站使用 Cookie 后再试。';
+    } catch (error) { get('auth-error').textContent=error.message; }
+    finally {
+      get('password').value='';
+      btn.disabled=false;
+      btn.textContent='登录管理后台';
+    }
+  };
+  get('logout').onclick=async()=>{
+    get('logout').disabled=true;
+    ++sessionVersion;
+    try {
+      await request('logout',{});
+      lock('已退出登录。');
+      channel?.postMessage('changed');
+    } catch (error) { lock('未能确认退出，请重新连接后重试。',true); }
+    finally { get('logout').disabled=false; }
+  };
+  if (channel) channel.onmessage=()=>session(true);
+  window.addEventListener('pagehide',()=>{ ++sessionVersion; lock('正在确认登录状态…',true); });
+  window.addEventListener('pageshow',event=>{if (event.persisted) session(true);});
+  document.addEventListener('visibilitychange',()=>{ if (!document.hidden && user) session(); });
+
+  const badge = key => labels[key] ? '<span class="pill '+key+'">'+labels[key]+'</span>' : '未申请';
+  function fees(d) {
+    if (!d?.services) return '—';
+    return d.services.map(k=>(k==='cat'?'喂猫':'遛狗')+' ¥'+d[k+'Price']).join(' · ');
+  }
+  function cells(row,index) {
+    if (view==='users') return [esc(row.username),esc(row.nickname||'—'),row.isAdmin?'管理员':'普通用户',
+      row.pets+' 只',badge(row.status),date(row.createdAt)];
+    if (view==='reviews') return [esc(row.username),badge(row.status),esc(row.feedback||'—'),esc(row.reviewer||'历史记录'),date(row.reviewedAt)];
+    const d=row.details;
+    const reviewable=row.status==='pending' && row.username!==user.username;
+    return [
+      '<strong>'+esc(d.name||row.username)+'</strong>'+(d.name?'<small>'+esc(row.username)+'</small>':''),
+      d.city?esc(d.city+' · '+d.area):'—',esc(fees(d)),date(row.submittedAt),badge(row.status),
+      '<button class="inspect" data-index="'+index+'">'+(reviewable?'去审核':'查看详情')+'</button>'
+    ];
+  }
+  function draw(result) {
+    const headers=columns[view];
+    items=result.items;
+    for (const name of ['pending','approved','users','pets']) get('stat-'+name).textContent=result.stats[name];
+    get('badge').hidden=!result.stats.pending;
+    get('badge').textContent=result.stats.pending;
+    const last=Math.max(1,Math.ceil(result.total/result.size));
+    if (page>last) {page=last; load();return;}
+    get('pages').hidden=!items.length;
+    get('prev').disabled=page<=1;
+    get('next').disabled=page>=last;
+    get('count').textContent='共 '+result.total+' 条';
+    get('page').textContent=page+' / '+last;
+    if (!items.length) {
+      const msg=query?'没有匹配的结果':view==='reviews'?'还没有审核记录':
+        view==='applications' && status==='pending'?'暂无待审核申请':'暂无相关记录';
+      get('results').innerHTML='<div class="empty"><img src="./images/friends.svg" alt=""><strong>'+msg+'</strong>'+
+        (query?'<button class="inspect" id="clear">清空搜索</button>':view==='applications' && status==='pending'?
+        '<p>新申请提交后，点击刷新即可查看。</p>':'')+'</div>';
+      return;
+    }
+    const head=headers.map(label=>'<th scope="col">'+label+'</th>').join('');
+    const rows=items.map((item,i)=>'<tr>'+cells(item,i).map((cell,j)=>
+      '<td data-label="'+headers[j]+'"><div>'+cell+'</div></td>').join('')+'</tr>').join('');
+    get('results').innerHTML='<table aria-label="'+titles[view]+'"><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table>';
+  }
+
+  async function load() {
+    if (!user) return;
+    const current=++listVersion;
+    get('pages').hidden=true;
+    get('results').innerHTML='<p class="empty">正在读取…</p>';
+    try {
+      const params=new URLSearchParams({status,page,q:query});
+      const result=await request('admin/'+view+'?'+params);
+      if (current!==listVersion) return;
+      if (result.accountId!==user?.id) return session(true);
+      draw(result);
+    } catch (error) {
+      if (current!==listVersion) return;
+      if ([401,403].includes(error.code)) return lock(error.message);
+      get('results').innerHTML='<p class="empty">'+esc(error.message)+' 请点击刷新重试。</p>';
+    }
+  }
+  function navigate(next,filter='pending',keepQuery=false) {
+    view=next;
+    status=filter;
+    page=1;
+    if (!keepQuery) query=get('query').value='';
+    get('query').placeholder={applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人'}[view];
+    get('title').textContent=titles[view];
+    get('hint').textContent=tips[view]+' 时间按北京时间显示。';
+    get('filters').hidden=view!=='applications';
+    document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
+    document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
+    load();
+  }
+  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.status); });
+  document.querySelectorAll('#filters button').forEach(b=>{ b.onclick=()=>navigate(view,b.dataset.status,true); });
+  function search() {query=get('query').value.trim();page=1;load();}
+  get('search').onsubmit=event=>{event.preventDefault();search();};
+  get('query').oninput=()=>{if (!get('query').value && query) search();};
+  get('refresh').onclick=()=>{if(get('query').value.trim()!==query) search(); else load();};
+  get('prev').onclick=()=>{page--;load();};
+  get('next').onclick=()=>{page++;load();};
+
+  function confirmDecision(decision) {
+    choice=decision;
+    const reject=decision==='rejected';
+    get('error').textContent='';
+    get('feedback').readOnly=!!decision;
+    get('review').querySelector('.decisions').hidden=!!decision;
+    get('confirm').hidden=!decision;
+    if (decision) {
+      get('question').textContent='确认'+(reject?'驳回':'通过')+'「'+active.details.name+'」的申请？结果将立即对申请人可见。';
+      get('send').textContent=reject?'确认驳回':'确认通过';
+      get('send').className=reject?'reject':'primary';
+      get('confirm').scrollIntoView({block:'nearest'});
+    }
+  }
+  function show(row) {
+    if (!row || sending) return;
+    active=row;
+    const d=row.details;
+    const own=row.username===user.username;
+    const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>';
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(d.name||row.username)+'</strong>'+badge(row.status)+'</div><dl>'+
+      field('登录账号',row.username)+field('提交时间',date(row.submittedAt))+
+      (d.services ? field('服务范围',d.city+' · '+d.area+' · '+d.radius+' 公里内')+field('每次报价',fees(d)+'（约 30 分钟）')+
+        field('方便上门',d.days.join('、')+' · '+d.times.join('、'))+field('照护经验',d.experience) :
+        field('申请资料','已撤回，申请内容已清除。'))+
+      (row.reviewedAt?field('审核人',row.reviewer||'历史记录')+field('审核时间',date(row.reviewedAt))+
+      field('审核意见',row.feedback||'未填写'):'')+'</dl>'+
+      (own && row.status==='pending'?'<p class="note">不能审核自己的申请，请由其他管理员处理。</p>':'');
+    get('review').hidden=own || row.status!=='pending';
+    confirmDecision(null);
+    panel.showModal();
+    panel.scrollTop=0;
+  }
+  get('results').onclick=event=>{
+    if (event.target.id==='clear') {get('query').value='';search();return;}
+    const btn=event.target.closest('[data-index]');
+    if (btn) show(items[btn.dataset.index]);
+  };
+  get('dismiss').onclick=clearDetail;
+  panel.addEventListener('cancel',event=>{event.preventDefault();if (!sending) clearDetail();});
+  get('cancel').onclick=()=>confirmDecision(null);
+  document.querySelectorAll('[data-decision]').forEach(btn=>{
+    btn.onclick=()=>{
+      if (btn.dataset.decision==='rejected' && !get('feedback').value.trim()) {
+        get('error').textContent='请填写驳回原因，方便申请人修改后重新提交。';
+        get('feedback').focus();
+        get('error').scrollIntoView({block:'nearest'});
+        return;
+      }
+      confirmDecision(btn.dataset.decision);
+    };
+  });
+  get('review').onsubmit=async event=>{
+    event.preventDefault();
+    if (!active || !choice || sending) return;
+    const current=active;
+    const decision=choice;
+    const send=get('send');
+    const previous=send.textContent;
+    sending=send.disabled=get('dismiss').disabled=get('cancel').disabled=true;
+    send.textContent='正在提交…';
+    try {
+      await request('admin/review',{accountId:user.id,id:current.id,decision,feedback:get('feedback').value.trim()});
+      if (current!==active) return;
+      clearDetail();
+      toast(decision==='approved'?'已通过申请':'已驳回申请，反馈已保存');
+      load();
+    } catch (error) {
+      if (current!==active) return;
+      if ([401,403].includes(error.code)) return lock(error.message);
+      if (error.code===409) {
+        clearDetail();
+        toast(error.message);
+        load();
+      } else {
+        confirmDecision(null);
+        get('error').textContent=error.message;
+        get('error').scrollIntoView({block:'nearest'});
+      }
+    } finally {
+      sending=send.disabled=get('dismiss').disabled=get('cancel').disabled=false;
+      send.textContent=previous;
+    }
+  };
+  session();
+})();

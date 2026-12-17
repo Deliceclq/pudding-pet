@@ -26,32 +26,16 @@
 
 ## 人工审核
 
-当前由站点管理员在 Cloudflare 的 D1 数据库 `pudding-pet-auth` 控制台处理。没有公开的审核接口或管理页面。审核仅针对申请资料，未接入实名认证。通过后不会自动公开个人信息，暂不开放实际接单或结算。
+进入 [管理后台](https://pudding-pet.pudding-pet.workers.dev/admin)，或使用已授权的账号从个人中心进入。首次获得权限后需要重新输入原账号密码。网站和管理后台共用登录会话，在后台退出也会退出当前浏览器的主站账号。
 
-先查看待审核记录，确认所审资料和对应的申请编号。请勿将查询结果放入公开仓库。
+1. 打开「喂养师审核」，默认按提交时间从早到晚显示待审核的申请。可搜索账号、称呼、城市或区域，也可以按状态筛选。
+2. 点「去审核」，查看申请人的服务范围、报价、时段和照护经验。选择「通过申请」或「驳回申请」后再次确认。驳回必须填写原因，意见最多 300 字，申请人可以看到。
+3. 申请人在「喂养师申请」页刷新即可看到结果。管理员可在「审核记录」查询审核人、时间和反馈。申请人重新提交后会生成新编号，旧记录保留审核结论。
+4. 「用户列表」可搜索登录账号和昵称，查看注册时间、账号类型、宠物数量和申请状态。私人宠物照片、照护提醒等内容不会返回给管理员。
 
-```sql
-SELECT id, details, datetime(submitted_at, 'unixepoch', '+8 hours') AS submitted_beijing
-FROM sitter_applications
-WHERE status = 'pending'
-ORDER BY submitted_at;
-```
+管理员不能审核自己的申请。只处理当前仍待审核的申请，重复提交、撤回后的申请以及修改前的旧版本都无法通过。审核不包含实名认证，通过后不会自动展示到推荐列表，也不会开放真实接单、支付或结算。
 
-核对后用实际申请编号替换下方占位符，只执行对应的一条语句。反馈会展示给申请人。修改申请会生成新编号，撤回后也不能继续审核。如果没有返回编号，请重新查询核对。
-
-```sql
--- 通过
-UPDATE sitter_applications
-SET status = 'approved', feedback = '', reviewed_at = unixepoch()
-WHERE id = '本次审核的申请编号' AND status = 'pending' RETURNING id;
-
--- 未通过，按实际情况填写反馈
-UPDATE sitter_applications
-SET status = 'rejected', feedback = '请补充照护经验后重新申请。', reviewed_at = unixepoch()
-WHERE id = '本次审核的申请编号' AND status = 'pending' RETURNING id;
-```
-
-申请人在「喂养师申请」页点击「刷新进度」即可看到审核结果。
+权限由数据库所有者在 D1 的 `admin_accounts` 表中按已有账号 ID 授予或撤销。网页没有开放修改权限的功能。站点没有默认管理员或内置密码，切勿把账号、密码或审核资料提交到仓库。
 
 ## 本地预览与发布
 
@@ -70,6 +54,7 @@ npx wrangler dev
 - `home.css` 定义电脑、平板与手机布局。
 - `home.js` 包含演示数据、筛选、收藏与弹窗交互。
 - `auth.js` 处理账号界面、注册登录、状态恢复和退出。
+- `admin.html`、`admin.css`、`admin.js` 与 `server/admin.mjs` 提供管理后台、统计、审核和历史查询。
 - `members.js`、`members.css` 和 `server/members.mjs` 提供个人中心页面与资料接口。
 - `server/worker.mjs` 提供同源账号接口，`server/migrations` 保存数据库迁移。
 - `images/logo.svg` 与 `images/friends.svg` 为本站绘制的图形。

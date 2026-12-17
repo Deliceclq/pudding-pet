@@ -96,6 +96,7 @@
     const changed = offline || user?.id !== next?.id;
     offline = false;
     user = next;
+    get('admin-link').hidden = !user?.isAdmin;
     account.querySelector('span').textContent = user ? '个人中心' : '登录';
     if (user) account.removeAttribute('aria-haspopup');
     else account.setAttribute('aria-haspopup','dialog');
@@ -137,12 +138,13 @@
     setBusy(true);
     message.textContent = '';
     try {
-      const next = await api(action, body);
+      let next = await api(action, body);
       if (next) {
         const saved = await api('session');
         if (!saved || saved.id !== next.id) {
           throw new Error('请允许本站使用 Cookie 后重新登录。');
         }
+        next = saved;
       }
       setUser(next);
       if (!next && memberPage()) location.hash = '#top';

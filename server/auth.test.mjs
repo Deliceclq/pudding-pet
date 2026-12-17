@@ -9,12 +9,14 @@ function setup() {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('migrations/0001_accounts.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0002_members.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0003_admin.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
       prepare(sql) {
         const statement = db.prepare(sql);
         return {
+          execute: () => ({ results: statement.all() }),
           bind(...args) {
             return {
               first: () => statement.get(...args), run: () => statement.run(...args),
@@ -67,6 +69,7 @@ test('注册、大小写、跨设备、退出、过期与会话轮换', async t 
   const same = { ...profile, username: '毛球pet' };
   await call('register', same, 409);
   await call('login', { ...profile, password: profile.password + '0' }, 401);
+  await call('login', { ...profile, admin:true }, 403);
   const b = await call('login', same, 200);
   assert.equal(a.user.id, b.user.id);
   assert.notEqual(a.cookie, b.cookie);
@@ -173,4 +176,96 @@ test('申请修改、撤回、重提及人工审核，禁止跨账号操作和�
   db.prepare('DELETE FROM accounts WHERE id=?').run(a.user.id);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sitter_applications').get().n,0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pets').get().n,0);
+});
+
+test('原密码重新登录启用管理权限，撤销后立即停止访问', async t => {
+  const {db,call}=setup();
+  t.after(()=>db.close());
+  const credentials={username:'站点管理测试',password:randomBytes(22).toString('hex')};
+  const old=await call('register',credentials,201);
+  db.exec('UPDATE sessions SET started_at=0');
+  db.prepare('INSERT INTO admin_accounts(account_id) VALUES(?)').run(old.user.id);
+  await call('admin/applications',null,401,old.cookie);
+  const current=await call('login',{...credentials,admin:true},200,old.cookie);
+  assert.equal((await call('session',null,200,current.cookie)).user.adminSession,true);
+  assert.equal((await call('admin/applications',null,200,current.cookie)).total,0);
+  await call('admin/applications',null,401,old.cookie);
+  db.exec('DELETE FROM admin_accounts');
+  await call('admin/users',null,403,current.cookie);
+  assert.equal((await call('session',null,200,current.cookie)).user.adminSession,false);
+});
+
+test('后台按登录账号授权，阻止匿名访问、旧会话、越权、跨站和自行审核', async t => {
+  const {db,call,a,b,as} = await members(t);
+  const grant = db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,?)');
+  const list='admin/applications';
+  await call(list,null,401);
+  await as(a,list,null,403);
+  await as(b,'admin/users',null,403);
+  await as(b,'admin/reviews',null,403);
+  await as(b,'admin/review',{accountId:a.user.id},403);
+  await as(b,'profile',{nickname:a.user.username,avatar:'cat',isAdmin:true});
+  assert.equal((await as(b,'session')).user.isAdmin,false);
+  grant.run(a.user.id,1);
+  db.exec('UPDATE sessions SET started_at=0');
+  assert.equal((await as(a,'session')).user.adminSession,false);
+  await as(a,list,null,401);
+  db.exec('UPDATE sessions SET started_at=2');
+  assert.equal((await as(a,'session')).user.adminSession,true);
+  const own=(await as(a,'application',application)).application;
+  const approve={id:own.id,decision:'approved',feedback:''};
+  await as(a,'admin/review',approve,409);
+  await as(a,'admin/review',{...approve,accountId:b.user.id},409);
+  await call('admin/review',approve,403,a.cookie,'https://other.test');
+  await as(a,'admin/review',null,405);
+  await as(a,list,{},405);
+  await as(a,list+'?page=-1',null,400);
+  await as(a,list+'?status=invalid',null,400);
+  await as(a,'admin/invalid',null,404);
+  db.exec('DELETE FROM admin_accounts');
+  await as(a,list,null,403);
+  assert.equal((await as(a,'me')).application.status,'pending');
+});
+
+test('审核列表筛选、用户隐私、驳回反馈、重新提交、并发与审核历史', async t => {
+  const {db,a,b,as} = await members(t);
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1)').run(a.user.id);
+  const list='admin/applications';
+  const review='admin/review';
+  await as(b,'profile',{nickname:'毛球',avatar:'dog',bio:'私人简介'});
+  await as(b,'pets',pet,201);
+  const initial=(await as(b,'application',application)).application;
+  const users=await as(a,'admin/users?q=毛球');
+  assert.equal(users.total,1);
+  assert.deepEqual(Object.keys(users.items[0]).sort(),['createdAt','isAdmin','nickname','pets','status','username']);
+  assert.equal(users.items[0].pets,1);
+  assert.equal((await as(a,'admin/users?q=%25')).total,0);
+  assert.equal((await as(a,'admin/users?page=2')).items.length,0);
+  const queue=await as(a,list+'?q=长宁');
+  assert.deepEqual(queue.stats,{pending:1,approved:0,users:2,pets:1});
+  assert.deepEqual(queue.items[0].details,application);
+  const approve={id:initial.id,decision:'approved',feedback:''};
+  await as(a,review,{...approve,decision:'rejected',feedback:'  '},400);
+  await as(a,review,{...approve,feedback:'哈'.repeat(301)},400);
+  await as(a,review,{...approve,decision:'pending'},400);
+  const newer=(await as(b,'application',{...application,id:initial.id})).application;
+  await as(a,review,approve,409);
+  await as(b,'application/withdraw',{id:newer.id});
+  await as(a,review,{...approve,id:newer.id},409);
+  assert.deepEqual((await as(a,list+'?status=withdrawn')).items[0].details,{});
+  const again=(await as(b,'application',{...application,id:newer.id})).application;
+  const reject={id:again.id,decision:'rejected',feedback:'请补充照护经验'};
+  await as(a,review,reject);
+  assert.equal((await as(b,'me')).application.feedback,reject.feedback);
+  const last=(await as(b,'application',{...application,id:again.id})).application;
+  assert.equal((await as(a,list)).items[0].reviewer,null);
+  await as(a,review,{...approve,id:last.id});
+  await as(a,review,{...reject,id:last.id},409);
+  assert.equal((await as(b,'me')).application.status,'approved');
+  assert.equal((await as(a,list)).total,0);
+  assert.equal((await as(a,list+'?status=approved')).stats.approved,1);
+  const history=await as(a,'admin/reviews?q=芝士');
+  assert.equal(history.total,2);
+  assert.equal(history.items.find(i=>i.id===again.id).feedback,reject.feedback);
+  assert(history.items.every(i=>i.reviewer===a.user.username));
 });
