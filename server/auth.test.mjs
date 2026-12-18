@@ -16,6 +16,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0007_reports_moderation.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0008_schedule_events.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0009_credit_reviews.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0010_homes.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -601,4 +602,101 @@ test('主人取消不影响双方，喂养师退出按订单累计，最低为�
   assert.equal(credit.creditScore,0);
   assert.equal(credit.cancelledCount,11);
   assert.equal((await call('sitters',null,200)).items[0].creditScore,0);
+});
+
+const dayFromNow=n=>new Date(Date.now()+8*3600000+n*86400000).toISOString().slice(0,10);
+async function family(t) {
+  const ctx=await members(t),{call,db,a,b,as}=ctx;
+  const admin=await call('register',{username:'家庭审核员',password:randomBytes(22).toString('hex')},201);
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1),(?,1)').run(admin.user.id,a.user.id);
+  const cat=(await as(a,'pets',{...pet,character:'亲人',notes:'私有病史',diet:'私有偏好'},201)).pet.id;
+  const guestPet=(await as(b,'pets',pet,201)).pet.id;
+  const spec={title:'小橘的桌游局',kind:'cafe',city:'上海',area:'徐汇区',address:'测试路12号302室',
+    petIds:[cat],intro:'周末来认识新朋友',rules:'猫咪躲起来时请不要打扰',services:['咖啡','桌游'],capacity:3,
+    plans:[{name:'下午茶',cents:2990},{name:'包场',cents:6000,exclusive:true}],start:dayFromNow(1),end:dayFromNow(9),
+    slots:['10:00-12:00','14:00-17:00'],agree:true};
+  const reserve={arrival:spec.start,name:'访客',slot:spec.slots[0],count:2,plan:0,agree:true,version:2};
+  const stay={...spec,kind:'stay',capacity:1,accepted:['cat'],care:'独立房间，需接种疫苗',plans:[{name:'每晚',cents:5000}]};
+  const publish=async data=>{
+    const {id}=await as(a,'homes/publish',data,201);
+    await as(admin,'admin/home-review',{id,version:1,status:'approved'});
+    return id;
+  };
+  return {...ctx,cat,guestPet,spec,stay,reserve,admin,publish};
+}
+
+test('家庭发布、管理员审核、公开白名单、暂停、改价重审',async t=>{
+  const {call,as,a,b,admin,spec,guestPet}=await family(t);
+  await as(a,'homes/publish',{...spec,petIds:[guestPet]},400);
+  await as(a,'homes/publish',{...spec,area:spec.address},400);
+  await as(a,'homes/publish',{...spec,slots:['12:00-13:30','13:00-14:00']},400);
+  const {id}=await as(a,'homes/publish',spec,201);
+  await call('homes?id='+id,null,404);
+  await as(b,'homes/edit?id='+id,null,404);
+  assert.equal((await as(a,'homes/edit?id='+id)).address,spec.address);
+  const approval={id,status:'approved',version:1};
+  await as(b,'admin/home-review',approval,403);
+  await as(a,'admin/home-review',approval,409);
+  assert.equal((await as(admin,'admin/homes')).items[0].details.animals[0].name,pet.name);
+  await as(admin,'admin/home-review',approval);
+  await as(admin,'admin/home-review',approval,409);
+  const listing=await call('homes?id='+id,null,200);
+  const list=await call('homes?kind=cafe',null,200);
+  assert.equal(list.items.length,1);
+  for(const secret of [spec.address,a.user.id,a.user.username,'私有病史','私有偏好',spec.petIds[0]])
+    assert(!JSON.stringify([list,listing]).includes(secret));
+  await as(a,'homes/toggle',{id,version:2});
+  await call('homes?id='+id,null,404);
+  await as(a,'homes/publish',{...spec,id,version:3,plans:[{name:'交朋友',cents:0}]});
+  await call('homes?id='+id,null,404);
+  await as(admin,'admin/home-review',{id,status:'rejected',version:4,feedback:'补充规则'});
+  assert.equal((await as(a,'homes/mine')).homes[0].feedback,'补充规则');
+});
+
+test('猫咖多人预约、包场、余位、私信、确认后地址可见、取消释放名额',async t=>{
+  const {call,as,a,b,admin,spec,reserve,publish}=await family(t);
+  const id=await publish(spec),data={...reserve,id};
+  await as(a,'homes/book',data,409);
+  const first=await as(b,'homes/book',{...data,total:1},201);
+  assert.equal(first.total,5980);
+  await as(b,'homes/book',data,409);
+  const second=await as(admin,'homes/book',{...data,plan:1},201);
+  assert.equal(second.total,6000);
+  const mine=()=>as(b,'homes/mine');
+  assert(!JSON.stringify(await mine()).includes(spec.address));
+  const chat='homes/chat?id='+first.id;
+  await as(b,'homes/chat',{id:first.id,message:'能带桌游吗'},201);
+  assert.equal((await as(admin,chat)).items.length,0);
+  assert.equal((await as(a,chat)).items[0].body,'能带桌游吗');
+  await as(b,'homes/respond',{id:first.id,action:'confirm'},409);
+  await as(a,'homes/respond',{id:first.id,action:'confirm'});
+  assert.equal((await mine()).bookings[0].address,spec.address);
+  assert.equal((await call('homes?id='+id,null,200)).places[0].units,2);
+  await as(a,'homes/respond',{id:second.id,action:'confirm'},409);
+  await as(a,'homes/publish',{...spec,id,version:2},409);
+  await as(b,'homes/respond',{id:first.id,action:'cancel'});
+  assert(!JSON.stringify(await mine()).includes(spec.address));
+  await as(a,'homes/respond',{id:second.id,action:'confirm'});
+  await as(b,'homes/book',data,409);
+  await as(b,'homes/book',{...data,slot:spec.slots[1]},201);
+  await as(a,'homes/toggle',{id,version:2});
+  assert((await mine()).bookings.some(r=>r.status==='declined'));
+});
+
+test('寄宿逐晚限额、跨板块冲突、离店日可再接待、完成与评价',async t=>{
+  const {as,a,b,admin,db,stay,spec,guestPet,publish,reserve}=await family(t);
+  const id=await publish(stay),cafe=await publish(spec);
+  const booking={...reserve,id,departure:dayFromNow(4),note:'疫苗齐全，独立房间',petIds:[guestPet]};
+  const first=await as(b,'homes/book',booking,201);
+  assert.equal(first.total,15000);
+  await as(a,'homes/respond',{id:first.id,action:'confirm'});
+  await as(admin,'homes/book',{...reserve,id:cafe,arrival:dayFromNow(3)},409);
+  await as(b,'homes/book',{...booking,arrival:dayFromNow(2)},409);
+  await as(b,'homes/book',{...booking,arrival:dayFromNow(4),departure:dayFromNow(6)},201);
+  await as(b,'homes/respond',{action:'finish',id:first.id},409);
+  db.prepare('UPDATE home_bookings SET departure=? WHERE id=?').run(dayFromNow(0),first.id);
+  await as(b,'homes/respond',{action:'finish',id:first.id});
+  await as(a,'homes/respond',{action:'rate',id:first.id,rating:5},409);
+  await as(b,'homes/respond',{action:'rate',id:first.id,rating:5});
+  await as(b,'homes/respond',{action:'rate',id:first.id,rating:1},409);
 });

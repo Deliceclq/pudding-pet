@@ -6,7 +6,7 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const output = join(project, '.dist');
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
-for (const file of ['index.html', 'home.css', 'home.js', 'auth.js', 'members.css', 'members.js', 'login.html', 'login.css', 'login.js',
+for (const file of ['index.html', 'homes.html', 'homes.css', 'homes.js', 'home.css', 'home.js', 'auth.js', 'members.css', 'members.js', 'login.html', 'login.css', 'login.js',
   'admin.html', 'admin.css', 'admin.js', '_headers']) {
   cpSync(join(project, file), join(output, file), { recursive: true, force: true });
 }

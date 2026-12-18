@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 220">
+<defs><linearGradient id="bed" x2="0" y2="1"><stop stop-color="#6ed6bd"/><stop offset="1" stop-color="#25afaa"/></linearGradient>
+<g id="star"><path fill="#fffdf3" d="M0-14Q2-3 13 0 2 3 0 14-2 3-13 0-2-3 0-14"/></g></defs>
+<path fill="#a0e1d7" d="M42 174V96L178 8L316 96V174Z"/>
+<path fill="none" stroke="#47aca7" stroke-width="17" stroke-linecap="round" stroke-linejoin="round" d="M27 105L178 10L333 105"/>
+<circle cx="181" cy="110" r="64" fill="#68bfb9"/>
+<path d="M178 52Q149 96 205 99Q176 124 152 96Q135 66 178 52" fill="#ffe08a"/>
+<use href="#star" x="202" y="69"/><use href="#star" x="315" y="52"/><use href="#star" x="55" y="43"/>
+<ellipse cx="179" cy="194" rx="160" ry="13" fill="#78cabc" opacity=".4"/>
+<rect fill="#219694" x="18" y="132" width="321" height="66" rx="33"/>
+<path fill="#f6a04b" d="M135 172Q169 111 226 114Q279 114 280 176"/>
+<path fill="#fff3de" d="M239 116Q254 136 234 165L258 165Q276 128 239 116"/>
+<path fill="#fbb25e" d="M64 143Q42 114 56 70Q60 59 71 64L110 92Q128 87 148 93L186 72Q199 63 201 80Q206 120 188 139Q192 182 127 183Q53 182 64 143"/>
+<path fill="#ed8971" d="M70 112L67 79L92 101M162 102L189 86L183 117"/>
+<path fill="#fffaf0" d="M67 155Q67 138 95 137Q117 135 120 99H134Q134 135 155 137Q190 138 188 156Q181 184 127 184Q73 182 67 155"/>
+<g fill="none" stroke="#53352e" stroke-width="4.5" stroke-linecap="round"><path d="M82 132q10 12 21 0m48 0q10 12 21 0m-54 13h18q-8 13-18 0" fill="#51362e"/><path d="M127 151q-4 11-12 5m12-5q5 11 12 5"/></g>
+<rect x="18" y="168" width="321" height="35" rx="18" fill="url(#bed)"/>
+<g fill="#fff8e9"><rect x="67" y="155" width="41" height="25" rx="13"/><rect x="149" y="155" width="41" height="25" rx="13"/></g>
+<g transform="translate(248 134) rotate(-8)"><path stroke="#385855" stroke-width="6" fill="none" d="M24 3v-16h28V3"/><rect width="80" height="65" rx="11" fill="#f6974e"/><rect width="80" height="56" rx="11" fill="#ffbc65"/><path stroke="#cf7639" stroke-width="6" d="M14 0v65M66 0v65"/><path fill="#fff4ce" d="M41 13l5 11 12 2-9 9 2 12-10-6-11 6 2-12-10-9 13-2Z"/></g></svg>

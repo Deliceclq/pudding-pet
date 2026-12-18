@@ -1,0 +1,250 @@
+const day = 86400000;
+const localNow = () => new Date(Date.now()+8*3600000).toISOString();
+const today = () => localNow().slice(0,10);
+const shift = (d,n) => new Date(Date.parse(d)+n*day).toISOString().slice(0,10);
+class Problem extends Error {
+  constructor(message,status) { super(message); this.status=status; }
+}
+function check(ok,message,status=400) { if (!ok) throw new Problem(message,status); }
+function str(s,max,min=1,privateField=false) {
+  const value=typeof s==='string'?s.trim():'';
+  check(value.length>=min && value.length<=max && !/[\0-\x08\x0b\x0c\x0e-\x1f]/.test(value),'请检查必填信息和字数。');
+  if (!privateField) check(!/1[3-9]\d{9}|\d+(?:栋|幢|单元|号楼|室|弄|号院)|(?:路|街|巷)\d+号|门禁|门锁密码/.test(value.normalize('NFKC').replace(/[\s()·-]/g,'')),'请将详细住址仅填在专用地址栏，不要公开手机号或门禁。');
+  return value;
+}
+function integer(n,lo,hi) {
+  check(Number.isInteger(n)&&n>=lo&&n<=hi,'请检查人数、容量或价格。');
+  return n;
+}
+function date(s) {
+  check(typeof s==='string' && /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s)) &&
+    shift(s,0)===s && s>=today() && s<=shift(today(),180),'请选择未来 180 天内的有效日期。');
+  return s;
+}
+function each(a,max,min=1) {
+  check(Array.isArray(a)&&a.length>=min&&a.length<=max,'请检查所选项目数量。');
+  return a;
+}
+function periods(start,end) {
+  const days=[];
+  for (let d=start;d<end;d=shift(d,1)) days.push(d);
+  return days;
+}
+async function pets(db,uid,ids,min) {
+  const selected=[...new Set(each(ids,20,min))];
+  const {results}=await db.prepare('SELECT id,details FROM pets WHERE account_id=?').bind(uid).all();
+  return selected.map(id=>{
+    const pet=results.find(p=>p.id===id);
+    check(pet,'请从自己的宠物档案中选择。');
+    const {name,species,breed,character}=JSON.parse(pet.details);
+    return {name:str(name,20),species,breed:str(breed,30,0),character:str(character,100,0)};
+  });
+}
+async function publish(db,uid,b,reply) {
+  const cafe=b.kind==='cafe';
+  check(cafe||b.kind==='stay','请选择家庭类型。');
+  check(b.agree===true,'请阅读并确认接待约定。');
+  const start=date(b.start),end=date(b.end);
+  check(cafe ? start<=end : start<end,'请检查开放起止日期。');
+  const animals=await pets(db,uid,b.petIds,cafe?1:0);
+  check(!cafe||animals.every(p=>p.species==='cat'),'请至少选择一只猫咪。');
+  const accepted=cafe?[]:[...new Set(each(b.accepted,2))];
+  check(accepted.every(k=>['cat','dog'].includes(k)),'请选可接待的宠物。');
+  const slots=cafe?each(b.slots,6).map(s=>str(s,11,11)).sort():[];
+  const clock=/^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/;
+  check(slots.every((s,i)=>clock.test(s)&&s.slice(0,5)<s.slice(6)&&(!i||s.slice(0,5)>=slots[i-1].slice(6))),'请检查场次起止时间，场次不能重叠。');
+  const plans=each(b.plans,cafe?5:1).map(p=>({
+    name:str(p?.name,24),cents:integer(p?.cents,0,999900),exclusive:cafe&&p.exclusive===true
+  }));
+  const address=str(b.address,120,4,true);
+  const details={title:str(b.title,32),city:str(b.city,20),area:str(b.area,32),intro:str(b.intro,500,5),
+    rules:str(b.rules,300,3),services:[...new Set(each(b.services,15,0).map(s=>str(s,18)))],
+    capacity:integer(b.capacity,1,cafe?16:8),start,end,slots,plans,accepted,animals,
+    care:cafe?'':str(b.care,300,4)};
+  check(!JSON.stringify(details).includes(address),'公开信息中不能包含详细住址。');
+  const cover=b.cover||'';
+  check(typeof cover==='string' && (!cover||(cover.length<=120000 && /^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(cover))),'请选择较小的环境照片。');
+  const saved=b.id ?
+    await db.prepare(`UPDATE homes SET details=?,address=?,cover=?,status='pending',version=version+1,
+      feedback='',reviewed_by=NULL,reviewed_at=NULL,updated=unixepoch()
+      WHERE id=? AND host=? AND kind=? AND version=? AND NOT EXISTS(
+        SELECT 1 FROM home_bookings WHERE home_id=homes.id AND status IN ('pending','confirmed'))
+      RETURNING id`).bind(JSON.stringify(details),address,cover,b.id,uid,b.kind,b.version??0).first() :
+    await db.prepare(`INSERT INTO homes(id,host,kind,details,address,cover)
+      SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM homes WHERE host=? AND status='pending')<10 RETURNING id`)
+      .bind(crypto.randomUUID(),uid,b.kind,JSON.stringify(details),address,cover,uid).first();
+  check(saved,'请先处理未结束的预约，确认没有超过 10 条待审发布后刷新重试。',409);
+  return reply(saved,b.id?200:201);
+}
+const approved=`status='approved' AND json_extract(details,'$.end')>=?`;
+export async function directory(url,db,reply) {
+  const q=url.searchParams, id=q.get('id');
+  if (id) {
+    const row=await db.prepare(`SELECT id,kind,details,cover,version FROM homes WHERE id=? AND ${approved}`).bind(id,today()).first();
+    if (!row) return reply({message:'这家暂未开放，请看看其他家庭。'},404);
+    const [places,ratings]=await db.batch([
+      db.prepare(`SELECT arrival,departure,slot,SUM(units) AS units FROM home_bookings
+        WHERE home_id=? AND status='confirmed' AND departure>? GROUP BY arrival,departure,slot`).bind(id,today()),
+      db.prepare('SELECT COUNT(rating) AS reviews,ROUND(AVG(rating),2) AS score FROM home_bookings WHERE home_id=?').bind(id)
+    ]);
+    return reply({...row,details:JSON.parse(row.details),places:places.results,...ratings.results[0]});
+  }
+  const kind=q.get('kind')==='stay'?'stay':'cafe';
+  const {results}=await db.prepare(`SELECT id,kind,details,version,length(cover)>0 AS photo,
+    (SELECT ROUND(AVG(rating),2) FROM home_bookings WHERE home_id=homes.id) AS score
+    FROM homes WHERE kind=? AND ${approved} ORDER BY updated DESC,id LIMIT 100`).bind(kind,today()).all();
+  return reply({items:results.map(r=>({...r,details:JSON.parse(r.details)}))});
+}
+export async function homeCover(url,db,reply) {
+  const row=await db.prepare(`SELECT cover FROM homes WHERE id=? AND version=? AND ${approved}`)
+    .bind(url.searchParams.get('id')||'',url.searchParams.get('v')||'',today()).first();
+  if (!row?.cover) return reply({message:'暂无照片'},404);
+  return new Response(Uint8Array.from(atob(row.cover.split(',')[1]),c=>c.charCodeAt(0)),
+    {headers:{'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
+}
+
+async function mine(db,uid,reply) {
+  const [homes,bookings]=await db.batch([
+    db.prepare('SELECT id,kind,details,status,version,feedback FROM homes WHERE host=? ORDER BY updated DESC').bind(uid),
+    db.prepare(`SELECT b.id,b.home_id AS homeId,b.arrival,b.departure,b.slot,b.status,b.total,b.details,b.rating,b.comment,
+      h.host=? AS hosting,CASE WHEN b.guest=? AND b.status='confirmed' AND b.departure>=? THEN h.address END AS address,
+      (SELECT MAX(id) FROM home_messages m WHERE m.booking_id=b.id) AS lastMessage
+      FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE b.guest=? OR h.host=?
+      ORDER BY b.status IN ('pending','confirmed') DESC,b.updated DESC`).bind(uid,uid,today(),uid,uid)
+  ]);
+  const unpack=r=>({...r,details:JSON.parse(r.details)});
+  return reply({accountId:uid,homes:homes.results.map(unpack),bookings:bookings.results.map(unpack)});
+}
+
+// Every occupied night or café session must fit. Check the same predicate again in the confirmation write.
+const room=`NOT EXISTS(
+  SELECT 1 FROM json_each(?) d WHERE
+    (SELECT COALESCE(SUM(b.units),0) FROM home_bookings b
+      WHERE b.home_id=? AND b.status='confirmed' AND b.slot=?
+        AND b.arrival<=d.value AND b.departure>d.value) + ? > ?
+) AND NOT EXISTS (
+  SELECT 1 FROM home_bookings b JOIN homes other ON other.id=b.home_id
+  WHERE other.host=? AND b.home_id<>? AND b.status='confirmed' AND b.arrival<? AND b.departure>?
+    AND (b.slot='' OR ?='' OR (substr(b.slot,1,5)<substr(?,7) AND substr(b.slot,7)>substr(?,1,5)))
+)`;
+const capacity=(h,start,end,slot,units)=>[JSON.stringify(periods(start,end)),h.homeId,slot,units,h.capacity,
+  h.host,h.homeId,end,start,slot,slot,slot];
+
+async function reserve(db,uid,b,reply) {
+  const home=await db.prepare(`SELECT id AS homeId,kind,host,details,version FROM homes WHERE id=? AND status='approved' AND host<>?`)
+    .bind(b.id,uid).first();
+  check(home && b.version===home.version,'不能预约自己家，或开放信息有变化，请刷新。',409);
+  const d=JSON.parse(home.details),cafe=home.kind==='cafe';
+  const start=date(b.arrival),end=cafe?shift(start,1):date(b.departure);
+  check(start>=d.start && (cafe?start:end)<=d.end && start<end,'日期超出开放范围。');
+  const slot=cafe?str(b.slot,11,11):'';
+  check(!cafe || (d.slots.includes(slot)&&start+'T'+slot.slice(0,5)>localNow().slice(0,16)),'请选择尚未开始的场次。');
+  const plan=d.plans[integer(b.plan,0,d.plans.length-1)];
+  const animals=cafe?[]:await pets(db,uid,b.petIds,1);
+  check(animals.every(p=>d.accepted.includes(p.species)),'请选择房主可接待的宠物。');
+  check(b.agree===true,'请确认接待规则和健康要求。');
+  const count=integer(cafe?b.count:animals.length,1,d.capacity);
+  const units=plan.exclusive?d.capacity:count;
+  const total=plan.cents*(plan.exclusive?1:count)*periods(start,end).length;
+  const details={kind:home.kind,title:d.title,city:d.city,area:d.area,plan,count,animals,
+    name:str(b.name,24),note:str(b.note,300,cafe?0:3),rules:d.rules,care:d.care};
+  const row=await db.prepare(`INSERT INTO home_bookings(id,home_id,guest,arrival,departure,slot,units,total,details)
+    SELECT ?,id,?,?,?,?,?,?,? FROM homes WHERE id=? AND status='approved' AND version=? AND ${room}
+      AND NOT EXISTS (SELECT 1 FROM home_bookings WHERE home_id=? AND guest=? AND status IN ('pending','confirmed')
+        AND slot=? AND arrival<? AND departure>?) RETURNING id`)
+    .bind(crypto.randomUUID(),uid,start,end,slot,units,total,JSON.stringify(details),b.id,b.version,
+      ...capacity({...home,capacity:d.capacity},start,end,slot,units),b.id,uid,slot,end,start).first();
+  check(row,'名额不足、房主已有冲突安排或已提交过预约，请换个时间。',409);
+  return reply({...row,total},201);
+}
+
+async function respond(db,uid,b,reply) {
+  let row;
+  if (b.action==='confirm') {
+    const r=await db.prepare(`SELECT h.host,json_extract(h.details,'$.capacity') AS capacity,
+      b.home_id AS homeId,b.arrival,b.departure,b.slot,b.units FROM home_bookings b JOIN homes h ON h.id=b.home_id
+      WHERE b.id=? AND h.host=? AND b.status='pending' AND h.status='approved'`).bind(b.id,uid).first();
+    check(r && (r.slot?r.arrival+'T'+r.slot.slice(0,5)>localNow().slice(0,16):r.arrival>=today()),'已过期或预约状态变化。',409);
+    row=await db.prepare(`UPDATE home_bookings SET status='confirmed',updated=unixepoch()
+      WHERE id=? AND status='pending' AND home_id IN (SELECT id FROM homes WHERE host=? AND status='approved')
+      AND ${room} RETURNING id`).bind(b.id,uid,...capacity(r,r.arrival,r.departure,r.slot,r.units)).first();
+  } else if (b.action==='decline') {
+    row=await db.prepare(`UPDATE home_bookings SET status='declined',updated=unixepoch() WHERE id=? AND status='pending'
+      AND home_id IN (SELECT id FROM homes WHERE host=?) RETURNING id`).bind(b.id,uid).first();
+  } else if (b.action==='cancel') {
+    row=await db.prepare(`UPDATE home_bookings SET status='cancelled',updated=unixepoch() WHERE id=?
+      AND (status='pending' OR (status='confirmed' AND arrival||'T'||COALESCE(NULLIF(substr(slot,1,5),''),'23:59')>?))
+      AND (guest=? OR home_id IN (SELECT id FROM homes WHERE host=?)) RETURNING id`).bind(b.id,localNow().slice(0,16),uid,uid).first();
+  } else if (b.action==='finish') {
+    row=await db.prepare(`UPDATE home_bookings SET status='completed',updated=unixepoch()
+      WHERE id=? AND status='confirmed' AND (guest=? OR home_id IN (SELECT id FROM homes WHERE host=?))
+      AND CASE WHEN slot='' THEN departure<=? ELSE arrival||'T'||substr(slot,7)<=? END RETURNING id`)
+      .bind(b.id,uid,uid,today(),localNow().slice(0,16)).first();
+  } else if (b.action==='rate') {
+    row=await db.prepare(`UPDATE home_bookings SET rating=?,comment=? WHERE id=? AND guest=? AND status='completed'
+      AND rating IS NULL RETURNING id`).bind(integer(b.rating,1,5),str(b.comment,300,0),b.id,uid).first();
+  }
+  check(row,'请核对预约状态、时间和剩余名额，同一家庭的寄宿和猫咖不能同时接待。',409);
+  return reply(row);
+}
+
+async function chat(db,uid,id,body,reply) {
+  const participants=`SELECT b.id FROM home_bookings b JOIN homes h ON h.id=b.home_id
+    WHERE b.id=? AND (b.guest=? OR h.host=?)`;
+  if (body) {
+    const sent=await db.prepare(`INSERT INTO home_messages(author,body,booking_id)
+      SELECT ?,?,id FROM (${participants} AND b.status IN ('pending','confirmed')) RETURNING id`)
+      .bind(uid,str(body.message,500),id,uid,uid).first();
+    check(sent,'当前无法发送消息。',409);
+    return reply(sent,201);
+  }
+  const {results}=await db.prepare(`SELECT id,author=? AS own,body,created FROM home_messages
+    WHERE booking_id IN (${participants}) ORDER BY id DESC LIMIT 100`).bind(uid,id,uid,uid).all();
+  return reply({accountId:uid,items:results.reverse()});
+}
+
+async function moderate(db,user,b,reply) {
+  check(['approved','rejected'].includes(b.status),'请选择审核结果。');
+  const note=str(b.feedback,300,b.status==='rejected'?2:0,true);
+  const result=await db.prepare(`UPDATE homes SET status=?,feedback=?,reviewed_at=unixepoch(),reviewed_by=?,
+    updated=unixepoch(),version=version+1 WHERE id=? AND version=? AND host<>?
+    AND (status='pending' OR (?='rejected' AND status IN ('approved','paused')))
+    AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+    RETURNING id,status`).bind(b.status,note,user.id,b.id,b.version??0,user.id,b.status,user.id,user.startedAt).first();
+  check(result,'不能审核自己的发布，或记录已变化。',409);
+  return reply(result);
+}
+
+export async function homeRoute(url,db,user,body,reply) {
+  const path=url.pathname,uid=user.id;
+  try {
+    if (body || path==='/api/admin/home-review') {
+      check(body?.accountId===uid,'当前账号已切换，请刷新页面。',409);
+      check(body.id===undefined || typeof body.id==='string','请检查编号。');
+      if (!['/api/homes/publish','/api/homes/chat'].includes(path)) check(typeof body.id==='string','缺少编号。');
+    }
+    if (path==='/api/admin/home-review') return await moderate(db,user,body,reply);
+    if (path==='/api/homes/mine') return await mine(db,uid,reply);
+    if (path==='/api/homes/chat') return await chat(db,uid,body?.id||url.searchParams.get('id')||'',body,reply);
+    if (path==='/api/homes/edit') {
+      const row=await db.prepare('SELECT id,kind,details,version,cover,address FROM homes WHERE id=? AND host=?')
+        .bind(url.searchParams.get('id')||'',uid).first();
+      check(row,'无法读取发布。',404);
+      return reply({...row,accountId:uid,details:JSON.parse(row.details)});
+    }
+    if (path==='/api/homes/publish') return await publish(db,uid,body,reply);
+    if (path==='/api/homes/book') return await reserve(db,uid,body,reply);
+    if (path==='/api/homes/respond') return await respond(db,uid,body,reply);
+    if (path==='/api/homes/toggle') {
+      const row=await db.prepare(`UPDATE homes SET status=CASE status WHEN 'approved' THEN 'paused' ELSE 'approved' END,
+        version=version+1,updated=unixepoch() WHERE id=? AND host=? AND status IN ('approved','paused') AND version=?
+        RETURNING id,status`).bind(body.id,uid,body.version??0).first();
+      check(row,'暂时无法更改，请刷新。',409);
+      return reply(row);
+    }
+    return reply({message:'接口不存在。'},404);
+  } catch (error) {
+    if (error instanceof Problem) return reply({message:error.message},error.status);
+    throw error;
+  }
+}

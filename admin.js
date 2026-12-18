@@ -11,15 +11,17 @@
   const date = seconds => seconds ? new Intl.DateTimeFormat('zh-CN',{
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
-  const labels = {pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细'};
+  const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
+  const titles = {homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细'};
   const tips = {
+    homes:'请核实房主身份、场所用途、接待条件及适用的营业或食品经营资质，确认公开内容不含住址和联系方式。下架会婉拒未确认的预约，已确认预约保留。',
     applications:'审核意见会展示给申请人。通过后将公开喂养师服务资料，接单仍需本人申请。',
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
     reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。',
     reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。'
   };
   const columns = {
+    homes:['家庭名称','类型','区域','更新时间','状态','操作'],
     applications:['申请人','服务区域','服务及报价','提交时间','状态','操作'],
     users:['登录账号','昵称','账号类型','宠物数量','喂养师申请','注册时间'],
     reviews:['申请账号','审核结果','审核意见','审核人','审核时间'],
@@ -169,6 +171,9 @@
     return row.kind==='no_show'?'待核实':'默认计入';
   }
   function cells(row,index) {
+    if (view==='homes') return [esc(row.details.title)+'<small>'+esc(row.username)+'</small>',
+      row.kind==='cafe'?'去我家撸猫':'家庭寄宿',esc(row.details.city+' · '+row.details.area),date(row.submittedAt),
+      badge(row.status),'<button class="inspect" data-index="'+index+'">查看审核</button>'];
     if (view==='users') return [esc(row.username),esc(row.nickname||'—'),row.isAdmin?'管理员':'普通用户',
       row.pets+' 只',badge(row.status),date(row.createdAt)];
     if (view==='reviews') return [esc(row.username),badge(row.status),esc(row.feedback||'—'),esc(row.reviewer||'历史记录'),date(row.reviewedAt)];
@@ -238,11 +243,11 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
+    get('query').placeholder={homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view!=='applications' && view!=='reports' && view!=='events';
-    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',all:'全部'}[b.dataset.status]); b.hidden=view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || !['reports','events'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
+    get('filters').hidden=view!=='homes' && view!=='applications' && view!=='reports' && view!=='events';
+    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',all:'全部'}[b.dataset.status]); b.hidden=view==='homes'&&b.dataset.status==='withdrawn' || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || !['reports','events'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
     document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
     document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
     load();
@@ -264,8 +269,8 @@
     get('review').querySelector('.decisions').hidden=!!decision;
     get('confirm').hidden=!decision;
     if (decision) {
-      get('question').textContent='确认'+(reject?'驳回':'通过')+'「'+active.details.name+'」的申请？结果将立即对申请人可见。';
-      get('send').textContent=reject?'确认驳回':'确认通过';
+      get('question').textContent='确认'+(reject?(active.status==='pending'?'驳回':'下架'):'通过')+'「'+(active.details.title||active.details.name)+'」？结果将立即对申请人可见。';
+      get('send').textContent=reject?(active.status==='pending'?'确认驳回':'确认下架'):'确认通过';
       get('send').className=reject?'reject':'primary';
       get('confirm').scrollIntoView({block:'nearest'});
     }
@@ -277,6 +282,9 @@
       return navigate('events','all',true);
     }
     get('detail-title').textContent=({reports:'订单纠纷',events:'核实信用记录'})[view]||'喂养师申请';
+    get('review').querySelector('[data-decision="approved"]').hidden=false;
+    get('review').querySelector('[data-decision="rejected"]').textContent='驳回申请';
+    if (view==='homes') return showHome(row);
     if (view==='events') return showCredit(row);
     if (view==='reports') return showReport(row);
     active=row;
@@ -325,10 +333,12 @@
     sending=send.disabled=get('dismiss').disabled=get('cancel').disabled=true;
     send.textContent='正在提交…';
     try {
-      await request('admin/review',{accountId:user.id,id:current.id,decision,feedback:get('feedback').value.trim()});
+      const payload={accountId:user.id,id:current.id,feedback:get('feedback').value.trim()};
+      if(view==='homes') await request('admin/home-review',{...payload,status:decision,version:current.version});
+      else await request('admin/review',{...payload,decision});
       if (current!==active) return;
       clearDetail();
-      toast(decision==='approved'?'已通过申请':'已驳回申请，反馈已保存');
+      toast(decision==='approved'?'已通过申请':current.status==='pending'?'已驳回申请，反馈已保存':'家庭已下架');
       load();
     } catch (error) {
       if (current!==active) return;
@@ -347,6 +357,27 @@
       send.textContent=previous;
     }
   };
+  function showHome(row) {
+    active=row;
+    const d=row.details,cafe=row.kind==='cafe',own=user.username===row.username;
+    const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value||'—')+'</dd>';
+    get('detail-title').textContent=cafe?'去我家撸猫 · 家庭审核':'家庭寄宿 · 家庭审核';
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(d.title)+'</strong>'+badge(row.status)+'</div>'+
+      (row.cover?'<img class="home-review-photo" src="'+esc(row.cover)+'" alt="家庭环境">':'')+
+      '<dl>'+field('房主账号',row.username)+field('公开区域',d.city+' · '+d.area)+field('介绍',d.intro)+
+      field('开放日期',d.start+' 至 '+d.end)+field('接待容量',d.capacity+(cafe?' 人 / 场':' 只 / 晚'))+
+      (cafe?field('时段',d.slots.join('、')):field('接待宠物',d.accepted.map(s=>s==='cat'?'猫':'狗').join('、'))+field('照护要求',d.care))+
+      field('家中宠物',d.animals.map(p=>[p.name,p.breed||p.species,p.character].filter(Boolean).join(' · ')).join('\n'))+
+      field('服务',d.services.join('、'))+field('报价',d.plans.map(p=>p.name+' · ¥'+p.cents/100+(cafe?p.exclusive?' 包场':' / 人':' / 只 / 晚')).join('\n'))+
+      field('约定',d.rules)+field('审核反馈',row.feedback)+'</dl>'+
+      (own?'<p class="note">本人发布的家庭须由其他管理员审核。</p>':
+        '<p class="note">请在通过前核实身份、场地用途、住改商同意及适用的营业和食品经营许可或备案。资料审核不替代当地许可。无法核实时可驳回并要求补充。</p>');
+    get('review').hidden=own||row.status==='rejected';
+    get('review').querySelector('[data-decision="approved"]').hidden=row.status!=='pending';
+    get('review').querySelector('[data-decision="rejected"]').textContent=row.status==='pending'?'驳回申请':'下架家庭';
+    confirmDecision(null);
+    panel.showModal();panel.scrollTop=0;
+  }
   function showCredit(row) {
     active=row;
     const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>';

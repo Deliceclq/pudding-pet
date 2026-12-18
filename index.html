@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="布丁宠物。发布喂猫、遛狗照护需求，寻找附近审核通过的喂养师。">
-  <title>布丁宠物 · 上门喂猫遛狗｜首页演示</title>
+  <meta name="description" content="找同城喂养师、家庭寄宿和家庭猫咖，按时间预约上门喂养或到访撸猫。">
+  <title>布丁宠物 · 上门喂养、家庭寄宿与去我家撸猫</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./home.css?v=8">
-  <link rel="stylesheet" href="./members.css?v=8">
+  <link rel="stylesheet" href="./home.css?v=9">
+  <link rel="stylesheet" href="./members.css?v=9">
   <script defer src="./home.js?v=8"></script>
-  <script defer src="./members.js?v=8"></script>
+  <script defer src="./members.js?v=9"></script>
   <script defer src="./auth.js?v=8"></script>
 </head>
 <body>
@@ -80,6 +80,12 @@
       <svg class="trail paw-b icon" aria-hidden="true"><use href="#paw"/></svg>
       <img class="friends" src="./images/friends.svg" alt="一只橘猫和一只戴红领巾的柯基趴在窗台上" width="670" height="338" fetchpriority="high">
     </section>
+    <div class="home-doors" aria-label="家庭寄宿与猫咖">
+      <a class="stay-door" href="./homes.html#stay"><strong>家庭寄宿 <span>↗</span></strong>
+        <span>给毛孩子找个度假小窝</span><img src="./images/stay-pup.svg" alt=""></a>
+      <a class="cafe-door" href="./homes.html#cafe"><strong>去我家撸猫 <span>↗</span></strong>
+        <span>喝咖啡、玩桌游，认识猫朋友</span><img src="./images/coffee-cat.svg" alt=""></a>
+    </div>
     <div class="member-links">
       <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
       <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
@@ -127,6 +133,7 @@
           <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
           <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
           <a href="#notifications"><svg class="icon"><use href="#bell"/></svg>服务提醒<b class="notice-count" data-unread hidden></b></a>
+          <a href="./homes.html#mine"><svg class="icon"><use href="#calendar"/></svg>家庭预约</a>
           <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>喂养师申请</a>
         </div>
       </aside>
@@ -134,7 +141,7 @@
     </div>
   </main>
   <footer class="wrap">
-    <span><img src="./images/logo.svg" width="25" height="25" alt="">布丁宠物 · 首页设计演示</span>
+    <span><img src="./images/logo.svg" width="25" height="25" alt="">布丁宠物 · 同城宠物照护与体验</span>
     <p>服务需求和接单功能已开放体验，暂不支持在线支付、实名验证和收入结算。</p>
     <a href="#top">回到顶部 ↑</a>
   </footer>

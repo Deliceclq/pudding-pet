@@ -78,17 +78,24 @@ export async function adminRoute(url, db, user, body, reply) {
   if (route === 'review') return review(db,user,body,reply);
   if (route === 'report') return handleReport(db,user,body,reply);
   if (route === 'review-moderate') return moderateReview(db,user,body,reply);
-  if (!['applications','users','reviews','reports','events','credits'].includes(route)) return reply(invalid('接口不存在。'),404);
+  if (!['applications','users','reviews','reports','events','credits','homes'].includes(route)) return reply(invalid('接口不存在。'),404);
   const q = (url.searchParams.get('q') || '').trim();
   const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : route === 'events' ? 'all' : 'pending');
   const page = Number(url.searchParams.get('page') || 1);
   if ((route === 'reports' && !reportStates.includes(status)) || (route === 'events' && !eventStates.includes(status)) || (!['reports','events','credits'].includes(route) && !states.includes(status)) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
     return reply(invalid('筛选条件无效。'),400);
   }
+  if (route==='homes' && !['all','approved','pending','rejected'].includes(status)) return reply(invalid('筛选条件无效。'),400);
   const params = [];
   const where = [];
   let fields, from, order, search;
-  if (route === 'applications') {
+  if (route==='homes') {
+    fields=`s.id,s.kind,s.details,s.cover,s.status,s.version,s.feedback,s.updated AS submittedAt,a.display_name AS username`;
+    from='homes s JOIN accounts a ON a.id=s.host';
+    order='s.updated DESC,s.id';
+    search=['a.username',"json_extract(s.details,'$.title')","json_extract(s.details,'$.city')"];
+    if(status!=='all'){where.push('s.status=?');params.push(status);}
+  } else if (route === 'applications') {
     fields = `s.id,a.display_name AS username,s.status,s.details,s.submitted_at AS submittedAt,
       s.reviewed_at AS reviewedAt,s.feedback,r.display_name AS reviewer`;
     from = `sitter_applications s JOIN accounts a ON s.account_id=a.id
@@ -161,7 +168,7 @@ export async function adminRoute(url, db, user, body, reply) {
     db.prepare('SELECT COUNT(*) AS total'+source).bind(...params),
     db.prepare('SELECT '+fields+source+' ORDER BY '+order+' LIMIT ? OFFSET ?').bind(...fieldParams,...params,size,(page-1)*size)
   ]);
-  let output = items.results.map(row => route==='applications' ? {...row,details:JSON.parse(row.details)} : row);
+  let output = items.results.map(row => ['applications','homes'].includes(route) ? {...row,details:JSON.parse(row.details)} : row);
   if (route === 'credits') {
     const credits = await creditStats(db, output.map(row=>row.accountId));
     output = output.map(row => ({...row, ...(credits.get(row.accountId) || {})}));

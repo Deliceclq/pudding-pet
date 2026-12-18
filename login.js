@@ -10,6 +10,7 @@
     const value = params.get('next') || '#me';
     return /^#[a-z][a-z0-9/_-]*$/i.test(value) ? value : '#me';
   })();
+  const destination = (params.get('page')==='homes' ? './homes.html' : './') + next;
   let mode = 'login', busy = false;
   const setError = message => { error.textContent = message || ''; if (message) error.scrollIntoView({block:'nearest'}); };
   const setMode = value => {
@@ -52,7 +53,7 @@
       await api(mode, {username:name, password:secret});
       const session = await api('session');
       if (!session) throw new Error('登录成功但 Cookie 未保存，请允许本站使用 Cookie 后重试。');
-      location.replace('./' + next);
+      location.replace(destination);
     } catch (reason) {
       setError(reason.message || '暂时连不上账号服务，请切换网络后重试。');
       setBusy(false);
@@ -66,6 +67,6 @@
     reveal.textContent = visible ? '显示' : '隐藏';
     reveal.setAttribute('aria-pressed', String(!visible));
   });
-  api('session').then(user => { if (user) location.replace('./' + next); }).catch(() => {});
+  api('session').then(user => { if (user) location.replace(destination); }).catch(() => {});
   username.focus();
 })();

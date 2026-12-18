@@ -236,7 +236,7 @@
   #member-card { text-align:left; display:flex; align-items:center; padding:17px; gap:12px; }
   #member-card:empty { display:none; }
   .member-avatar { margin:0; width:55px; height:55px; }
-  .member-tabs { grid-template-columns:repeat(5, minmax(0,1fr)); padding:7px; }
+  .member-tabs { grid-template-columns:repeat(3, minmax(0,1fr)); padding:7px; }
   .member-tabs a { flex-direction:column; position:relative; }
   .member-tabs .notice-count { position:absolute; top:0; right:1px; }
   .member-tabs a { justify-content:center; font-size:14px; gap:6px; padding:12px 0; }

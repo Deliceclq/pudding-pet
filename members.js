@@ -108,6 +108,11 @@ const memberCenter = (() => {
         <p>接单确认后主动退出扣 8 分，核实爽约扣 15 分，同单只扣较高的一项。主人取消、双方同意改期和已排除的异常不扣分。总分四舍五入，范围为 0 至 100 分。</p>
       </details>
     </section>` : ''}
+    <section class="member-box">
+      ${title('家庭寄宿与猫咖','<a href="./homes.html#mine" class="link-edit">我的预约与发布 →</a>')}
+      <div class="request-actions"><a class="member-cta" href="./homes.html#new/stay">接待寄宿</a>
+      <a class="member-cta" href="./homes.html#new/cafe">开放我家撸猫</a></div>
+    </section>
     <section class="member-box account-foot">
       <button data-action="favorites">${icon('heart')}我的收藏 ${favorites.size} ${icon('arrow')}</button>
       <p>收藏仅保存在当前浏览器。登录有效期至 ${date(user.expiresAt)}。</p>
