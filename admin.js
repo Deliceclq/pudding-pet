@@ -12,8 +12,10 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细'};
+  const titles = {identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细'};
   const tips = {
+    identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
+    incidents:'处理家庭预约安全问题。意见仅向提交人显示。紧急情况请优先报警或联系急救。',
     homes:'请核实房主身份、场所用途、接待条件及适用的营业或食品经营资质，确认公开内容不含住址和联系方式。下架会婉拒未确认的预约，已确认预约保留。',
     applications:'审核意见会展示给申请人。通过后将公开喂养师服务资料，接单仍需本人申请。',
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
@@ -21,6 +23,8 @@
     reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。'
   };
   const columns = {
+    identities:['申请账号','申请时间','状态','审核人','操作'],
+    incidents:['提交账号','家庭','类别','状态','更新时间','操作'],
     homes:['家庭名称','类型','区域','更新时间','状态','操作'],
     applications:['申请人','服务区域','服务及报价','提交时间','状态','操作'],
     users:['登录账号','昵称','账号类型','宠物数量','喂养师申请','注册时间'],
@@ -171,6 +175,9 @@
     return row.kind==='no_show'?'待核实':'默认计入';
   }
   function cells(row,index) {
+    const inspect='<button class="inspect" data-index="'+index+'">查看处理</button>';
+    if(view==='identities')return [esc(row.username),date(row.created),badge(row.status),esc(row.reviewer||'—'),inspect];
+    if(view==='incidents')return [esc(row.username),esc(row.title),esc(row.category),caseLabels[row.status],date(row.updated),inspect];
     if (view==='homes') return [esc(row.details.title)+'<small>'+esc(row.username)+'</small>',
       row.kind==='cafe'?'去我家撸猫':'家庭寄宿',esc(row.details.city+' · '+row.details.area),date(row.submittedAt),
       badge(row.status),'<button class="inspect" data-index="'+index+'">查看审核</button>'];
@@ -243,11 +250,18 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
+    get('query').placeholder={identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view!=='homes' && view!=='applications' && view!=='reports' && view!=='events';
+    get('filters').hidden=view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events';
     document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',all:'全部'}[b.dataset.status]); b.hidden=view==='homes'&&b.dataset.status==='withdrawn' || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || !['reports','events'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
+    if(view==='incidents'){
+      document.querySelectorAll('#filters button').forEach(b=>{
+        const options={...caseLabels,all:'全部'};
+        b.hidden=!options[b.dataset.status];
+        b.textContent=options[b.dataset.status]||'';
+      });
+    }
     document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
     document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
     load();
@@ -277,6 +291,7 @@
   }
   function show(row) {
     if (!row || sending) return;
+    if(view==='identities'||view==='incidents')return showSafety(row);
     if (view==='credits') {
       get('query').value=query=row.username;
       return navigate('events','all',true);
@@ -320,6 +335,9 @@
         get('error').scrollIntoView({block:'nearest'});
         return;
       }
+      if(view==='homes'&&btn.dataset.decision==='approved'&&document.querySelector('[data-check]:not(:checked)')){
+        get('error').textContent='请先逐项核实原件和接待条件。';return;
+      }
       confirmDecision(btn.dataset.decision);
     };
   });
@@ -334,7 +352,7 @@
     send.textContent='正在提交…';
     try {
       const payload={accountId:user.id,id:current.id,feedback:get('feedback').value.trim()};
-      if(view==='homes') await request('admin/home-review',{...payload,status:decision,version:current.version});
+      if(view==='homes') await request('admin/home-review',{...payload,status:decision,version:current.version,checklist:Object.fromEntries([...document.querySelectorAll('[data-check]')].map(el=>[el.dataset.check,el.checked]))});
       else await request('admin/review',{...payload,decision});
       if (current!==active) return;
       clearDetail();
@@ -357,9 +375,51 @@
       send.textContent=previous;
     }
   };
+  const caseLabels={pending:'待处理',handling:'处理中',resolved:'已回复'};
+  function showSafety(row){
+    active=row;
+    const identity=view==='identities',own=row.username===user.username;
+    get('detail-title').textContent=titles[view];
+    const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value||'—')+'</dd>';
+    const options=identity?(row.status==='pending'?{arrange:'发送面核安排',approve:'核验通过',reject:'驳回申请'}:
+      row.status==='approved'?{revoke:'撤销实名核验'}:{}):row.status==='resolved'?{}:{handling:'更新进度',resolved:'处理完毕'};
+    const canAct=!own&&Object.keys(options).length;
+    get('content').innerHTML='<dl>'+field('账号',row.username)+field('申请时间',date(row.created))+
+      (identity?field('面核安排',row.instructions):field('预约编号',row.booking)+field('家庭',row.title)+field('类别',row.category)+field('事件说明',row.body))+
+      field('经办人',row.reviewer)+field('上次意见',row.feedback)+'</dl>'+
+      (own?'<p>本人不能处理此记录。</p>':'')+
+      (canAct?`<form id="process-safety"><label>处理方式<select name="action">${Object.entries(options).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')}</select></label>
+        <div id="proof-fields" hidden>
+          <label>现场动态码<input name="code" maxlength="10" autocomplete="off"></label>
+          <label><input type="checkbox" name="original">已核验证件原件、真实姓名及有效期</label>
+          <label><input type="checkbox" name="match">已当面确认证件持有人与当前账号使用者一致</label>
+        </div>
+        <label>处理说明（申请人可见）<textarea name="feedback" maxlength="300" placeholder="面核安排请写明公共场所和时间。请勿记录姓名、证件号或联系方式。"></textarea></label>
+        <p role="alert"></p><button class="primary" type="submit">确认提交</button></form>`:'');
+    panel.showModal();panel.scrollTop=0;
+    if(!canAct)return;
+    const form=get('process-safety'),sel=form.elements.namedItem('action');
+    sel.onchange=()=>{get('proof-fields').hidden=sel.value!=='approve';};
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(sending||row!==active)return;
+      const fields=new FormData(form),error=form.querySelector('[role=alert]'),submit=form.querySelector('button');
+      if(sel.value==='revoke'&&!confirm('撤销后该账号的家庭将下架，未确认的预约会被婉拒。确认撤销？'))return;
+      sending=submit.disabled=get('dismiss').disabled=true;
+      try{
+        await request('admin/safety',{accountId:user.id,id:row.id,version:row.version,action:sel.value,
+          feedback:fields.get('feedback').trim(),code:fields.get('code').trim().toUpperCase(),
+          original:fields.has('original'),match:fields.has('match')});
+        if(active!==row)return;
+        clearDetail();toast('处理结果已保存');load();
+      }catch(err){error.textContent=err.message;}
+      finally{sending=submit.disabled=get('dismiss').disabled=false;}
+    };
+  }
+  const homeChecks={usage:'已核实房屋用途、场地授权及适用的业主同意',operator:'已核实经营主体登记或适用豁免',food:'已核实餐饮许可、食品备案或无需办理的依据',welfare:'已核实防逃、动物健康与隔离措施',fire:'已核实场地疏散、安全与有效期限'};
   function showHome(row) {
     active=row;
-    const d=row.details,cafe=row.kind==='cafe',own=user.username===row.username;
+    const d=row.details,cafe=row.kind==='cafe',own=user.username===row.username,q=JSON.parse(row.qualification||'null');
     const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value||'—')+'</dd>';
     get('detail-title').textContent=cafe?'去我家撸猫 · 家庭审核':'家庭寄宿 · 家庭审核';
     get('content').innerHTML='<div class="applicant"><strong>'+esc(d.title)+'</strong>'+badge(row.status)+'</div>'+
@@ -369,11 +429,15 @@
       (cafe?field('时段',d.slots.join('、')):field('接待宠物',d.accepted.map(s=>s==='cat'?'猫':'狗').join('、'))+field('照护要求',d.care))+
       field('家中宠物',d.animals.map(p=>[p.name,p.breed||p.species,p.character].filter(Boolean).join(' · ')).join('\n'))+
       field('服务',d.services.join('、'))+field('报价',d.plans.map(p=>p.name+' · ¥'+p.cents/100+(cafe?p.exclusive?' 包场':' / 人':' / 只 / 晚')).join('\n'))+
-      field('约定',d.rules)+field('审核反馈',row.feedback)+'</dl>'+
+      field('约定',d.rules)+field('实名核验',row.verified?'已当面核验':'尚未通过')+
+      field('证载用途',q?q.use+' · '+q.right:'需补充资料')+field('经营登记',q?.business)+field('食品饮品',q?.food)+
+      field('资质有效至',q?.until)+field('审核反馈',row.feedback)+'</dl>'+
+      (row.status==='pending'&&!own?'<div id="qualification">'+Object.entries(homeChecks).map(([key,label])=>
+        '<label><input type="checkbox" data-check="'+key+'">'+label+'</label>').join('')+'</div>':'')+
       (own?'<p class="note">本人发布的家庭须由其他管理员审核。</p>':
         '<p class="note">请在通过前核实身份、场地用途、住改商同意及适用的营业和食品经营许可或备案。资料审核不替代当地许可。无法核实时可驳回并要求补充。</p>');
     get('review').hidden=own||row.status==='rejected';
-    get('review').querySelector('[data-decision="approved"]').hidden=row.status!=='pending';
+    get('review').querySelector('[data-decision="approved"]').hidden=row.status!=='pending'||!row.verified||!q||q.business==='待确认';
     get('review').querySelector('[data-decision="rejected"]').textContent=row.status==='pending'?'驳回申请':'下架家庭';
     confirmDecision(null);
     panel.showModal();panel.scrollTop=0;

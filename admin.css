@@ -188,3 +188,9 @@ textarea:read-only { background:#f7faf9; }
 @media(max-width:980px) { nav { grid-template-columns:repeat(4,minmax(0,1fr)) } }
 @media(max-width:600px) { nav svg { display:none } }
 @media(max-width:350px) { nav { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+aside { overflow-y:auto }
+#process-safety select { padding:10px;border-radius:10px;border:1px solid var(--line);background:white;font:inherit }
+#process-safety input[type=checkbox],#qualification input { width:18px;height:18px;min-height:0;margin-right:8px;vertical-align:middle }
+#proof-fields label,#qualification label { display:block;margin:10px 0;line-height:1.7 }
+#qualification { background:var(--light);border-radius:12px;margin-top:12px;padding:8px 14px }
+@media(max-width:980px){nav{grid-template-columns:repeat(3,minmax(0,1fr))}}

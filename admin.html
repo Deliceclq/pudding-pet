@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>管理后台 · 布丁宠物</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./admin.css?v=3">
-  <script src="./admin.js?v=3" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=4">
+  <script src="./admin.js?v=4" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -43,6 +43,8 @@
       <div class="section-name">管理后台</div>
       <nav aria-label="管理后台">
         <button data-view="applications"><svg><use href="#check"/></svg>喂养师审核<b id="badge" hidden></b></button>
+        <button data-view="identities"><svg><use href="#users"/></svg>实名核验</button>
+        <button data-view="incidents"><svg><use href="#shield"/></svg>安全反馈</button>
         <button data-view="homes"><svg><use href="#pets"/></svg>家庭审核</button>
         <button data-view="users"><svg><use href="#users"/></svg>用户列表</button>
         <button data-view="reviews"><svg><use href="#history"/></svg>审核记录</button>
@@ -67,7 +69,7 @@
       <section id="list">
         <div class="tools">
           <div id="filters" role="group" aria-label="申请状态">
-            <button data-status="open">待处理</button><button data-status="resolved">已处理</button><button data-status="pending">待审核</button><button data-status="approved">已通过</button>
+            <button data-status="open">待处理</button><button data-status="handling">处理中</button><button data-status="resolved">已处理</button><button data-status="pending">待审核</button><button data-status="approved">已通过</button>
             <button data-status="rejected">已驳回</button><button data-status="withdrawn">已撤回</button>
             <button data-status="cancelled">取消订单</button><button data-status="reschedule_requested">申请改期</button>
             <button data-status="reschedule_accepted">同意改期</button><button data-status="reschedule_rejected">拒绝改期</button>

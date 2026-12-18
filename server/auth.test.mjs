@@ -17,6 +17,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0008_schedule_events.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0009_credit_reviews.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0010_homes.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0011_safety.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -605,13 +606,18 @@ test('主人取消不影响双方，喂养师退出按订单累计，最低为�
 });
 
 const dayFromNow=n=>new Date(Date.now()+8*3600000+n*86400000).toISOString().slice(0,10);
+const checklist={usage:true,operator:true,food:true,welfare:true,fire:true};
 async function family(t) {
   const ctx=await members(t),{call,db,a,b,as}=ctx;
   const admin=await call('register',{username:'家庭审核员',password:randomBytes(22).toString('hex')},201);
   db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1),(?,1)').run(admin.user.id,a.user.id);
   const cat=(await as(a,'pets',{...pet,character:'亲人',notes:'私有病史',diet:'私有偏好'},201)).pet.id;
   const guestPet=(await as(b,'pets',pet,201)).pet.id;
-  const spec={title:'小橘的桌游局',kind:'cafe',city:'上海',area:'徐汇区',address:'测试路12号302室',
+  const identity=await as(a,'safety/action',{action:'apply',consent:true});
+  const challenge=await as(a,'safety/action',{action:'code',id:identity.id,version:1});
+  await as(admin,'admin/safety',{action:'approve',id:identity.id,version:1,original:true,match:true,code:challenge.code});
+  const qualification={use:'商铺',right:'租赁',business:'已登记',food:'现场制售',until:dayFromNow(90),consent:true};
+  const spec={qualification,title:'小橘的桌游局',kind:'cafe',city:'上海',area:'徐汇区',address:'测试路12号302室',
     petIds:[cat],intro:'周末来认识新朋友',rules:'猫咪躲起来时请不要打扰',services:['咖啡','桌游'],capacity:3,
     plans:[{name:'下午茶',cents:2990},{name:'包场',cents:6000,exclusive:true}],start:dayFromNow(1),end:dayFromNow(9),
     slots:['10:00-12:00','14:00-17:00'],agree:true};
@@ -619,7 +625,7 @@ async function family(t) {
   const stay={...spec,kind:'stay',capacity:1,accepted:['cat'],care:'独立房间，需接种疫苗',plans:[{name:'每晚',cents:5000}]};
   const publish=async data=>{
     const {id}=await as(a,'homes/publish',data,201);
-    await as(admin,'admin/home-review',{id,version:1,status:'approved'});
+    await as(admin,'admin/home-review',{id,version:1,status:'approved',checklist});
     return id;
   };
   return {...ctx,cat,guestPet,spec,stay,reserve,admin,publish};
@@ -634,7 +640,8 @@ test('家庭发布、管理员审核、公开白名单、暂停、改价重审',
   await call('homes?id='+id,null,404);
   await as(b,'homes/edit?id='+id,null,404);
   assert.equal((await as(a,'homes/edit?id='+id)).address,spec.address);
-  const approval={id,status:'approved',version:1};
+  const approval={id,status:'approved',version:1,checklist};
+  await as(admin,'admin/home-review',{...approval,checklist:{}},400);
   await as(b,'admin/home-review',approval,403);
   await as(a,'admin/home-review',approval,409);
   assert.equal((await as(admin,'admin/homes')).items[0].details.animals[0].name,pet.name);
@@ -643,7 +650,7 @@ test('家庭发布、管理员审核、公开白名单、暂停、改价重审',
   const listing=await call('homes?id='+id,null,200);
   const list=await call('homes?kind=cafe',null,200);
   assert.equal(list.items.length,1);
-  for(const secret of [spec.address,a.user.id,a.user.username,'私有病史','私有偏好',spec.petIds[0]])
+  for(const secret of [spec.address,a.user.id,a.user.username,'私有病史','私有偏好','qualification','checklist',spec.petIds[0]])
     assert(!JSON.stringify([list,listing]).includes(secret));
   await as(a,'homes/toggle',{id,version:2});
   await call('homes?id='+id,null,404);
@@ -699,4 +706,54 @@ test('寄宿逐晚限额、跨板块冲突、离店日可再接待、完成与�
   await as(a,'homes/respond',{action:'rate',id:first.id,rating:5},409);
   await as(b,'homes/respond',{action:'rate',id:first.id,rating:5});
   await as(b,'homes/respond',{action:'rate',id:first.id,rating:1},409);
+});
+
+test('现场核验码绑定本人、防止自审、撤销下架和资质过期',async t=>{
+  const {a,b,admin,as,call,spec,db,publish}=await family(t);
+  const id=await publish(spec);
+  const old=(await as(a,'safety')).identity;
+  const newId=(await as(b,'safety/action',{action:'apply',consent:true})).id;
+  await as(b,'safety/action',{action:'apply',consent:true},409);
+  const request={id:newId,version:1,action:'code'};
+  await as(a,'safety/action',request,409);
+  const {code}=await as(b,'safety/action',request);
+  const list=await as(admin,'admin/identities');
+  assert(!JSON.stringify(list).includes(code));
+  const approve={...request,action:'approve',code,original:true,match:true};
+  await as(b,'admin/safety',approve,403);
+  await as(admin,'admin/safety',{...approve,match:false},400);
+  await as(admin,'admin/safety',{...approve,code:'0000000000'},409);
+  db.prepare('UPDATE identity_checks SET expires=1 WHERE id=?').run(newId);
+  await as(admin,'admin/safety',approve,409);
+  await as(admin,'admin/safety',{...approve,action:'arrange',feedback:'到服务台出示证件'});
+  assert.equal((await as(b,'safety')).identity.instructions,'到服务台出示证件');
+  const next=await as(b,'safety/action',{...request,version:2});
+  await as(admin,'admin/safety',{...approve,code:next.code,version:2});
+  assert.equal((await as(b,'safety')).identity.status,'approved');
+  await as(a,'admin/safety',{id:old.id,version:old.version,action:'revoke',feedback:'本人不能处理'},409);
+  await as(admin,'admin/safety',{id:old.id,version:old.version,action:'revoke',feedback:'重新核实'});
+  await call('homes?id='+id,null,404);
+  assert.equal((await as(a,'homes/mine')).homes[0].status,'rejected');
+  const again=await as(a,'homes/publish',spec,201);
+  await as(admin,'admin/home-review',{id:again.id,version:1,status:'approved',checklist},409);
+  await as(a,'homes/publish',{...spec,qualification:{...spec.qualification,until:dayFromNow(1)}},400);
+});
+
+test('安全事件仅限预约双方提交、本人查看、无关管理员处理',async t=>{
+  const {a,b,admin,as,call,spec,publish,reserve}=await family(t);
+  const id=await publish(spec);
+  const booking=await as(b,'homes/book',{...reserve,id},201);
+  const event={id:booking.id,action:'incident',category:'环境与食品卫生',body:'需要核查卫生情况'};
+  await as(admin,'safety/action',event,409);
+  const report=await as(b,'safety/action',event,201);
+  await as(b,'safety/action',event,409);
+  assert.equal((await as(a,'safety')).incidents.length,0);
+  assert.equal((await as(admin,'admin/incidents')).items[0].body,event.body);
+  const response={id:report.id,version:1,action:'handling',feedback:'正在核对'};
+  await as(a,'admin/safety',response,409);
+  await as(admin,'admin/safety',response);
+  await as(admin,'admin/safety',response,409);
+  await as(admin,'admin/safety',{...response,action:'resolved',feedback:'已核实并反馈',version:2});
+  assert.equal((await as(b,'safety')).incidents[0].status,'resolved');
+  assert(!JSON.stringify(await call('homes?id='+id,null,200)).includes(event.body));
 });

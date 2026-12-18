@@ -78,19 +78,32 @@ export async function adminRoute(url, db, user, body, reply) {
   if (route === 'review') return review(db,user,body,reply);
   if (route === 'report') return handleReport(db,user,body,reply);
   if (route === 'review-moderate') return moderateReview(db,user,body,reply);
-  if (!['applications','users','reviews','reports','events','credits','homes'].includes(route)) return reply(invalid('接口不存在。'),404);
+  if (!['applications','users','reviews','reports','events','credits','homes','identities','incidents'].includes(route)) return reply(invalid('接口不存在。'),404);
   const q = (url.searchParams.get('q') || '').trim();
   const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : route === 'events' ? 'all' : 'pending');
   const page = Number(url.searchParams.get('page') || 1);
-  if ((route === 'reports' && !reportStates.includes(status)) || (route === 'events' && !eventStates.includes(status)) || (!['reports','events','credits'].includes(route) && !states.includes(status)) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
+  if ((route === 'reports' && !reportStates.includes(status)) || (route === 'events' && !eventStates.includes(status)) || (!['reports','events','credits','incidents'].includes(route) && !states.includes(status)) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
     return reply(invalid('筛选条件无效。'),400);
   }
   if (route==='homes' && !['all','approved','pending','rejected'].includes(status)) return reply(invalid('筛选条件无效。'),400);
+  if(route==='incidents'&&!['pending','handling','resolved','all'].includes(status))return reply(invalid('筛选条件无效。'),400);
   const params = [];
   const where = [];
   let fields, from, order, search;
-  if (route==='homes') {
-    fields=`s.id,s.kind,s.details,s.cover,s.status,s.version,s.feedback,s.updated AS submittedAt,a.display_name AS username`;
+  if(route==='identities'||route==='incidents'){
+    const identity=route==='identities';
+    fields=`s.id,s.status,s.version,s.created,s.updated,s.feedback,a.display_name AS username,
+      v.display_name AS reviewer,`+(identity?'s.instructions':
+      "s.category,s.body,s.booking,json_extract(b.details,'$.title') AS title,h.id AS homeId");
+    from=(identity?'identity_checks s JOIN accounts a ON a.id=s.member':
+      'safety_incidents s JOIN accounts a ON a.id=s.reporter JOIN home_bookings b ON b.id=s.booking JOIN homes h ON h.id=b.home_id')+
+      ' LEFT JOIN accounts v ON v.id=s.reviewer';
+    order="(s.status='pending') DESC,s.updated DESC,s.id";
+    search=identity?['a.username']:['a.username','s.category','s.booking',"json_extract(b.details,'$.title')"];
+    if(status!=='all'){where.push('s.status=?');params.push(status);}
+  } else if (route==='homes') {
+    fields=`s.id,s.kind,s.details,s.cover,s.qualification,s.checklist,
+      EXISTS(SELECT 1 FROM identity_checks i WHERE i.member=s.host AND i.status='approved') AS verified,s.status,s.version,s.feedback,s.updated AS submittedAt,a.display_name AS username`;
     from='homes s JOIN accounts a ON a.id=s.host';
     order='s.updated DESC,s.id';
     search=['a.username',"json_extract(s.details,'$.title')","json_extract(s.details,'$.city')"];

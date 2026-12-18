@@ -7,7 +7,7 @@
   const day=(n=0,date=clock().slice(0,10))=>new Date(Date.parse(date)+86400000*n).toISOString().slice(0,10);
   const short=s=>s.slice(5).replace('-','月')+'日';
   const cash=n=>n?'¥'+(n/100).toFixed(2).replace(/\.?0+$/,''):'免费';
-  const labels={cafe:'去我家撸猫',stay:'家庭寄宿',cat:'猫咪',dog:'狗狗',other:'其他',approved:'开放中',paused:'已暂停',pending:'待确认',confirmed:'已确认',cancelled:'已取消',declined:'未接待',completed:'已完成',rejected:'未通过'};
+  const labels={safety:'安全保障中心',cafe:'去我家撸猫',stay:'家庭寄宿',cat:'猫咪',dog:'狗狗',other:'其他',approved:'开放中',paused:'已暂停',pending:'待确认',confirmed:'已确认',cancelled:'已取消',declined:'未接待',completed:'已完成',rejected:'未通过'};
   const opts={cafe:['手冲咖啡','桌游','零食','茶饮','投影','拍照','猫玩具','安静阅读','游戏机'],stay:['独立房间','封窗防逃','遛狗','每日照片','视频报平安','可喂药','接送','夜间陪伴']};
   const art=k=>'./images/'+(k==='stay'?'stay-pup':'coffee-cat')+'.svg';
   const nameOf=k=>k==='stay'?'发布寄宿家庭':'开放我家撸猫';
@@ -127,7 +127,7 @@
     page.innerHTML=back(r.kind,labels[r.kind])+`<div class="split">
       <article class="box story"><img class="cover" src="${esc(photo(r))}" alt="">
         <div class="pad"><div class="meta">${esc(d.city)} · ${esc(d.area)}　${r.demo?'示例家庭':r.reviews?'★ '+r.score+' · '+r.reviews+' 条评分':'新开放'}</div>
-        <h1>${esc(d.title)}</h1><p>${esc(d.intro)}</p>${tags(d.services)}
+        <h1>${esc(d.title)}</h1>${r.demo?'':'<a href="#safety">✓ 房主已面核 · 场地资料已审核</a>'}<p>${esc(d.intro)}</p>${tags(d.services)}
         ${!cafe?`<h2>可接待${d.accepted.map(k=>labels[k]).join('、')}</h2><p>${esc(d.care)}</p>`:''}
         ${d.animals.length?`<h2>${cafe?'今天谁来迎宾':'家里的原住民'}</h2><div class="animals">${d.animals.map((p,i)=>`<div><img src="./images/${p.species==='dog'?'stay-pup':'coffee-cat'}.svg" alt=""><div><strong>${esc(p.name)}</strong> · ${esc(p.breed||labels[p.species])}<p>${esc(p.character||'请先征得房主同意再互动')}</p></div></div>`).join('')}</div>`:''}
         <h2>${cafe?'和猫咪的约定':'入住约定'}</h2><p>${esc(d.rules)}</p>
@@ -204,6 +204,9 @@
     const cafe=kind==='cafe',d=edit?.details||{},pets=me.pets.filter(p=>!cafe||p.species==='cat');
     const field=(label,k,max,placeholder='',min=1)=>`<label>${label}<input name="${k}" value="${esc(k==='address'?edit?.address:d[k]??(k==='city'?me.profile?.city:''))}" placeholder="${placeholder}" required minlength="${min}" maxlength="${max}"></label>`;
     const area=(label,k,min,max,placeholder)=>`<label>${label}<textarea rows="3" name="${k}" required minlength="${min}" maxlength="${max}" placeholder="${placeholder}">${esc(d[k])}</textarea></label>`;
+    const q=edit?.qualification||{};
+    const choice=(label,name,options)=>`<label>${label}<select name="${name}" required>
+      <option value="">请选择</option>${options.map(x=>`<option ${x===q[name]?'selected':''}>${x}</option>`).join('')}</select></label>`;
     const remove='<button type="button" class="remove" aria-label="移除">×</button>';
     const slot=(s='')=>`<div class="slot"><input aria-label="开始时间" type="time" required value="${s.slice(0,5)}"><span>至</span><input aria-label="结束时间" type="time" required value="${s.slice(6)}">${remove}</div>`;
     const plan=(p={})=>`<div class="plan"><label>${cafe?'套餐名':'服务名'}<input required maxlength="24" placeholder="咖啡和桌游" value="${esc(p.name)}"></label>
@@ -240,6 +243,16 @@
       <div id="plans">${(d.plans||[{name:cafe?'撸猫体验':'安心寄宿'}]).map(plan).join('')}</div>
       ${cafe?'<button type="button" id="add-plan">＋ 添加套餐</button>':''}
       <p>填 0 即免费。${cafe?'包场会占用整场名额，按套餐总价收取。':'按宠物数量和入住晚数计费。'}费用由双方自行协商结算。</p></section>
+      <section class="box pad"><h2>04　房主与场地资质</h2>
+        <p>开放前须完成 <a href="#safety" target="_blank" rel="noopener">房主实名核验 ↗</a>。以下信息仅供后台核查，现场请出示适用的原件，无需上传证件。</p>
+        <div class="pair">${choice('产权证载用途','use',['商铺','商务公寓','办公','住宅','其他'])}
+        ${choice('使用依据','right',['自有','租赁','授权使用'])}
+        ${choice('经营主体登记','business',['已登记','依法无需登记','待确认'])}
+        ${choice('食品与饮品','food',['不提供食品','预包装食品','现场制售'])}</div>
+        <label>授权、租约和适用证照的最早到期日<input name="until" type="date" min="${day()}" max="9999-12-31" required value="${esc(q.until)}"></label>
+        <p>没有固定到期日时，请填本次开放末日。商务公寓请先核实该单元的批准用途是否允许对外接待和实际经营项目。</p>
+        <label class="agree"><input type="checkbox" required>我有权使用该场地，并会提供场地证明和适用的许可、备案资料供管理员核实。</label>
+      </section>
       <section class="box pad"><h2>发布前，请先核实</h2>
       <p>住宅改作经营性用房须遵守法律法规和管理规约，并经有利害关系的业主一致同意。请向属地部门核实场地、经营登记、消防和动物防疫要求。</p>
       ${cafe?'<p>制售咖啡等自制饮品通常需要食品经营许可，仅销售预包装食品通常需备案。套餐附送也请先确认当地规定。勿让宠物进入食品加工区。</p>':''}
@@ -276,6 +289,8 @@
     }
     bind(form,async data=>{
       const values=Object.fromEntries(data);
+      const qualification={consent:true};
+      for(const key of ['use','right','business','food','until']){qualification[key]=values[key];delete values[key];}
       delete values.more;
       const slots=[...form.querySelectorAll('.slot')].map(row=>[...row.querySelectorAll('input')].map(el=>el.value).join('-'));
       const plans=[...form.querySelectorAll('.plan')].map(row=>{
@@ -283,7 +298,7 @@
         return {name:n.value,cents:Math.round(Number(m.value)*100),exclusive:row.querySelector('select')?.selectedIndex===1};
       });
       const services=data.getAll('services').concat(data.get('more').split(/[、,，]/).map(s=>s.trim()).filter(Boolean));
-      await api('homes/publish',{...values,id:edit?.id,version:edit?.version,kind,slots,plans,services,capacity:Number(values.capacity),
+      await api('homes/publish',{...values,id:edit?.id,version:edit?.version,kind,slots,plans,services,qualification,capacity:Number(values.capacity),
         petIds:data.getAll('petIds'),accepted:data.getAll('accepted'),cover,agree:true});
       msg('已提交，审核结果可在我的发布中查看');location.hash='mine';
     });
@@ -298,6 +313,7 @@
       <div class="heading"><small>${labels[d.kind]} · ${r.hosting?'我接待':'我预约'}</small><b>${labels[r.status]}</b></div>
       <h3>${esc(d.title)} · ${cash(r.total)}</h3><p>${r.arrival} ${cafe?r.slot:' 至 '+r.departure}　${esc(d.plan.name)} · ${d.count} ${cafe?'人':'只'}</p>
       <p>${esc(d.city)} · ${esc(d.area)} ${r.address?' · '+esc(r.address):''}</p>
+      ${r.hosting?'<p>预约人账号 · '+(r.visitorVerified?'已当面核验':'未核验')+'</p>':''}
       <p>${esc(d.name)}${d.note?' 留言　'+esc(d.note):''}</p>
       ${d.animals.map(p=>`<p>${esc(petsText(p))}</p>`).join('')}
       <details><summary>接待约定</summary><p>${esc(d.rules)} ${esc(d.care)}</p></details>
@@ -305,7 +321,7 @@
       ${waiting&&r.hosting?action('confirm','确认接待','btn')+action('decline','婉拒'):''}
       ${waiting&&!r.hosting||active&&!started?action('cancel','取消预约'):''}
       ${active&&ended?action('finish','确认完成','btn'):''}
-      ${btn(r.lastMessage?'查看消息':'站内沟通','#chat/'+r.id,'ghost')}</div>
+      ${btn(r.lastMessage?'查看消息':'站内沟通','#chat/'+r.id,'ghost')}${btn('安全反馈','#help/'+r.id,'ghost')}</div>
       ${r.rating?`<p>${'★'.repeat(r.rating)}　${esc(r.comment)}</p>`:r.status==='completed'&&!r.hosting?`<form class="rate">
         <label>本次评分<select name="rating">${[5,4,3,2,1].map(n=>`<option value="${n}">${n} 星</option>`).join('')}</select></label>
         <label>给房主的反馈（不公开）<input name="comment" maxlength="300"></label><p role="alert"></p><button type="submit" class="btn">提交评价</button></form>`:''}</article>`;
@@ -314,15 +330,16 @@
     const total=bookings.filter(r=>r.hosting&&r.status==='completed').reduce((sum,r)=>sum+r.total,0);
     page.innerHTML=`<div class="narrow"><div class="heading"><h1>预约与发布</h1><button id="refresh">刷新</button></div>
       <div class="actions">${btn('开放我家撸猫 ＋','#new/cafe')}${btn('接待寄宿 ＋','#new/stay','ghost')}</div>
+      <p class="tip"><a href="#safety">办理实名核验与查看安全反馈 →</a></p>
       <h2>我的预约与接待</h2><p>已完成接待的预计收入 ¥${(total/100).toFixed(2)} · 非平台结算</p>
       ${bookings.map(booking).join('')||'<div class="box pad">还没有预约。<a href="#cafe">去找猫朋友 →</a></div>'}
       <h2>我的发布</h2>${homes.map(r=>{
         const d=r.details,locked=bookings.some(b=>b.homeId===r.id&&['pending','confirmed'].includes(b.status));
         return `<article data-id="${r.id}" class="box pad"><div class="heading"><small>${labels[r.kind]}</small>
-          <b>${r.status==='pending'?'待审核':labels[r.status]}</b></div><h3>${esc(d.title)}</h3>
+          <b>${r.status==='pending'?'待审核':r.status==='approved'&&(!r.reviewed||d.end<day())?'未开放 · 请更新资料':labels[r.status]}</b></div><h3>${esc(d.title)}</h3>
           <p>${range(d)} · ${esc(d.city)} · ${esc(d.area)}</p>
           ${r.feedback?`<p class="tip">审核意见　${esc(r.feedback)}</p>`:''}
-          <div class="actions">${r.status==='approved'?btn('查看主页','#visit/'+r.id,'ghost')+action('toggle','暂停开放'):r.status==='paused'?action('toggle','恢复开放'):''}
+          <div class="actions">${r.status==='approved'&&r.reviewed&&d.end>=day()?btn('查看主页','#visit/'+r.id,'ghost')+action('toggle','暂停开放'):r.status==='paused'?action('toggle','恢复开放'):''}
           ${locked?'处理完预约后可修改':btn('编辑并重审','#edit/'+r.id,'ghost')}</div></article>`;
       }).join('')||'<div class="box pad">还没有发布，欢迎开放你家！</div>'}</div>`;
     $('#refresh').onclick=route;
@@ -365,6 +382,73 @@
     timer=setInterval(()=>{if(!document.hidden)refresh().catch(()=>{});},10000);
     return refresh();
   }
+  function safety(data,booking) {
+    const identity=data?.identity;
+    const pending=identity?.status==='pending',approved=identity?.status==='approved';
+    const name={pending:'待核验',approved:'已当面核验',rejected:'未通过或已撤销',withdrawn:'已撤回'};
+    const progress={pending:'待处理',handling:'处理中',resolved:'已回复'};
+    page.innerHTML=`<div class="narrow">
+      <section class="hero"><div><small>布丁宠物 · 平安赴约</small><h1>安全保障中心</h1>
+        <p>遇到危险先离开现场，紧急情况请直接求助。</p>
+        <div class="actions"><a class="btn" href="tel:110">报警 110</a><a class="ghost" href="tel:120">急救 120</a></div>
+      </div><img src="./images/stay-pup.svg" alt=""></section>
+      ${booking?`<form id="help" class="box pad">
+        <h2>反馈预约问题</h2><p>${esc(booking.details.title)} · ${booking.arrival}</p>
+        <label>问题类型<select name="category">${['抓咬与人身安全','宠物健康或走失','环境与食品卫生','隐私与骚扰','资质或收费争议','其他'].map(x=>'<option>'+x+'</option>').join('')}</select></label>
+        <label>发生了什么？<textarea name="body" rows="4" required minlength="4" maxlength="500" placeholder="简述时间、经过和希望如何处理。请勿填写门牌、电话、证件号或病历。"></textarea></label>
+        <p>仅你与平台管理员可见。平台无法提供即时救援。</p>
+        <p role="alert"></p><button class="btn" type="submit">提交反馈</button>
+      </form>`:''}
+      <section class="box pad"><div class="heading"><h2>实名核验</h2><b>${name[identity?.status]||'未核验'}</b></div>
+        <p>房主需通过核验才能开放，访客可自愿申请。管理员会在此发送面核安排。见面时请出示本人有效证件原件和现场动态码。</p>
+        <p class="tip">本流程只记录申请、核验结果、审核人和时间等办理信息。请勿在线发送证件、人脸照片或真实姓名。人工核验不等于联网认证。</p>
+        ${identity?.instructions?`<p><strong>面核安排</strong>　${esc(identity.instructions)}</p>`:''}
+        ${identity?.feedback?`<p>处理反馈　${esc(identity.feedback)}</p>`:''}
+        ${!user?btn('登录后申请',login()):pending||approved?`<div class="actions">
+          ${pending?'<button id="code" class="btn">生成现场动态码</button><button class="ghost" id="check">刷新进度</button>':''}
+          <button id="withdraw">${approved?'撤销核验':'撤回申请'}</button></div><output id="proof" aria-live="polite"></output>`:
+          `<form id="identity"><label class="agree"><input required type="checkbox">我同意平台人工核对本人身份，保存办理记录，并在通过后向预约对方展示核验状态。</label>
+          <p role="alert"></p><button class="btn" type="submit">申请当面核验</button></form>`}
+      </section>
+      <section class="box pad"><h2>出发前的三件小事</h2>
+        <p>① 与房主在站内确认到访人数、价格、过敏风险和照护要求。拒绝陌生收款码和不明押金。</p>
+        <p>② 告诉可信亲友行程。不要分享门禁、证件和支付密码。未成年人请由监护人陪同。</p>
+        <p>③ 寄宿前核对疫苗、隔离、防逃和紧急就医安排。不要强抱猫咪。若被抓咬，及时清洗伤口，尽快到犬伤门诊评估。</p>
+        <p class="tip">平台未提供保险、赔付承诺或急救服务。房主个人核验与场地资料审核不能替代政府许可。</p>
+      </section>
+      <section class="box pad"><h2>我的安全反馈</h2><p>从对应的家庭预约发起反馈，处理进度会显示在这里。</p>
+        <div class="actions">${btn('选择预约','#mine')}${btn('上门订单纠纷','./#requests','ghost')}</div>
+        ${(data?.incidents||[]).map(r=>`<div class="line"><strong>${esc(r.title)} · ${esc(r.category)}</strong><small>${progress[r.status]}</small></div>
+          <p>${esc(r.body)}</p>${r.feedback?`<p class="tip">平台回复　${esc(r.feedback)}</p>`:''}`).join('')}
+      </section></div>`;
+    if($('#identity'))bind($('#identity'),async()=>{await api('safety/action',{action:'apply',consent:true});route();});
+    if($('#help'))bind($('#help'),async f=>{
+      await api('safety/action',{action:'incident',id:booking.id,...Object.fromEntries(f)});
+      msg('已提交，进度可在安全保障中心查看');location.hash='safety';
+    });
+    if($('#check'))$('#check').onclick=route;
+    for(const action of ['code','withdraw']){
+      const button=$('#'+action);
+      if(!button)continue;
+      button.onclick=async()=>{
+        if(action==='withdraw'&&!confirm(approved?'撤销将下架已核验家庭并婉拒未确认的预约，已确认预约保留。确认撤销？':'确认撤回申请？'))return;
+        const serial=rev;
+        button.disabled=true;
+        try{
+          const r=await api('safety/action',{action,id:identity.id,version:identity.version});
+          if(serial!==rev)return;
+          if(action==='withdraw')return route();
+          clearInterval(timer);
+          const tick=()=>{
+            const left=r.expires-Math.floor(Date.now()/1000);
+            $('#proof').textContent=left>0?r.code+'　剩余 '+left+' 秒，仅当面出示给管理员。':'动态码已失效，请重新生成。';
+            if(left<=0)clearInterval(timer);
+          };
+          timer=setInterval(tick,1000);tick();
+        }catch(e){msg(e.message);}finally{button.disabled=false;}
+      };
+    }
+  }
   function theme(kind) {
     document.body.className=kind;
     page.className='wrap '+kind;
@@ -382,8 +466,12 @@
       user=session.user;
       $('#account').textContent=user?'个人中心':'登录';
       $('#account').href=user?'./#me':login();
-      if(['new','edit','mine','chat'].includes(path)&&!user){location.replace(login());return;}
-      if(path==='visit'){
+      if(['new','edit','mine','chat','help'].includes(path)&&!user){location.replace(login());return;}
+      if(path==='safety'||path==='help'){
+        const data=user?await api('safety'):null;
+        const booking=path==='help'?(await api('homes/mine')).bookings.find(b=>b.id===id):null;
+        if(serial===rev){theme('safety');safety(data,booking);}
+      } else if(path==='visit'){
         const r=demo.find(x=>x.id===id)||await api('homes?id='+encodeURIComponent(id));
         const pets=r.kind==='stay'&&user&&!r.demo?(await api('me')).pets:[];
         if(serial===rev){theme(r.kind);visit(r,pets);}

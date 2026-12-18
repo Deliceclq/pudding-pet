@@ -113,6 +113,10 @@ const memberCenter = (() => {
       <div class="request-actions"><a class="member-cta" href="./homes.html#new/stay">接待寄宿</a>
       <a class="member-cta" href="./homes.html#new/cafe">开放我家撸猫</a></div>
     </section>
+    <section class="member-box">
+      ${title('安全保障中心','<a class="link-edit" href="./homes.html#safety">查看与申请 →</a>')}
+      <p>实名核验、房主资质、出行安全与预约反馈</p>
+    </section>
     <section class="member-box account-foot">
       <button data-action="favorites">${icon('heart')}我的收藏 ${favorites.size} ${icon('arrow')}</button>
       <p>收藏仅保存在当前浏览器。登录有效期至 ${date(user.expiresAt)}。</p>

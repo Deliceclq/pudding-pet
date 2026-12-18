@@ -62,17 +62,25 @@ async function publish(db,uid,b,reply) {
     capacity:integer(b.capacity,1,cafe?16:8),start,end,slots,plans,accepted,animals,
     care:cafe?'':str(b.care,300,4)};
   check(!JSON.stringify(details).includes(address),'公开信息中不能包含详细住址。');
+  const q=b.qualification;
+  check(q && ['商铺','商务公寓','办公','住宅','其他'].includes(q.use) &&
+    ['自有','租赁','授权使用'].includes(q.right) &&
+    ['已登记','依法无需登记','待确认'].includes(q.business) &&
+    ['不提供食品','预包装食品','现场制售'].includes(q.food) && q.consent===true,'请填写场地用途、经营情况及相关授权。');
+  check(typeof q.until==='string' && /^\d{4}-\d\d-\d\d$/.test(q.until) && Number.isFinite(Date.parse(q.until)) &&
+    shift(q.until,0)===q.until && q.until>=end,'资质有效期须覆盖开放末日。');
+  const qualification=JSON.stringify({use:q.use,right:q.right,business:q.business,food:q.food,until:q.until});
   const cover=b.cover||'';
   check(typeof cover==='string' && (!cover||(cover.length<=120000 && /^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(cover))),'请选择较小的环境照片。');
   const saved=b.id ?
-    await db.prepare(`UPDATE homes SET details=?,address=?,cover=?,status='pending',version=version+1,
+    await db.prepare(`UPDATE homes SET details=?,address=?,cover=?,qualification=?,checklist=NULL,status='pending',version=version+1,
       feedback='',reviewed_by=NULL,reviewed_at=NULL,updated=unixepoch()
       WHERE id=? AND host=? AND kind=? AND version=? AND NOT EXISTS(
         SELECT 1 FROM home_bookings WHERE home_id=homes.id AND status IN ('pending','confirmed'))
-      RETURNING id`).bind(JSON.stringify(details),address,cover,b.id,uid,b.kind,b.version??0).first() :
-    await db.prepare(`INSERT INTO homes(id,host,kind,details,address,cover)
-      SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM homes WHERE host=? AND status='pending')<10 RETURNING id`)
-      .bind(crypto.randomUUID(),uid,b.kind,JSON.stringify(details),address,cover,uid).first();
+      RETURNING id`).bind(JSON.stringify(details),address,cover,qualification,b.id,uid,b.kind,b.version??0).first() :
+    await db.prepare(`INSERT INTO homes(id,host,kind,details,address,cover,qualification)
+      SELECT ?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM homes WHERE host=? AND status='pending')<10 RETURNING id`)
+      .bind(crypto.randomUUID(),uid,b.kind,JSON.stringify(details),address,cover,qualification,uid).first();
   check(saved,'请先处理未结束的预约，确认没有超过 10 条待审发布后刷新重试。',409);
   return reply(saved,b.id?200:201);
 }
@@ -80,7 +88,7 @@ const approved=`status='approved' AND json_extract(details,'$.end')>=?`;
 export async function directory(url,db,reply) {
   const q=url.searchParams, id=q.get('id');
   if (id) {
-    const row=await db.prepare(`SELECT id,kind,details,cover,version FROM homes WHERE id=? AND ${approved}`).bind(id,today()).first();
+    const row=await db.prepare(`SELECT id,kind,details,cover,version FROM reviewed_homes WHERE id=? AND ${approved}`).bind(id,today()).first();
     if (!row) return reply({message:'这家暂未开放，请看看其他家庭。'},404);
     const [places,ratings]=await db.batch([
       db.prepare(`SELECT arrival,departure,slot,SUM(units) AS units FROM home_bookings
@@ -92,11 +100,11 @@ export async function directory(url,db,reply) {
   const kind=q.get('kind')==='stay'?'stay':'cafe';
   const {results}=await db.prepare(`SELECT id,kind,details,version,length(cover)>0 AS photo,
     (SELECT ROUND(AVG(rating),2) FROM home_bookings WHERE home_id=homes.id) AS score
-    FROM homes WHERE kind=? AND ${approved} ORDER BY updated DESC,id LIMIT 100`).bind(kind,today()).all();
+    FROM reviewed_homes homes WHERE kind=? AND ${approved} ORDER BY updated DESC,id LIMIT 100`).bind(kind,today()).all();
   return reply({items:results.map(r=>({...r,details:JSON.parse(r.details)}))});
 }
 export async function homeCover(url,db,reply) {
-  const row=await db.prepare(`SELECT cover FROM homes WHERE id=? AND version=? AND ${approved}`)
+  const row=await db.prepare(`SELECT cover FROM reviewed_homes WHERE id=? AND version=? AND ${approved}`)
     .bind(url.searchParams.get('id')||'',url.searchParams.get('v')||'',today()).first();
   if (!row?.cover) return reply({message:'暂无照片'},404);
   return new Response(Uint8Array.from(atob(row.cover.split(',')[1]),c=>c.charCodeAt(0)),
@@ -105,8 +113,9 @@ export async function homeCover(url,db,reply) {
 
 async function mine(db,uid,reply) {
   const [homes,bookings]=await db.batch([
-    db.prepare('SELECT id,kind,details,status,version,feedback FROM homes WHERE host=? ORDER BY updated DESC').bind(uid),
+    db.prepare('SELECT id,kind,details,status,version,feedback,EXISTS(SELECT 1 FROM reviewed_homes r WHERE r.id=homes.id) AS reviewed FROM homes WHERE host=? ORDER BY updated DESC').bind(uid),
     db.prepare(`SELECT b.id,b.home_id AS homeId,b.arrival,b.departure,b.slot,b.status,b.total,b.details,b.rating,b.comment,
+      EXISTS(SELECT 1 FROM identity_checks i WHERE i.member=b.guest AND i.status='approved') AS visitorVerified,
       h.host=? AS hosting,CASE WHEN b.guest=? AND b.status='confirmed' AND b.departure>=? THEN h.address END AS address,
       (SELECT MAX(id) FROM home_messages m WHERE m.booking_id=b.id) AS lastMessage
       FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE b.guest=? OR h.host=?
@@ -131,7 +140,7 @@ const capacity=(h,start,end,slot,units)=>[JSON.stringify(periods(start,end)),h.h
   h.host,h.homeId,end,start,slot,slot,slot];
 
 async function reserve(db,uid,b,reply) {
-  const home=await db.prepare(`SELECT id AS homeId,kind,host,details,version FROM homes WHERE id=? AND status='approved' AND host<>?`)
+  const home=await db.prepare(`SELECT id AS homeId,kind,host,details,version FROM reviewed_homes WHERE id=? AND status='approved' AND host<>?`)
     .bind(b.id,uid).first();
   check(home && b.version===home.version,'不能预约自己家，或开放信息有变化，请刷新。',409);
   const d=JSON.parse(home.details),cafe=home.kind==='cafe';
@@ -149,7 +158,7 @@ async function reserve(db,uid,b,reply) {
   const details={kind:home.kind,title:d.title,city:d.city,area:d.area,plan,count,animals,
     name:str(b.name,24),note:str(b.note,300,cafe?0:3),rules:d.rules,care:d.care};
   const row=await db.prepare(`INSERT INTO home_bookings(id,home_id,guest,arrival,departure,slot,units,total,details)
-    SELECT ?,id,?,?,?,?,?,?,? FROM homes WHERE id=? AND status='approved' AND version=? AND ${room}
+    SELECT ?,id,?,?,?,?,?,?,? FROM reviewed_homes WHERE id=? AND status='approved' AND version=? AND ${room}
       AND NOT EXISTS (SELECT 1 FROM home_bookings WHERE home_id=? AND guest=? AND status IN ('pending','confirmed')
         AND slot=? AND arrival<? AND departure>?) RETURNING id`)
     .bind(crypto.randomUUID(),uid,start,end,slot,units,total,JSON.stringify(details),b.id,b.version,
@@ -166,7 +175,7 @@ async function respond(db,uid,b,reply) {
       WHERE b.id=? AND h.host=? AND b.status='pending' AND h.status='approved'`).bind(b.id,uid).first();
     check(r && (r.slot?r.arrival+'T'+r.slot.slice(0,5)>localNow().slice(0,16):r.arrival>=today()),'已过期或预约状态变化。',409);
     row=await db.prepare(`UPDATE home_bookings SET status='confirmed',updated=unixepoch()
-      WHERE id=? AND status='pending' AND home_id IN (SELECT id FROM homes WHERE host=? AND status='approved')
+      WHERE id=? AND status='pending' AND home_id IN (SELECT id FROM reviewed_homes WHERE host=? AND status='approved')
       AND ${room} RETURNING id`).bind(b.id,uid,...capacity(r,r.arrival,r.departure,r.slot,r.units)).first();
   } else if (b.action==='decline') {
     row=await db.prepare(`UPDATE home_bookings SET status='declined',updated=unixepoch() WHERE id=? AND status='pending'
@@ -206,12 +215,18 @@ async function chat(db,uid,id,body,reply) {
 async function moderate(db,user,b,reply) {
   check(['approved','rejected'].includes(b.status),'请选择审核结果。');
   const note=str(b.feedback,300,b.status==='rejected'?2:0,true);
-  const result=await db.prepare(`UPDATE homes SET status=?,feedback=?,reviewed_at=unixepoch(),reviewed_by=?,
+  const pass=b.status==='approved';
+  const checks=['usage','operator','food','welfare','fire'];
+  check(!pass || checks.every(key=>b.checklist?.[key]===true),'请逐项核实场地和接待资质。');
+  const result=await db.prepare(`UPDATE homes SET status=?,feedback=?,checklist=?,reviewed_at=unixepoch(),reviewed_by=?,
     updated=unixepoch(),version=version+1 WHERE id=? AND version=? AND host<>?
+    AND (?=0 OR (qualification IS NOT NULL AND json_extract(qualification,'$.business')<>'待确认'
+      AND json_extract(qualification,'$.until')>=date('now','+8 hours')
+      AND EXISTS (SELECT 1 FROM identity_checks WHERE member=homes.host AND status='approved')))
     AND (status='pending' OR (?='rejected' AND status IN ('approved','paused')))
     AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
-    RETURNING id,status`).bind(b.status,note,user.id,b.id,b.version??0,user.id,b.status,user.id,user.startedAt).first();
-  check(result,'不能审核自己的发布，或记录已变化。',409);
+    RETURNING id,status`).bind(b.status,note,pass?JSON.stringify(checks):null,user.id,b.id,b.version??0,user.id,pass?1:0,b.status,user.id,user.startedAt).first();
+  check(result,'请核实房主实名和场地资质，不能自审或重复审核。',409);
   return reply(result);
 }
 
@@ -227,10 +242,10 @@ export async function homeRoute(url,db,user,body,reply) {
     if (path==='/api/homes/mine') return await mine(db,uid,reply);
     if (path==='/api/homes/chat') return await chat(db,uid,body?.id||url.searchParams.get('id')||'',body,reply);
     if (path==='/api/homes/edit') {
-      const row=await db.prepare('SELECT id,kind,details,version,cover,address FROM homes WHERE id=? AND host=?')
+      const row=await db.prepare('SELECT id,kind,details,version,cover,address,qualification FROM homes WHERE id=? AND host=?')
         .bind(url.searchParams.get('id')||'',uid).first();
       check(row,'无法读取发布。',404);
-      return reply({...row,accountId:uid,details:JSON.parse(row.details)});
+      return reply({...row,accountId:uid,details:JSON.parse(row.details),qualification:JSON.parse(row.qualification)});
     }
     if (path==='/api/homes/publish') return await publish(db,uid,body,reply);
     if (path==='/api/homes/book') return await reserve(db,uid,body,reply);

@@ -113,3 +113,7 @@ footer.wrap{margin-top:46px;padding-block:22px 40px;border-top:1px solid var(--l
 }
 @media(max-width:570px){.grid{grid-template-columns:1fr;gap:16px}.heading img{width:82px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#proof:not(:empty){display:block;padding:16px;background:var(--pale);margin-top:16px;border-radius:14px;font-weight:700}
+.safety .hero{padding:26px}.safety .hero img{width:31%}
+@media(max-width:740px){.safety .hero img{display:none}nav{font-size:13px;gap:4px}nav a{white-space:nowrap}}
+@media(max-width:360px){nav{font-size:12px}}
