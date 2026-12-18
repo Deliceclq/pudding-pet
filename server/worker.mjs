@@ -96,7 +96,7 @@ async function route(request, env) {
   const orders = ['/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
     '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
-    '/api/service-records','/api/reviews','/api/reports','/api/earnings','/api/credit'].includes(path);
+    '/api/service-records','/api/reviews','/api/reports','/api/order-center','/api/earnings','/api/credit'].includes(path);
   const admin = path.startsWith('/api/admin/');
   if (path === '/api/sitters') {
     if (request.method !== 'GET') return error('请求方法错误。',405);
@@ -120,7 +120,7 @@ async function route(request, env) {
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
     const write = admin ? ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety'].includes(path) :
       !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET'))) ||
-        path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/earnings' || path === '/api/credit' ||
+        path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
         (path === '/api/requests' && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
     if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);

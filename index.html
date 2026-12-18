@@ -48,6 +48,10 @@
     <symbol id="edit-icon" viewBox="0 0 24 24"><path d="m4 15-1 6 6-1L21 8l-5-5ZM13 6l5 5"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
     <symbol id="bag" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V5q0-2 2-2h4q2 0 2 2v2M3 12q9 4 18 0M12 13v3"/></symbol>
+    <symbol id="feed-bowl" viewBox="0 0 24 24"><path d="M4 12h16c-.4 5-3.1 8-8 8s-7.6-3-8-8Z"/><path d="M7 9c1.2-2 2.9-3 5-3s3.8 1 5 3M8 4l1 2m6-2-1 2"/></symbol>
+    <symbol id="walk-leash" viewBox="0 0 24 24"><circle cx="7" cy="17" r="3"/><path d="M9 15c2-4 3-8 7-8 2 0 3 1 3 3 0 2-1 3-3 3h-2m-4 4 2-2m4-7 1-3"/></symbol>
+    <symbol id="home-paw" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9H3Z"/><path d="M8 20v-5h8v5M8 8l1-3m6 3-1-3"/></symbol>
+    <symbol id="cafe-cup" viewBox="0 0 24 24"><path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z"/><path d="M17 10h2a3 3 0 0 1 0 6h-2M8 4c0 1 1 1 1 2m4-2c0 1 1 1 1 2"/></symbol>
   </svg>
   <header class="top">
     <div class="wrap bar">
@@ -60,6 +64,7 @@
         <a href="#top" data-tab="home" aria-current="page">首页</a>
         <a href="#discover" data-tab="discover">发现</a>
         <a href="#sitters">找喂养师</a>
+        <a href="#orders">接单大厅</a>
         <button id="guide">服务指南</button>
         <button data-publish aria-haspopup="dialog">＋ 发布</button>
       </nav>
@@ -85,10 +90,10 @@
         <img src="./images/neighbors.svg" width="600" height="320" alt="橘猫和小狗从邻里的阳台探出脑袋" fetchpriority="high">
       </div>
       <div class="service-lane" aria-label="宠物服务">
-        <button data-kind="cat"><img src="./images/kitten.jpg" alt=""><span>上门喂猫<small>添粮换水，陪玩铲屎</small></span></button>
-        <button data-kind="dog"><img src="./images/walk.jpg" alt=""><span>上门遛狗<small>出门撒欢，回家擦爪</small></span></button>
-        <a href="./homes.html#stay"><img src="./images/sleep.jpg" alt=""><span>家庭寄宿<small>住进有爱的临时小家</small></span></a>
-        <a href="./homes.html#cafe"><img src="./images/ginger.jpg" alt=""><span>去我家撸猫<small>喝咖啡，和猫交朋友</small></span></a>
+        <button data-kind="cat"><span class="service-mark service-mark-cat"><svg class="icon"><use href="#feed-bowl"/></svg></span><span>上门喂猫<small>添粮换水，陪玩铲屎</small></span></button>
+        <button data-kind="dog"><span class="service-mark service-mark-dog"><svg class="icon"><use href="#walk-leash"/></svg></span><span>上门遛狗<small>出门撒欢，回家擦爪</small></span></button>
+        <a href="./homes.html#stay"><span class="service-mark service-mark-stay"><svg class="icon"><use href="#home-paw"/></svg></span><span>家庭寄宿<small>住进有爱的临时小家</small></span></a>
+        <a href="./homes.html#cafe"><span class="service-mark service-mark-cafe"><svg class="icon"><use href="#cafe-cup"/></svg></span><span>去我家撸猫<small>喝咖啡，和猫交朋友</small></span></a>
       </div>
     </section>
     <section id="discover" aria-labelledby="discover-title">
@@ -102,16 +107,13 @@
       </div>
       <div id="local-status" role="status"></div>
       <div id="local-homes"></div>
-      <div class="member-links">
-        <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
-        <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
-        <a href="./homes.html#mine">我的预约</a>
-        <a href="./homes.html#safety">安全中心</a>
-      </div>
     </section>
-    <section id="neighbor-notes" aria-labelledby="notes-title">
-      <div><h2 id="notes-title">邻里评价</h2><small>来自已完成的订单</small></div>
-      <div id="review-feed">正在读取评价…</div>
+    <section class="about-paw" aria-labelledby="about-title">
+      <div class="about-paw-art"><svg class="icon"><use href="#paw"/></svg><span>照顾有回应<br>邻里有连接</span></div>
+      <div class="about-paw-copy"><p class="eyebrow">为什么是爪邻里</p><h2 id="about-title">把一次托付，变成一段放心的邻里关系</h2>
+        <p>旅行、回家过节或临时加班时，在熟悉的社区里找到愿意帮忙的人。喜欢猫狗、拥有空闲时间，也可以从一次喂食或一段散步开始，认识同城的宠物家庭。</p>
+        <div class="about-paw-points"><span><b>01</b>真实需求</span><span><b>02</b>人工审核</span><span><b>03</b>订单可追踪</span></div>
+      </div>
     </section>
     <section id="sitters" aria-labelledby="list-title">
       <div class="section-head">
@@ -144,6 +146,10 @@
       <div><h2>把空闲时间留给毛孩子</h2><p>自己选时间和服务范围，审核通过后就能申请接单。</p></div>
       <button data-publish aria-haspopup="dialog">加入爪邻里 →</button>
     </section>
+    <section id="neighbor-notes" aria-labelledby="notes-title">
+      <div><h2 id="notes-title">邻里评价</h2><small>来自已完成的订单</small></div>
+      <div id="review-feed">正在读取评价…</div>
+    </section>
   </main>
   <main id="member" class="wrap" hidden>
     <div class="member-top">
@@ -158,6 +164,7 @@
           <a href="#me"><svg class="icon"><use href="#person"/></svg>个人中心</a>
           <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
           <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
+          <a href="#orders"><svg class="icon"><use href="#bag"/></svg>订单中心</a>
           <a href="#notifications"><svg class="icon"><use href="#bell"/></svg>消息中心<b class="notice-count" data-unread hidden></b></a>
           <a href="./homes.html#mine"><svg class="icon"><use href="#calendar"/></svg>家庭预约</a>
           <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>喂养师申请</a>

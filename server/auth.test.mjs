@@ -832,3 +832,22 @@ test('喂养师退出时通知主人，避免误报主人取消',async t=>{
   assert((await as(a,'notifications')).items.some(n=>n.kind==='sitter_exit'&&n.destination==='#order/'+id));
   assert(!(await as(b,'notifications')).items.some(n=>n.kind==='cancelled'));
 });
+
+test('订单中心汇总发布需求、已接服务、完成订单和待评价',async t=>{
+  const {a,b,as,id,apply,confirm}=await orderFixture(t);
+  await confirm(await apply());
+  await as(b,'requests/start',{id});
+  await as(a,'requests/complete',{id});
+  await as(a,'reviews',{requestId:id,rating:5,tags:['照护细致'],body:'完成得很好'},201);
+  const owner=await as(a,'order-center');
+  assert.equal(owner.stats.completed,1);
+  assert.equal(owner.stats.reviewable,0);
+  assert.equal(owner.published[0].role,'owner');
+  assert.equal(owner.completed[0].myReview.rating,5);
+  const sitter=await as(b,'order-center');
+  assert.equal(sitter.stats.active,0);
+  assert.equal(sitter.stats.completed,1);
+  assert.equal(sitter.stats.reviewable,1);
+  assert.equal(sitter.services[0].role,'sitter');
+  assert.equal(sitter.services[0].receivedReview.rating,5);
+});

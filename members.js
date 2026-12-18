@@ -9,6 +9,7 @@ const memberCenter = (() => {
   const homeTitle = document.title;
   const titles = { '#me': '个人中心', '#pets': '我的宠物', '#sitter': '申请成为喂养师' };
   titles['#requests'] = '照护需求';
+  titles['#orders'] = '订单中心';
   titles['#notifications'] = '消息中心';
   titles['#order'] = '订单详情';
   const memberPage = () => location.hash==='#new-request' || Boolean(orderId()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
@@ -241,6 +242,32 @@ const memberCenter = (() => {
       <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${owned.length ? owned.map(r => requestCard(r)).join('') : '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
       ${(data.requests && data.requests.isSitter) ? `<section class="member-box request-section"><div class="member-title"><h2>附近可接的需求</h2></div>${opportunities.length ? opportunities.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">暂时没有匹配的公开需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已确认的服务</h2></div>${assigned.length ? assigned.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">还没有已确认的服务。</p>'}</section>` : `<section class="member-box request-section"><p>想在空闲时间接单？先申请成为喂养师，审核通过后可以看到附近需求。</p><a class="member-cta" href="#sitter">申请成为喂养师</a></section>`}`;
   }
+  function orderCenterPage() {
+    const center = data.orderCenter || {stats:{},published:[],services:[],completed:[]};
+    const stats = center.stats || {};
+    const serviceText = row => row.details.service === 'cat' ? '上门喂猫' : '上门遛狗';
+    const reviewText = review => review ? `<div class="order-review"><span>${'★'.repeat(review.rating)}${'☆'.repeat(5-review.rating)}</span>${review.body ? `<p>${esc(review.body)}</p>` : '<small>仅评分</small>'}</div>` : '';
+    const centerCard = row => `<article class="order-center-row">
+      <div class="request-heading"><div><h3>${esc(row.details.petName)} · ${serviceText(row)}</h3><p>${esc(row.details.city)} · ${esc(row.details.area)} · ${row.details.date} · ${row.details.slot} · 预算 ¥${row.details.budget}</p></div>${statusPill(row.status)}</div>
+      <p class="order-center-role">${row.role==='owner' ? `我发布的需求${row.pendingOffers ? ` · ${row.pendingOffers} 位喂养师申请` : ''}` : `我提供的服务 · ${esc(row.owner || '宠物主人')}`}</p>
+      ${row.receivedReview ? `<div class="received-review"><strong>收到的评价</strong>${reviewText(row.receivedReview)}</div>` : ''}
+      ${row.myReview ? `<div class="received-review"><strong>我的评价</strong>${reviewText(row.myReview)}</div>` : row.status==='completed' ? `<a class="link-edit" href="#order/${row.id}">去评价这次服务 →</a>` : ''}
+      <div class="request-actions"><a class="link-edit" href="#order/${row.id}">查看订单详情 ${icon('arrow')}</a>${row.role==='owner' && row.status==='open' ? `<a class="member-cta" href="#order/${row.id}">查看申请</a>` : ''}</div>
+    </article>`;
+    const demandCards = (data.requests?.opportunities || []).map(row => `<article class="order-center-row demand-row">
+      <div class="request-heading"><div><h3>${esc(row.details.petName)} · ${serviceText(row)}</h3><p>${esc(row.details.city)} · ${esc(row.details.area)} · ${row.details.date} · ${row.details.slot}</p></div><b class="demand-budget">¥${row.details.budget}</b></div><p>${esc(row.details.note || '主人暂未补充照护说明')}</p>
+      <div class="request-actions">${row.hasOffer ? statusPill(row.offerStatus,offerStates) : `<button class="member-cta" data-action="offer" data-request="${row.id}">申请接单</button>`}</div></article>`).join('');
+    const published = center.published.map(centerCard).join('');
+    const services = center.services.map(centerCard).join('');
+    const completed = center.completed.map(centerCard).join('');
+    return `<section class="member-box order-center-hero"><div class="member-title"><div><p class="eyebrow">邻里照护记录</p><h2>订单中心</h2></div><a class="member-cta" href="#requests">发布新需求</a></div>
+      <div class="order-stat-grid"><a href="#orders"><strong>${Number(stats.published||0)}</strong><span>待接单需求</span></a><a href="#orders"><strong>${Number(stats.active||0)}</strong><span>进行中订单</span></a><a href="#orders"><strong>${Number(stats.completed||0)}</strong><span>已完成订单</span></a><a href="#orders"><strong>${Number(stats.reviewable||0)}</strong><span>待评价</span></a></div></section>
+      <section class="member-box request-section order-demand"><div class="member-title"><div><h2>附近待接单</h2><p>审核通过的喂养师可以直接申请，先沟通再确认。</p></div><a class="link-edit" href="#sitter">成为喂养师 →</a></div>${demandCards || '<p class="member-empty-text">暂时没有匹配的公开需求。通过喂养师审核后，这里会显示同城订单。</p>'}</section>
+      <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2><span class="member-status">${published ? '有记录' : '0 条'}</span></div>${published || '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
+      <section class="member-box request-section"><div class="member-title"><h2>我已接的服务</h2><span class="member-status">${services ? '有记录' : '0 条'}</span></div>${services || '<p class="member-empty-text">还没有确认的接单服务。</p>'}</section>
+      <section class="member-box request-section"><div class="member-title"><h2>已完成与评价</h2><span class="member-status">${completed ? '有记录' : '0 条'}</span></div>${completed || '<p class="member-empty-text">完成服务后，评价和服务记录会集中显示在这里。</p>'}</section>`;
+  }
+
   function editRequest() {
     const pets = data.pets || [];
     if (!pets.length) { toast('请先添加宠物档案'); location.hash='#pets'; return; }
@@ -601,6 +628,7 @@ const memberCenter = (() => {
       connectRecordsReviews();
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (location.hash==='#notifications') body.innerHTML = noticePage();
+    else if (location.hash==='#orders') body.innerHTML = orderCenterPage();
     else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
       location.hash === '#requests' ? requestsPage() : overview();
     badges();
@@ -614,15 +642,17 @@ const memberCenter = (() => {
     try {
       const id = orderId();
       const notices = inbox;
-      const [model,extra,earnings,credit] = await Promise.all([
+      const [model,extra,center,earnings,credit] = await Promise.all([
         request('me'),
-        id ? request('request-detail?id='+id) : location.hash==='#requests' ? request('requests') : null,
+        id ? request('request-detail?id='+id) : (location.hash==='#requests' || location.hash==='#orders') ? request('requests') : null,
+        location.hash==='#orders' ? request('order-center') : null,
         request('earnings').catch(() => null),
         location.hash==='#me' ? request('credit').catch(() => null) : null,
         location.hash==='#notifications' ? syncInbox() : null
       ]);
       model.earnings = earnings;
       model.credit = credit;
+      model.orderCenter = center;
       if (id) {
         model.order = extra.order;
         model.notices = notices;

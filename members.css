@@ -112,6 +112,7 @@
 .bar .city span { max-width:6em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .request-row dl { margin:16px 0; }
 .request-actions,.request-offers { margin-top:16px; }
+.order-center-hero{background:linear-gradient(135deg,#fff 5%,#e9f7ee);border-color:#d8ecdf}.order-center-hero .member-title{align-items:flex-start}.order-center-hero .eyebrow{margin:0 0 2px;color:#a36331;font-size:12px;letter-spacing:.12em}.order-center-hero .member-title h2{font-size:28px}.order-stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.order-stat-grid a{padding:15px 12px;border-radius:15px;background:#fff;border:1px solid #dcefe3}.order-stat-grid strong{display:block;color:#146451;font-size:27px;line-height:1.2}.order-stat-grid span{display:block;color:var(--muted);font-size:12px;margin-top:4px}.order-center-row{border:1px solid var(--line);border-radius:17px;padding:18px;background:#fbfdfd}.order-center-row+.order-center-row{margin-top:12px}.order-center-role{margin:10px 0;color:var(--muted);font-size:13px}.order-review{margin-top:10px;padding:10px 12px;background:#fff8e8;border-radius:11px}.order-review>span{color:#b15022;letter-spacing:.1em}.order-review p{margin-top:4px}.received-review{margin-top:10px}.demand-row{background:#f3fbf6;border-color:#d5eee0}.demand-budget{color:#a84d34;font-size:20px}.order-demand .member-title p{margin-top:4px}.order-center-row .request-actions{margin-top:14px}
 .request-actions a,.requests-intro a,.order-heading a { display:inline-flex; align-items:center; gap:6px; }
 .requests-intro a { margin-top:14px; }
 .request-actions .remove { margin-left:auto; }
@@ -244,6 +245,7 @@
   #member-body { gap:12px; }
   .member-details div { grid-template-columns:70px minmax(0,1fr); }
   .member-details, .member-box p { font-size:14px; }
+  .order-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.order-center-hero .member-title h2{font-size:23px}
 }
 @media(max-width:550px) {
   .member-box { padding:18px; border-radius:18px; }

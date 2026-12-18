@@ -21,7 +21,9 @@
 .front-actions a:hover,.join-lane button:hover,.service-lane>*:hover,.local-place:hover{transform:translateY(-3px);box-shadow:0 8px 20px #4d694218}
 .service-lane{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:18px}
 .service-lane>*{justify-content:flex-start;text-align:left;padding:16px 6%;gap:6%;background:white;border-radius:20px;border:1px solid var(--line);font-weight:800;font-size:clamp(16px,1.55vw,20px)}
-.service-lane img{width:29%;aspect-ratio:1;object-fit:cover;border-radius:50%}
+.service-mark{width:58px;height:58px;display:grid;place-items:center;border-radius:19px;flex:none;color:#174f40;background:#e8f4e9}
+.service-mark .icon{width:31px;height:31px;stroke-width:1.6}
+.service-mark-cat{background:#dff3ed;color:#147c69}.service-mark-dog{background:#fff0cf;color:#a35a2d}.service-mark-stay{background:#e8e8fa;color:#56599b}.service-mark-cafe{background:#fbe4d8;color:#a84d34}
 .service-lane small{display:block;font-size:clamp(12px,1vw,14px);color:#65776f;font-weight:400;margin-top:4px}
 .explore-heading,.join-lane{justify-content:space-between;gap:16px;margin:34px 0 16px}
 #discover-title span{font-size:13px;color:var(--dark);font-weight:600;max-width:7em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:10px;background:#e2efe4;padding:4px 9px}
@@ -43,7 +45,7 @@
 .local-empty button,.local-empty a{color:var(--dark);font-weight:650}
 #discover .member-links{justify-content:flex-start;gap:20px;flex-wrap:wrap;margin:10px 0 0}
 #discover .member-links a{background:none;color:#416759;padding:0;font-size:14px}
-#neighbor-notes{background:#e5f1e8;border-radius:22px;padding:20px 3%;gap:4%;margin-top:16px}
+#neighbor-notes{background:#e5f1e8;border-radius:22px;padding:20px 3%;gap:4%;margin:26px 0 0}
 #neighbor-notes>div:first-child{flex-shrink:0}
 #notes-title{display:block;font-size:21px;margin-bottom:2px}
 #neighbor-notes small{font-size:13px;color:#4b6c5e}
@@ -54,6 +56,9 @@
 .join-lane{padding:30px 4%;border-radius:22px;background:#164f41;color:white}
 .join-lane p{color:#d6ebe4;margin-top:7px}
 .join-lane button{color:#193f33;background:#ffcf65;flex-shrink:0}
+.about-paw{display:grid;grid-template-columns:220px minmax(0,1fr);gap:34px;align-items:center;margin:34px 0 0;padding:32px 5%;border-radius:26px;background:#fff4dc;border:1px solid #f4e7c9}
+.about-paw-art{display:grid;justify-items:center;gap:14px;color:#8c5c2c;font-size:18px;font-weight:800;line-height:1.55;text-align:center}.about-paw-art .icon{width:74px;height:74px;color:#d88242;transform:rotate(-12deg)}
+.about-paw-copy{max-width:720px}.about-paw-copy .eyebrow{margin:0 0 4px;color:#a36331;font-size:13px;font-weight:800;letter-spacing:.12em}.about-paw-copy h2{font-size:27px;color:#154b3c}.about-paw-copy>p:not(.eyebrow){max-width:680px;margin-top:10px;color:#5f6c5d;line-height:1.8}.about-paw-points{display:flex;gap:20px;flex-wrap:wrap;margin-top:18px;color:#64705f;font-size:13px}.about-paw-points span{display:flex;align-items:center;gap:6px}.about-paw-points b{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#e9c66e;color:#79521f;font-size:11px}
 @media(max-width:1000px){
  .service-lane{gap:10px}.service-lane>*{padding:14px 5%;gap:5%}
  .service-lane small{font-size:11px}
@@ -80,7 +85,7 @@
  .front-actions a{font-size:13px;gap:5px;padding:9px 12px}
  .service-lane{margin-top:14px;gap:6px}
  .service-lane>*{flex-direction:column;background:none;border:none;gap:7px;font-size:14px;padding:3px 0;white-space:nowrap}
- .service-lane img{width:min(74%,72px);box-shadow:0 2px 8px #183a2717;border:3px solid white}
+ .service-mark{width:58px;height:58px;border-radius:18px}.service-mark .icon{width:31px;height:31px}
  .explore-heading{margin:23px 0 12px;gap:10px;flex-wrap:wrap}
  .explore-heading h2{font-size:21px}
  #local-search{width:100%;padding:4px 4px 4px 12px}
@@ -96,7 +101,8 @@
  #discover .member-links{justify-content:space-between;gap:5px}
  #discover .member-links a{font-size:13px;gap:3px}
  #discover .member-links svg{display:none}
- #neighbor-notes,.join-lane{display:block;padding:16px;border-radius:18px}
+ .about-paw,#neighbor-notes,.join-lane{display:block;padding:16px;border-radius:18px}
+ .about-paw-art{display:flex;justify-content:flex-start;gap:10px;font-size:15px;text-align:left;margin-bottom:13px}.about-paw-art .icon{width:48px;height:48px}.about-paw-copy h2{font-size:20px}.about-paw-copy>p:not(.eyebrow){font-size:14px;line-height:1.7}.about-paw-points{gap:9px;margin-top:14px}.about-paw-points span{font-size:12px}
  #neighbor-notes>div:first-child{display:flex;align-items:baseline;gap:10px;margin-bottom:9px}
  #notes-title{font-size:18px}#review-feed,.join-lane p{font-size:14px}
  .join-lane button{margin-top:14px;font-size:14px;padding:10px 15px}

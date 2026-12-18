@@ -9,13 +9,14 @@ window.neighborhood = (() => {
     discover:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM16 8l-2.5 5.5L8 16l2.5-5.5Z',
     publish:'M5 12h14M12 5v14',
     inbox:'M21 11.5c0 5-4 8.5-9 8.5q-2 0-4-1l-5 2 1-5a9 9 0 1 1 17-4.5ZM8 11h.1m3.9 0h.1m3.9 0h.1',
+    orders:'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
     me:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21q0-7 8-7t8 7Z'
   };
   const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${glyphs[name]}"/></svg>`;
   const link=(key,name,hash)=>`<a href="${root}#${hash}" data-tab="${key}">${icon(key)}${name}${key==='inbox'?'<b data-unread hidden></b>':''}</a>`;
   document.body.insertAdjacentHTML('beforeend',`
     <div class="paw-dock" role="navigation" aria-label="底部导航">
-      ${link('home','首页','top')}${link('discover','发现','discover')}
+      ${link('home','首页','top')}${link('orders','接单','orders')}
       <button type="button" data-publish aria-haspopup="dialog">${icon('publish')}发布</button>
       ${link('inbox','消息','notifications')}${link('me','我的','me')}
     </div>
@@ -34,7 +35,7 @@ window.neighborhood = (() => {
   });
   function highlight(){
     const hash=location.hash;
-    const key=home?(!hash||hash==='#top'?'home':['#discover','#sitters'].includes(hash)?'discover':hash==='#notifications'?'inbox':'me'):
+    const key=home?(!hash||hash==='#top'?'home':hash==='#orders'?'orders':['#discover','#sitters'].includes(hash)?'discover':hash==='#notifications'?'inbox':'me'):
       /^#(mine|edit|new|help|safety)/.test(hash)?'me':hash.startsWith('#chat/')?'inbox':'discover';
     document.querySelectorAll('[data-tab]').forEach(a=>{
       if(a.dataset.tab===key)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');

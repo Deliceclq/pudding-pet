@@ -213,6 +213,54 @@ async function credit(db, uid, reply) {
   return reply({accountId:uid,...(stats.get(uid) || {})});
 }
 
+function decodeReview(value) {
+  if (!value) return null;
+  const review = parse(value);
+  return review && review.id ? {...review, tags: parse(review.tags)} : null;
+}
+
+async function orderCenter(db, uid, reply) {
+  const [owned, assigned] = await db.batch([
+    db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
+        (SELECT COUNT(*) FROM care_offers o WHERE o.request_id=r.id AND o.status='pending') AS pendingOffers,
+        json_extract(s.details,'$.name') AS sitter,
+        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS myReview,
+        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewee_id=?) AS receivedReview
+      FROM care_requests r
+      LEFT JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+      LEFT JOIN sitter_applications s ON s.account_id=o.sitter_id
+      WHERE r.owner_id=? ORDER BY r.updated_at DESC LIMIT 100`).bind(uid,uid,uid),
+    db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
+        ${ownerName} AS owner,
+        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS myReview,
+        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewee_id=?) AS receivedReview
+      FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.sitter_id=? AND o.status='accepted'
+      JOIN accounts account ON account.id=r.owner_id
+      LEFT JOIN member_profiles p ON p.account_id=r.owner_id
+      WHERE r.status IN ('matched','in_progress','completed','cancelled')
+      ORDER BY r.updated_at DESC LIMIT 100`).bind(uid,uid,uid)
+  ]);
+  const clean = (row, role) => ({
+    id: row.id, role, status: row.status, details: parse(row.details),
+    createdAt: row.createdAt, updatedAt: row.updatedAt,
+    owner: row.owner || null, sitter: row.sitter || null,
+    pendingOffers: Number(row.pendingOffers || 0),
+    myReview: decodeReview(row.myReview), receivedReview: decodeReview(row.receivedReview)
+  });
+  const published = owned.results.map(row=>clean(row,'owner'));
+  const services = assigned.results.map(row=>clean(row,'sitter'));
+  const completed = [...published.filter(row=>row.status==='completed'), ...services.filter(row=>row.status==='completed')];
+  const active = [...published, ...services].filter(row=>['matched','in_progress'].includes(row.status));
+  const reviewable = completed.filter(row=>!row.myReview).length;
+  return reply({accountId:uid,stats:{published:published.filter(row=>row.status==='open').length,
+    active:active.length,completed:completed.length,reviewable,
+    receivedReviews:completed.filter(row=>row.receivedReview).length},published,services,completed});
+}
+
 const reportCategories = ['service','privacy','safety','review','other'];
 async function report(db, uid, body, reply) {
   const requestId = uuid(body.requestId, '订单编号');
@@ -455,6 +503,7 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (path === '/api/reports') return await report(db,uid,body,reply);
     if (['/api/requests/cancel','/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service'].includes(path))
       return await scheduleEvent(db,uid,body,path.split('/').pop(),reply);
+    if (path === '/api/order-center') return await orderCenter(db,uid,reply);
     if (path === '/api/earnings') return await earnings(db,uid,reply);
     if (path === '/api/credit') return await credit(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
