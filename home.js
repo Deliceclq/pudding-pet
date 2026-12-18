@@ -57,7 +57,7 @@ async function loadApprovedSitters() {
     const response = await fetch('/api/sitters',{cache:'no-store'});
     if (!response.ok) return;
     const {items} = await response.json();
-    people = items.map(p=>({...p,id:'live-'+p.id.slice(0,8),live:true,tag:'审核通过',
+    people = items.map(p=>({...p,id:'live-'+p.id.slice(0,8),live:true,tag:p.creditLabel || '审核通过',
       cat:p.catPrice||0,dog:p.dogPrice||0,bio:p.experience})).concat(people.filter(p=>!p.live));
     for (const p of items) if (!cities.includes(p.city)) cities.push(p.city);
     loadFavorites();
@@ -102,13 +102,15 @@ function dayString(offset = 0) {
 }
 
 function meta(p) {
-  if (p.live) return `<div class="meta"><span>${html(p.days.join('、'))} · ${html(p.times.join('、'))}</span></div>`;
+  if (p.live) return `<div class="meta live-meta"><strong>${p.creditScore == null?'信用分暂无':'信用分 '+Number(p.creditScore)}</strong>
+    <span>${p.avgRating == null?'暂无评分':Number(p.avgRating).toFixed(2)+' 分'} · ${p.reviewCount??0} 条评价</span>
+    <span>完成 ${p.completedCount??0} 单</span></div>`;
   return `<div class="meta"><span class="score" aria-label="评分 ${p.rating.toFixed(2)} 分">${icon('star').repeat(5)}${p.rating.toFixed(2)}</span>
     <span>服务 ${p.count} 次</span></div>`;
 }
 
 function tags(p) {
-  return `<div class="tags">${kinds(p).map(k => `<span>${services[k].name}</span>`).join('')}<span class="special">${p.tag}</span>${p.live?'':'<span>示例</span>'}</div>`;
+  return `<div class="tags">${kinds(p).map(k => `<span>${services[k].name}</span>`).join('')}<span class="special">${html(p.tag)}</span>${p.live?'':'<span>示例</span>'}</div>`;
 }
 
 function card(p, index) {
@@ -125,6 +127,7 @@ function card(p, index) {
       ${meta(p)}
       <p class="blurb">${html(p.bio)}</p>
       ${tags(p)}
+      ${p.live && p.tags?.length ? `<p class="credit-line">${p.tags.map(html).join(' · ')}</p>` : ''}
       <div class="row price-row">
         <span class="rate"><b><small>¥</small>${price(p)}</b> / 次${state.kind === 'all' && p.cat && p.dog ? '起' : ''}</span>
         <button class="visit" data-profile="${p.id}" aria-label="进入主页，${html(p.name)}">进入主页${icon('arrow')}</button>
@@ -145,7 +148,8 @@ function render() {
   $('.filters label span').textContent = select.selectedOptions[0].textContent;
   const list = people.filter(p => p.city === state.city && (state.kind === 'all' || p[state.kind]) && available(p,state.date));
   const sorts = {
-    rating: (a,b) => (b.rating || 0) - (a.rating || 0),
+    rating: (a,b) => Number(!!b.live)-Number(!!a.live) || (b.avgRating ?? b.rating ?? 0) - (a.avgRating ?? a.rating ?? 0),
+    credit: (a,b) => (b.creditScore ?? -1) - (a.creditScore ?? -1),
     distance: (a,b) => (a.live ? Infinity : a.km) - (b.live ? Infinity : b.km),
     price: (a,b) => price(a) - price(b)
   };
@@ -194,6 +198,8 @@ function showProfile(p) {
     <div class="row">${meta(p)}<span class="distance">${html(p.city)} · ${html(p.area)}</span></div>
     <p>${html(p.bio)}</p>${tags(p)}
     ${kinds(p).map(k => `<h3>${services[k].name} · ¥${p[k]} / 次</h3><p>${services[k].plan}</p>`).join('')}
+    ${p.live ? `<p>可服务时间 · ${html(p.days.join('、'))} · ${html(p.times.join('、'))}</p>
+      ${p.tags?.length ? `<p class="credit-line">常见评价 · ${p.tags.map(html).join('、')}</p>` : ''}` : ''}
     <p class="tips">${p.live?'每次约 30 分钟。实际档期以接单确认为准，发布的需求对同城匹配的喂养师可见。':'这是示例资料，可预览服务流程。'}</p>
     <div class="panel-actions"><button class="secondary" data-fav="${p.id}" aria-pressed="${favorites.has(p.id)}">${favorites.has(p.id) ? '已收藏' : '收藏'}</button>
     ${p.live?'<a class="primary" href="#requests">发布照护需求</a>':`<button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button>`}</div>`);

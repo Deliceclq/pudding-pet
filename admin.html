@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>管理后台 · 布丁宠物</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./admin.css?v=1">
-  <script src="./admin.js?v=1" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=2">
+  <script src="./admin.js?v=2" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -47,6 +47,7 @@
         <button data-view="reviews"><svg><use href="#history"/></svg>审核记录</button>
         <button data-view="reports"><svg><use href="#shield"/></svg>订单纠纷<b id="report-badge" hidden></b></button>
         <button data-view="events"><svg><use href="#clock"/></svg>订单异常</button>
+        <button data-view="credits"><svg><use href="#shield"/></svg>信用明细</button>
       </nav>
       <a class="return" href="./#me"><svg><use href="#back"/></svg>个人中心</a>
     </aside>
@@ -109,6 +110,18 @@
       <div id="report-confirm" hidden><p id="report-question"></p><div class="decisions">
         <button type="button" class="outline" id="report-cancel">返回修改</button><button type="submit" id="report-send" class="primary"></button>
       </div></div><p role="alert" id="report-error"></p>
+    </form>
+    <form id="credit-review" method="post" hidden>
+      <label>核实说明<textarea id="credit-note" rows="3" required minlength="2" maxlength="300" placeholder="填写核实依据，仅管理员可见"></textarea></label>
+      <div class="decisions">
+        <button class="outline" type="button" data-credit="exclude">排除影响</button>
+        <button class="primary" type="button" data-credit="count">认定喂养师责任</button>
+      </div>
+      <div id="credit-confirm" hidden><p id="credit-question"></p>
+        <div class="decisions"><button type="button" class="outline" id="credit-cancel">返回修改</button>
+          <button type="submit" class="primary" id="credit-send">确认保存</button></div>
+      </div>
+      <p role="alert" id="credit-error"></p>
     </form>
   </dialog>
   <div id="toast" role="status" hidden></div>

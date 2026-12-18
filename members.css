@@ -60,6 +60,13 @@
 .account-foot button { font-weight:600; color:var(--dark); }
 .account-foot p { margin-top:8px; font-size:13px; }
 .earnings-card { background:linear-gradient(135deg,#fff 10%,#eefaf6); }
+.credit-card { background:linear-gradient(135deg,#fff 10%,#fff5e5); }
+.credit-score { display:flex; align-items:baseline; gap:5px; color:#a4671c; }
+.credit-score strong { font-size:42px; line-height:1; }
+.credit-score span { color:var(--muted); }
+.credit-card p,.credit-history p { margin:8px 0; font-size:14px; line-height:1.65; }
+.credit-card summary { cursor:pointer; color:var(--teal); }
+.credit-history { padding:16px; background:#fff6e6; color:#714918; border-radius:14px; margin:14px 0; }
 .earnings-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
 .earnings-grid div { padding:14px 10px; border-radius:14px; background:#fff; border:1px solid #dcefe9; }
 .earnings-grid strong { display:block; color:#08716c; font-size:23px; }

@@ -1,3 +1,4 @@
+import { creditStats } from './credit.mjs';
 // 除了 Worker 的会话校验，写入时再核对一次权限和申请版本。
 const size = 12;
 const states = ['pending','approved','rejected','withdrawn','all'];
@@ -34,6 +35,23 @@ async function moderateReview(db, user, body, reply) {
   return result ? reply({accountId:user.id,review:result}) : reply(invalid('评价不存在或你无权处理。'),409);
 }
 
+async function reviewCredit(db, user, body, reply) {
+  if (!Number.isSafeInteger(body?.id) || !Number.isSafeInteger(body.version) || body.version<0 ||
+      !['count','exclude'].includes(body.decision)) return reply(invalid('请检查信用记录和处理结果。'),400);
+  const note = text(body.note,300,'核实说明',2);
+  if (!note) return reply(invalid('请填写 2 至 300 字的核实说明。'),400);
+  if (body.accountId!==user.id) return reply(invalid('登录账号已变化，请刷新页面。'),409);
+  const result = await db.prepare(`INSERT INTO care_credit_reviews(event_id,decision,note,reviewed_by)
+    SELECT event_id,?,?,? FROM care_credit_cases
+    WHERE event_id=? AND COALESCE(review_id,0)=? AND COALESCE(decision,'')<>?
+      AND owner_id<>? AND sitter_id<>?
+      AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+    RETURNING id,decision,reviewed_at AS reviewedAt`).bind(body.decision,note,user.id,body.id,body.version,
+      body.decision,user.id,user.id,user.id,user.startedAt).first();
+  return result ? reply({accountId:user.id,review:result}) :
+    reply(invalid('记录已更新或无法处理，请刷新后查看。'),409);
+}
+
 async function review(db, user, body, reply) {
   if (typeof body?.id !== 'string' || !/^[0-9a-f-]{36}$/.test(body.id) ||
       !['approved','rejected'].includes(body.decision) || typeof body.feedback !== 'string') {
@@ -56,14 +74,15 @@ async function review(db, user, body, reply) {
 
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
+  if (route === 'credit-review') return reviewCredit(db,user,body,reply);
   if (route === 'review') return review(db,user,body,reply);
   if (route === 'report') return handleReport(db,user,body,reply);
   if (route === 'review-moderate') return moderateReview(db,user,body,reply);
-  if (!['applications','users','reviews','reports','events'].includes(route)) return reply(invalid('接口不存在。'),404);
+  if (!['applications','users','reviews','reports','events','credits'].includes(route)) return reply(invalid('接口不存在。'),404);
   const q = (url.searchParams.get('q') || '').trim();
   const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : route === 'events' ? 'all' : 'pending');
   const page = Number(url.searchParams.get('page') || 1);
-  if ((route === 'reports' && !reportStates.includes(status)) || (route === 'events' && !eventStates.includes(status)) || (!['reports','events'].includes(route) && !states.includes(status)) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
+  if ((route === 'reports' && !reportStates.includes(status)) || (route === 'events' && !eventStates.includes(status)) || (!['reports','events','credits'].includes(route) && !states.includes(status)) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
     return reply(invalid('筛选条件无效。'),400);
   }
   const params = [];
@@ -99,13 +118,27 @@ export async function adminRoute(url, db, user, body, reply) {
       order = 'r.created_at DESC,r.id DESC';
       search = ['reporter.display_name','owner.display_name','r.body','r.category','json_extract(req.details,\'$.petName\')'];
       if (status !== 'all') { where.push('r.status=?'); params.push(status); }
+    } else if (route === 'credits') {
+      fields = `s.id,s.account_id AS accountId,a.display_name AS username,json_extract(s.details,'$.name') AS name,
+        json_extract(s.details,'$.city') AS city`;
+      from = `sitter_applications s JOIN accounts a ON a.id=s.account_id`;
+      order = 's.reviewed_at DESC,s.id';
+      search = ['a.username',"json_extract(s.details,'$.name')", "json_extract(s.details,'$.city')"];
+      where.push("s.status='approved'");
     } else if (route === 'events') {
       fields = `e.id,e.request_id AS requestId,e.kind,e.body,e.created_at AS createdAt,
         actor.display_name AS actor,json_extract(req.details,'$.petName') AS petName,
-        json_extract(req.details,'$.service') AS service,json_extract(req.details,'$.date') AS serviceDate`;
-      from = `care_order_events e JOIN care_requests req ON req.id=e.request_id JOIN accounts actor ON actor.id=e.actor_id`;
+        json_extract(req.details,'$.service') AS service,json_extract(req.details,'$.date') AS serviceDate,
+        sitter.display_name AS sitter,c.event_id AS creditEvent,c.decision,COALESCE(c.review_id,0) AS version,
+        c.note AS creditNote,c.reviewed_at AS reviewedAt,reviewer.display_name AS reviewer,
+        CASE WHEN c.event_id IS NOT NULL AND c.sitter_id<>? AND c.owner_id<>? THEN 1 ELSE 0 END AS canReviewCredit`;
+      from = `care_order_events e JOIN care_requests req ON req.id=e.request_id JOIN accounts actor ON actor.id=e.actor_id
+        LEFT JOIN care_offers o ON o.request_id=e.request_id AND o.status='accepted'
+        LEFT JOIN accounts sitter ON sitter.id=o.sitter_id
+        LEFT JOIN care_credit_cases c ON c.event_id=e.id
+        LEFT JOIN accounts reviewer ON reviewer.id=c.reviewed_by`;
       order = 'e.created_at DESC,e.id DESC';
-      search = ['actor.display_name','e.body','e.kind','json_extract(req.details,\'$.petName\')'];
+      search = ['actor.display_name','sitter.display_name','e.request_id','e.body','e.kind','json_extract(req.details,\'$.petName\')'];
       if (status !== 'all') { where.push('e.kind=?'); params.push(status); }
     } else {
     fields = `h.application_id AS id,a.display_name AS username,r.display_name AS reviewer,
@@ -120,13 +153,18 @@ export async function adminRoute(url, db, user, body, reply) {
     params.push(...search.map(()=>q));
   }
   const source = ' FROM ' + from + (where.length ? ' WHERE ' + where.join(' AND ') : '');
+  const fieldParams = route==='events' ? [user.id,user.id] : [];
   const [stats,count,items] = await db.batch([
     db.prepare(`SELECT (SELECT COUNT(*) FROM accounts) AS users,(SELECT COUNT(*) FROM pets) AS pets,
       (SELECT COUNT(*) FROM sitter_applications WHERE status='pending') AS pending,
       (SELECT COUNT(*) FROM sitter_applications WHERE status='approved') AS approved`),
     db.prepare('SELECT COUNT(*) AS total'+source).bind(...params),
-    db.prepare('SELECT '+fields+source+' ORDER BY '+order+' LIMIT ? OFFSET ?').bind(...params,size,(page-1)*size)
+    db.prepare('SELECT '+fields+source+' ORDER BY '+order+' LIMIT ? OFFSET ?').bind(...fieldParams,...params,size,(page-1)*size)
   ]);
-  return reply({accountId:user.id, stats:stats.results[0],total:count.results[0].total,page,size,
-    items:items.results.map(row => route==='applications' ? {...row,details:JSON.parse(row.details)} : row)});
+  let output = items.results.map(row => route==='applications' ? {...row,details:JSON.parse(row.details)} : row);
+  if (route === 'credits') {
+    const credits = await creditStats(db, output.map(row=>row.accountId));
+    output = output.map(row => ({...row, ...(credits.get(row.accountId) || {})}));
+  }
+  return reply({accountId:user.id, stats:stats.results[0],total:count.results[0].total,page,size,items:output});
 }

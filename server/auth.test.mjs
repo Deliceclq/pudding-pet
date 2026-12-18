@@ -15,6 +15,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0006_records_reviews.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0007_reports_moderation.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0008_schedule_events.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0009_credit_reviews.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -479,11 +480,125 @@ test('取消、改期和爽约记录权限隔离', async t => {
   const changed=(await as(a,detail)).order; assert.equal(changed.details.date,newDate); assert.equal(changed.details.slot,'晚上');
   await as(a,'requests/no-show',{id,reason:'对方没有按约到达'},201);
   assert.equal((await as(a,detail)).order.events.some(e=>e.kind==='no_show'),true);
-  await as(a,'requests/no-show',{id,reason:'重复记录'},201);
+  await as(a,'requests/no-show',{id,reason:'重复记录'},409);
+  assert.equal((await as(b,'credit')).rescheduleCount,1);
+  assert.equal((await as(b,'credit')).creditScore,80);
   await as(a,'requests/cancel',{id,reason:'行程有变'});
   await as(b,'requests/cancel',{id,reason:'无法按时服务'},409);
   const other=await orderFixture(t,2); await other.confirm(await other.apply());
   await as(a,'requests/cancel',{id:other.id,reason:'越权'},404);
   await as(a,'requests/no-show',{id:'00000000-0000-0000-0000-000000000000',reason:'越权'},404);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM care_order_events WHERE kind='reschedule_accepted'").get().n,1);
+});
+
+test('喂养师信用分汇总、标签和公开资料', async t => {
+  const {db,a,b,as,call,id,apply,confirm,detail} = await orderFixture(t,1);
+  const offerId=await apply(); await confirm(offerId); await as(b,'requests/start',{id}); await as(a,'requests/complete',{id});
+  await as(a,'reviews',{requestId:id,rating:5,tags:['认真负责','沟通顺畅'],body:'很好'},201);
+  const credit=await as(b,'credit');
+  assert.equal(credit.completedCount,1); assert.equal(credit.reviewCount,1); assert.equal(credit.avgRating,5);
+  assert.equal(credit.creditScore,83); assert.equal(credit.creditLabel,'表现稳定');
+  assert.equal(credit.tagCounts['认真负责'],1);
+  const sitters=await call('sitters',null,200);
+  assert.equal(sitters.items[0].creditScore,83);
+  assert.deepEqual(sitters.items[0].tags,['认真负责','沟通顺畅']);
+});
+
+async function matchNext({a,b,as,fields}) {
+  const id=(await as(a,'requests',fields,201)).request.id;
+  const offerId=(await as(b,'offers',{requestId:id},201)).offer.id;
+  await as(a,'requests/confirm',{requestId:id,offerId});
+  return id;
+}
+
+test('双重身份、隐藏评价、历史评分和公开信息边界',async t=>{
+  const ctx=await orderFixture(t);
+  const {db,call,as,a,b,apply,confirm,id,detail}=ctx;
+  await as(a,'application',{...application,name:'另一个喂养师'});
+  db.exec("UPDATE sitter_applications SET status='approved',reviewed_at=unixepoch()");
+  await confirm(await apply());
+  await as(b,'requests/start',{id});
+  await as(a,'requests/complete',{id});
+  await as(b,'reviews',{requestId:id,rating:1,tags:['信息完整']},201);
+  assert.equal((await as(a,'credit')).reviewCount,0);
+  assert.equal((await as(b,detail)).order.sitterCredit,null);
+  const first=(await as(a,'reviews',{requestId:id,rating:5,tags:['按时到达','照护细致'],body:'仅限本订单查看'},201)).review;
+  const second=await matchNext(ctx);
+  await as(b,'requests/start',{id:second});
+  await as(a,'requests/complete',{id:second});
+  const history=(await as(a,'request-detail?id='+second)).order.sitterCredit;
+  assert.equal(history.avgRating,5);
+  assert.deepEqual(history.tags,['按时到达','照护细致']);
+  assert(!JSON.stringify(history).includes('仅限本订单查看'));
+  await as(a,'reviews',{requestId:second,rating:2,tags:['照护细致']},201);
+  const publicList=(await call('sitters',null,200)).items;
+  const sitter=publicList.find(item=>item.name===application.name);
+  assert.equal(sitter.avgRating,3.5);
+  assert.equal(sitter.reviewCount,2);
+  assert.deepEqual(sitter.tags,['照护细致','按时到达']);
+  for (const value of [a.user.id,b.user.id,a.user.username,b.user.username,'仅限本订单查看','reviewerId','accountId'])
+    assert(!JSON.stringify(publicList).includes(value));
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1)').run(a.user.id);
+  await as(a,'admin/review-moderate',{id:first.id,hidden:true,reason:'内容需核实'});
+  assert.equal((await as(a,detail)).order.canReview,false);
+  const updated=await as(b,'credit');
+  assert.equal(updated.avgRating,2);
+  assert.equal(updated.reviewCount,1);
+  assert.deepEqual(updated.tagCounts,{'照护细致':1});
+});
+
+test('仅核实后计入爽约，不能自审或重复扣分，更正保留处理轨迹',async t=>{
+  const {db,call,as,a,b,apply,confirm,id}=await orderFixture(t);
+  const admin=await call('register',{username:'信用审核员',password:randomBytes(24).toString('hex')},201);
+  await confirm(await apply());
+  const event=(await as(a,'requests/no-show',{id,reason:'未按时到达待核实'},201)).event;
+  const reverse=(await as(b,'requests/no-show',{id,reason:'主人没有回应'},201)).event;
+  db.prepare("INSERT INTO care_order_events(request_id,actor_id,kind,body) VALUES(?,?,'no_show','历史重复记录')").run(id,a.user.id);
+  assert.equal((await as(a,'credit')).creditScore,80);
+  assert.equal((await as(b,'credit')).creditScore,80);
+  const decision={id:event.id,version:0,decision:'count',note:'已核对沟通记录'};
+  await as(b,'admin/credits',null,403);
+  await as(a,'admin/credit-review',decision,403);
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1),(?,1)').run(a.user.id,admin.user.id);
+  await as(a,'admin/credit-review',decision,409);
+  await as(admin,'admin/credit-review',{...decision,id:reverse.id},409);
+  await as(admin,'admin/credit-review',{...decision,note:''},400);
+  const list=(await as(admin,'admin/events?status=no_show&q='+id)).items;
+  assert.equal(list.filter(row=>row.canReviewCredit).length,1);
+  const review=(await as(admin,'admin/credit-review',decision)).review;
+  await as(admin,'admin/credit-review',decision,409);
+  assert.equal((await as(b,'credit')).creditScore,65);
+  await as(b,'requests/withdraw-service',{id,reason:'无法按时服务'});
+  const credit=(await as(admin,'admin/credits')).items[0];
+  assert.equal(credit.creditScore,65);
+  assert.equal(credit.noShowCount,1);
+  assert.equal(credit.cancelledCount,0);
+  const events=(await as(admin,'admin/events')).items;
+  const reviewed=events.find(row=>row.id===event.id);
+  assert.equal(reviewed.reviewer,admin.user.username);
+  assert.equal(reviewed.version,review.id);
+  assert.equal(reviewed.creditNote,decision.note);
+  assert(reviewed.reviewedAt);
+  await as(admin,'admin/credit-review',{...decision,version:review.id,decision:'exclude',note:'双方补充说明后更正'});
+  assert.equal((await as(b,'credit')).creditScore,72);
+  const exit=events.find(row=>row.kind==='cancelled');
+  await as(admin,'admin/credit-review',{id:exit.id,version:0,decision:'exclude',note:'双方同意退出'});
+  assert.equal((await as(b,'credit')).creditScore,80);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM care_credit_reviews').get().n,3);
+  const profile=JSON.stringify((await call('sitters',null,200)).items);
+  assert(!profile.includes(decision.note) && !profile.includes(event.body));
+});
+
+test('主人取消不影响双方，喂养师退出按订单累计，最低为零',async t=>{
+  const ctx=await orderFixture(t);
+  const {call,as,a,b,apply,confirm,id}=ctx;
+  await confirm(await apply());
+  await as(a,'requests/cancel',{id,reason:'行程有变'});
+  assert.equal((await as(a,'credit')).creditScore,80);
+  assert.equal((await as(b,'credit')).creditScore,80);
+  for (let n=0;n<11;n++) await as(b,'requests/withdraw-service',{id:await matchNext(ctx),reason:'无法按时服务'});
+  const credit=await as(b,'credit');
+  assert.equal(credit.creditScore,0);
+  assert.equal(credit.cancelledCount,11);
+  assert.equal((await call('sitters',null,200)).items[0].creditScore,0);
 });

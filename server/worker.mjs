@@ -86,7 +86,7 @@ async function route(request, env) {
   const orders = ['/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
     '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
-    '/api/service-records','/api/reviews','/api/reports','/api/earnings'].includes(path);
+    '/api/service-records','/api/reviews','/api/reports','/api/earnings','/api/credit'].includes(path);
   const admin = path.startsWith('/api/admin/');
   if (path === '/api/sitters') {
     if (request.method !== 'GET') return error('请求方法错误。',405);
@@ -108,8 +108,8 @@ async function route(request, env) {
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? ['/api/admin/review','/api/admin/report','/api/admin/review-moderate'].includes(path) :
-      !(path === '/api/me' || path === '/api/request-detail' || path === '/api/earnings' ||
+    const write = admin ? ['/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review'].includes(path) :
+      !(path === '/api/me' || path === '/api/request-detail' || path === '/api/earnings' || path === '/api/credit' ||
         (path === '/api/requests' && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
     if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);

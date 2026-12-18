@@ -69,7 +69,10 @@ h1 { font-size:26px; }
 .stats strong { font-size:28px; line-height:1.2; font-variant-numeric:tabular-nums; }
 #list { overflow:hidden; }
 .tools { padding:18px 20px; gap:12px; flex-wrap:wrap; }
-#filters { display:flex; gap:3px; }
+#filters { display:flex; flex-wrap:wrap; gap:3px; }
+#results { overflow-x:auto; }
+#credit-review { border-top:1px solid var(--line); margin-top:16px; padding-top:16px; }
+#credit-error { color:#ac3e34; }
 #filters button { padding:0 12px; font-weight:500; color:var(--muted); white-space:nowrap; }
 #filters [aria-pressed=true] { color:var(--teal); background:var(--light); font-weight:700; }
 #search { margin-left:auto; position:relative; width:230px; }
@@ -136,7 +139,8 @@ textarea:read-only { background:#f7faf9; }
   aside .brand img { width:34px; height:34px; }
   .section-name { display:none; }
   aside .return { margin:0 0 0 auto; border:none; padding:0; }
-  nav { display:flex; }
+  aside { flex-wrap:wrap; }
+  nav { display:grid; order:3; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); }
   nav button,aside .return { font-size:14px; gap:6px; padding-inline:8px; min-height:40px; }
   main { padding:20px; }
 }
@@ -144,7 +148,7 @@ textarea:read-only { background:#f7faf9; }
   aside { flex-wrap:wrap; gap:12px; padding:12px 16px 8px; }
   nav { order:3; width:100%; }
   nav button { flex:1; justify-content:center; gap:4px; white-space:nowrap; padding:0; font-size:13px; }
-  #badge { display:none; }
+  #badge,#report-badge { display:none; }
   main { padding:16px 14px 32px; }
   h1 { font-size:20px; white-space:nowrap; }
   header { margin-bottom:14px; }

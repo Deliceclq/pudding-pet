@@ -1,3 +1,5 @@
+import { creditStats, publicCredit } from './credit.mjs';
+
 const requestStates = {
   open: '待接单', matched: '待服务', in_progress: '服务中', completed: '已完成', cancelled: '已取消'
 };
@@ -113,14 +115,18 @@ async function detail(db, uid, query, reply) {
   const reschedule = await db.prepare(`SELECT id,proposer_id AS proposerId,old_date AS oldDate,old_slot AS oldSlot,
       new_date AS newDate,new_slot AS newSlot,note,status,created_at AS createdAt
     FROM care_reschedules WHERE request_id=? AND status='pending' LIMIT 1`).bind(id).first();
-  const myReview = reviews.find(review => review.own);
+  const submitted = reviews.some(review => review.own) || (row.status==='completed' &&
+    await db.prepare('SELECT 1 FROM care_reviews WHERE request_id=? AND reviewer_id=?').bind(id,uid).first());
+  const canReview = Boolean(row.status==='completed' && participant && !submitted);
+  const sitterCredit = isOwner && canReview && row.sitterId
+    ? publicCredit((await creditStats(db,[row.sitterId])).get(row.sitterId)) : null;
   const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,
     sitter:row.sitterId ? (row.sitter || '喂养师') : null,
     messages:after ? messages : messages.reverse(), more:results.length>pageSize,
     records, reviews, events, reschedule, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),
     canReschedule: Boolean(participant && ['matched','in_progress'].includes(row.status) && !reschedule),
     canRespondReschedule: Boolean(reschedule && reschedule.proposerId!==uid),
-    canReview: Boolean(row.status==='completed' && participant && !myReview), revieweeRole: isOwner ? '喂养师' : '主人' };
+    canReview, sitterCredit, revieweeRole: isOwner ? '喂养师' : '主人' };
   return reply({accountId:uid,order});
 }
 
@@ -200,6 +206,10 @@ async function earnings(db, uid, reply) {
     estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
     monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0)});
 }
+async function credit(db, uid, reply) {
+  const stats = await creditStats(db, [uid]);
+  return reply({accountId:uid,...(stats.get(uid) || {})});
+}
 
 const reportCategories = ['service','privacy','safety','review','other'];
 async function report(db, uid, body, reply) {
@@ -232,7 +242,7 @@ async function scheduleEvent(db, uid, body, action, reply) {
   if (!row) return invalid('订单不存在或你无权操作。',reply,404);
   const participant = uid===row.ownerId || uid===row.sitterId;
   if (!participant) return invalid('你不是订单参与者。',reply,403);
-  const note = text(body.note,500,'说明');
+  const note = text(body.note,action==='reschedule' ? 300 : 480,'说明');
   if (action === 'cancel') {
     const reason = choice(body.reason || '其他',cancelReasons,'取消原因');
     if (!['open','matched'].includes(row.status) || (row.status==='matched' && uid!==row.ownerId)) return invalid('当前订单状态不支持取消。',reply,409);
@@ -255,8 +265,11 @@ async function scheduleEvent(db, uid, body, action, reply) {
   if (action === 'no-show') {
     if (!['matched','in_progress'].includes(row.status)) return invalid('当前订单状态不支持记录爽约。',reply,409);
     const reason = text(body.reason,500,'爽约说明',2);
-    const result = await db.prepare(`INSERT INTO care_order_events(request_id,actor_id,kind,body) VALUES(?,?,?,?)
-      RETURNING id,kind,body,created_at AS createdAt`).bind(id,uid,'no_show',reason).first();
+    const result = await db.prepare(`INSERT INTO care_order_events(request_id,actor_id,kind,body)
+      SELECT id,?,'no_show',? FROM care_requests WHERE id=? AND status IN ('matched','in_progress')
+      AND NOT EXISTS(SELECT 1 FROM care_order_events WHERE request_id=? AND actor_id=? AND kind='no_show')
+      RETURNING id,kind,body,created_at AS createdAt`).bind(uid,reason,id,id,uid).first();
+    if (!result) return invalid('已提交过爽约说明或订单状态已变化。',reply,409);
     return reply({event:{...result,own:true,actor:uid===row.ownerId?'主人':'喂养师'}},201);
   }
   if (action === 'reschedule') {
@@ -431,6 +444,7 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (['/api/requests/cancel','/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service'].includes(path))
       return await scheduleEvent(db,uid,body,path.split('/').pop(),reply);
     if (path === '/api/earnings') return await earnings(db,uid,reply);
+    if (path === '/api/credit') return await credit(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
     if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply);
     if (path === '/api/offers') return await offer(db,uid,body,reply);
@@ -445,9 +459,15 @@ export async function sitterRoute(url, db, reply) {
   const city = (url.searchParams.get('city') || '').trim();
   const service = url.searchParams.get('service') || '';
   if (city.length > 24 || (service && !services.includes(service))) return invalid('筛选条件无效。',reply);
-  const rows = await db.prepare(`SELECT s.id,s.details,p.avatar FROM sitter_applications s
+  const rows = await db.prepare(`SELECT s.id,s.account_id AS accountId,s.details,p.avatar FROM sitter_applications s
     LEFT JOIN member_profiles p ON p.account_id=s.account_id WHERE s.status='approved' ORDER BY s.reviewed_at DESC,s.id LIMIT 50`).bind().all();
-  const items = rows.results.map(row => { const d=parse(row.details); return { id:row.id,name:d.name,city:d.city,area:d.area,radius:d.radius,services:d.services,catPrice:d.catPrice,dogPrice:d.dogPrice,days:d.days,times:d.times,experience:d.experience,avatar:row.avatar || 'logo' }; })
+  const credits = await creditStats(db, rows.results.map(row=>row.accountId));
+  const items = rows.results.map(row => {
+    const d=parse(row.details);
+    return {id:row.id,name:d.name,city:d.city,area:d.area,radius:d.radius,services:d.services,
+      catPrice:d.catPrice,dogPrice:d.dogPrice,days:d.days,times:d.times,experience:d.experience,
+      avatar:row.avatar || 'logo',...publicCredit(credits.get(row.accountId))};
+  })
     .filter(item => (!city || item.city===city) && (!service || item.services.includes(service)));
   return reply({items,total:items.length});
 }

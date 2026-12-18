@@ -113,6 +113,9 @@ h3 { font-size: 20px; line-height: 1.5; }
 .score { color: #d84b69; font-size: 14px; font-weight: 700; gap: 0; }
 .score svg { width: 15px; height: 15px; color: var(--pink); stroke: none; margin-right: 2px; }
 .score svg:last-of-type { margin-right: 5px; }
+.live-meta { flex-wrap:wrap; justify-content:flex-start; gap:6px 10px; }
+.live-meta strong { color:#00746e; }
+.credit-line { margin-top:8px; color:#805314; font-size:13px; background:#fff7e8; padding:8px 10px; border-radius:10px; }
 .meta > span + span { border-left: 1px solid #dbe6e6; padding-left: 10px; line-height: 1.1; }
 .blurb { color: #496268; font-size: 14px; }
 .tags { display: flex; flex-wrap: wrap; justify-content: start; gap: 6px; margin-top: 12px; }

@@ -65,6 +65,7 @@ const memberCenter = (() => {
     const p = profile();
     const status = statuses[data.application && data.application.status] || '未申请';
     const earnings = data.earnings || {};
+    const credit = data.credit || {};
     const previews = data.pets.slice(0,3).map(pet => `
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
     return `<section class="member-box">
@@ -94,6 +95,18 @@ const memberCenter = (() => {
         <div><strong>¥${Number(earnings.monthEstimatedIncome || 0)}</strong><span>本月预计收入</span></div>
         <div><strong>${Number(earnings.pendingCount || 0)}</strong><span>待完成服务</span></div></div>
       <p class="auth-hint">金额按订单预算统计，当前未接入支付、提现或平台结算。</p>
+    </section>` : ''}
+    ${data.application && data.application.status === 'approved' ? `<section class="member-box credit-card">
+      ${title('喂养师信用分',credit.creditLabel ? `<span class="member-status">${esc(credit.creditLabel)}</span>` : '')}
+      ${credit.creditScore == null ? '<p>暂时无法读取信用分，请稍后刷新。</p>' : `
+      <div class="credit-score"><strong>${Number(credit.creditScore)}</strong><span>/ 100</span></div>
+      <p>完成 ${credit.completedCount} 单 · ${ratingText(credit)}</p>
+      <p>计分退出 ${credit.cancelledCount} 次 · 核实爽约 ${credit.noShowCount} 次 · 协商改期 ${credit.rescheduleCount} 次</p>
+      ${Object.keys(credit.tagCounts||{}).length ? `<p class="review-tags">${Object.entries(credit.tagCounts).map(([tag,n])=>`<span>${esc(tag)} × ${n}</span>`).join('')}</p>` : ''}`}
+      <details class="auth-hint"><summary>信用分怎么算？</summary>
+        <p>起始 80 分，每完成一单加 1 分，最多加 10 分。评价加减分为（主人平均星级 − 3）× 评价数，评价数最多按 5 条计算。</p>
+        <p>接单确认后主动退出扣 8 分，核实爽约扣 15 分，同单只扣较高的一项。主人取消、双方同意改期和已排除的异常不扣分。总分四舍五入，范围为 0 至 100 分。</p>
+      </details>
     </section>` : ''}
     <section class="member-box account-foot">
       <button data-action="favorites">${icon('heart')}我的收藏 ${favorites.size} ${icon('arrow')}</button>
@@ -331,7 +344,7 @@ const memberCenter = (() => {
     let html='';
     if (r && order.canRespondReschedule) html+=`<div class="schedule-pending"><strong>待确认改期</strong><p>${r.oldDate} ${r.oldSlot} → ${r.newDate} ${r.newSlot}${r.note?' · '+esc(r.note):''}</p><button class="member-cta" data-action="accept-reschedule" data-request="${order.id}" data-reschedule="${r.id}">同意改期</button><button class="link-edit" data-action="reject-reschedule" data-request="${order.id}" data-reschedule="${r.id}">拒绝</button></div>`;
     else if (r) html+=`<p class="schedule-note">已有改期提议，等待对方确认。</p>`;
-    if (order.canReschedule) html+=`<div class="request-actions schedule-actions"><button class="link-edit" data-action="reschedule" data-request="${order.id}">申请改期</button><button class="remove" data-action="no-show" data-request="${order.id}">记录爽约</button></div>`;
+    if (order.canReschedule) html+=`<div class="request-actions schedule-actions"><button class="link-edit" data-action="reschedule" data-request="${order.id}">申请改期</button>${order.events.some(e=>e.own && e.kind==='no_show')?'已提交爽约说明':`<button class="remove" data-action="no-show" data-request="${order.id}">记录爽约</button>`}</div>`;
     if (!owner && order.status==='matched') html+=`<div class="request-actions"><button class="remove" data-action="withdraw-service" data-request="${order.id}">无法服务，申请退出</button></div>`;
     return html;
   }
@@ -376,7 +389,14 @@ const memberCenter = (() => {
       ${review.tags && review.tags.length ? `<p class="review-tags">${review.tags.map(tag=>`<span>${esc(tag)}</span>`).join('')}</p>` : ''}
       ${review.body ? `<p>${esc(review.body)}</p>` : ''}<button class="link-edit report-link" data-action="report-review" data-review="${review.id}" data-request="${order.id}">举报评价</button></article>`).join('');
   }
+  function ratingText(c) {
+    return c.reviewCount ? `${c.reviewCount} 条评价 · 平均 ${Number(c.avgRating).toFixed(2)} 分` : '暂无评价';
+  }
   function reviewsSection(order) {
+    const c=order.sitterCredit;
+    const history=order.isOwner && order.canReview && c ? `<div class="credit-history"><strong>喂养师历史表现 · 信用分 ${c.creditScore}</strong>
+      <p>已完成 ${c.completedCount} 单（含本单） · ${ratingText(c)}</p>
+      ${c.tags.length ? `<p>常见评价 · ${c.tags.map(esc).join('、')}</p>` : ''}</div>` : '';
     const tags = ['认真负责','沟通顺畅','按时到达','照护细致','宠物友好','信息完整','配合顺畅'];
     const form = order.canReview ? `<form id="review-form" class="review-form">
       <h3>评价${esc(order.revieweeRole || '本次服务')}</h3>
@@ -386,7 +406,7 @@ const memberCenter = (() => {
       <button class="member-cta" type="submit">提交评价</button><p id="review-error" role="alert"></p>
     </form>` : order.status==='completed' ? '<p class="chat-note">你已完成本订单评价，评价提交后暂不支持删除。</p>' : '<p class="chat-note">订单完成后，双方都可以评价本次服务。</p>';
     return `<section class="member-box reviews" id="order-reviews">${title('双方评价','')}
-      <div class="review-list">${reviewRows(order) || '<p class="member-empty-text">还没有评价。</p>'}</div>${form}</section>`;
+      <div class="review-list">${reviewRows(order) || '<p class="member-empty-text">还没有评价。</p>'}</div>${history}${form}</section>`;
   }
   function orderPage(order) {
     return `<section class="member-box" id="order-summary">${summary(order)}</section>
@@ -452,7 +472,7 @@ const memberCenter = (() => {
     const order = data && data.order;
     if (!order) return;
     const record = $('#record-form');
-    if (record) {
+    if (record && !record.onsubmit) {
       const picker = record.querySelector('input'), field = record.querySelector('textarea'), send = record.querySelector('[type=submit]');
       const preview = $('#record-preview'), alert = $('#record-error');
       let jpg = '', running = false;
@@ -463,7 +483,7 @@ const memberCenter = (() => {
         try{await request('service-records',{requestId:order.id,body:value,photo:jpg}); await refreshOrder('sent');}catch(error){alert.textContent=error.message;}finally{running=send.disabled=picker.disabled=field.disabled=false;} };
     }
     const review = $('#review-form');
-    if (review) review.onsubmit = async event => { event.preventDefault(); const button=review.querySelector('[type=submit]'), alert=$('#review-error'); button.disabled=true; alert.textContent='';
+    if (review && !review.onsubmit) review.onsubmit = async event => { event.preventDefault(); const button=review.querySelector('[type=submit]'), alert=$('#review-error'); button.disabled=true; alert.textContent='';
       const fields=new FormData(review); try { await request('reviews',{requestId:order.id,rating:Number(fields.get('rating')),tags:fields.getAll('tags'),body:fields.get('body')||''}); await refreshOrder('manual'); } catch(error) { alert.textContent=error.message; } finally { button.disabled=false; }
     };
   }
@@ -488,9 +508,10 @@ const memberCenter = (() => {
       if (order!==(data && data.order) || serial!==revision) return;
       const changed = order.status!==next.status;
       const chatChanged = changed && !(chatOpen(order) && chatOpen(next));
-      const summaryChanged = changed || JSON.stringify(order.offers)!==JSON.stringify(next.offers);
+      const summaryChanged = changed || JSON.stringify(order.offers)!==JSON.stringify(next.offers) ||
+        JSON.stringify(order.reschedule)!==JSON.stringify(next.reschedule) || order.events.length!==next.events.length;
       const recordsChanged = JSON.stringify(order.records)!==JSON.stringify(next.records) || JSON.stringify(order.events)!==JSON.stringify(next.events) || order.canAddRecord!==next.canAddRecord;
-      const reviewsChanged = JSON.stringify(order.reviews)!==JSON.stringify(next.reviews) || order.canReview!==next.canReview || JSON.stringify(order.reschedule)!==JSON.stringify(next.reschedule);
+      const reviewsChanged = JSON.stringify(order.reviews)!==JSON.stringify(next.reviews) || order.canReview!==next.canReview || changed;
       const messages = order.messages;
       const rows = next.messages;
       const nearBottom = log.scrollHeight-log.scrollTop-log.clientHeight<48;
@@ -499,11 +520,10 @@ const memberCenter = (() => {
       else messages.push(...rows);
       Object.assign(order,next,{messages,more:older||!last?next.more:order.more});
       if (summaryChanged) $('#order-summary').innerHTML=summary(order);
-      if (recordsChanged || reviewsChanged) {
-        $('#order-records').outerHTML=recordsSection(next); $('#order-reviews').outerHTML=reviewsSection(next);
-      }
+      if (recordsChanged) $('#order-records').outerHTML=recordsSection(next);
+      if (reviewsChanged) $('#order-reviews').outerHTML=reviewsSection(next);
       if (chatChanged) { $('#composer').innerHTML=composer(order); connectChat(); }
-      connectRecordsReviews();
+      if (recordsChanged || reviewsChanged) connectRecordsReviews();
       if (rows.length) {
         $('#no-messages').hidden = true;
         if (older) $('#no-messages').insertAdjacentHTML('afterend',messageRows(order,rows));
@@ -566,13 +586,15 @@ const memberCenter = (() => {
     try {
       const id = orderId();
       const notices = inbox;
-      const [model,extra,earnings] = await Promise.all([
+      const [model,extra,earnings,credit] = await Promise.all([
         request('me'),
         id ? request('request-detail?id='+id) : location.hash==='#requests' ? request('requests') : null,
         request('earnings').catch(() => null),
+        location.hash==='#me' ? request('credit').catch(() => null) : null,
         location.hash==='#notifications' ? syncInbox() : null
       ]);
       model.earnings = earnings;
+      model.credit = credit;
       if (id) {
         model.order = extra.order;
         model.notices = notices;
@@ -869,12 +891,12 @@ const memberCenter = (() => {
         <label>举报类型<select name="category"><option value="review">评价内容不实</option><option value="privacy">泄露隐私</option><option value="safety">安全问题</option><option value="other">其他</option></select></label>
         ${area('body','举报说明','','请描述具体情况，避免填写联系方式或门牌号',500,2)}`,'提交举报','reports',fields=>({requestId:btn.dataset.request,reviewId:Number(btn.dataset.review),category:fields.get('category'),body:fields.get('body')}));
       case 'offer': return offerEditor((data.requests.opportunities || []).find(r => r.id === btn.dataset.request));
-      case 'cancel-request': return openEditor('取消照护需求',`<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p><label>取消原因<select name="reason"><option>行程有变</option><option>已找到其他安排</option><option>宠物或家庭情况变化</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',500)}`,'确认取消','requests/cancel',fields => ({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
+      case 'cancel-request': return openEditor('取消照护需求',`<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p><label>取消原因<select name="reason"><option>行程有变</option><option>已找到其他安排</option><option>宠物或家庭情况变化</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',480)}`,'确认取消','requests/cancel',fields => ({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
       case 'reschedule': return editSchedule(btn.dataset.request);
       case 'accept-reschedule': return openEditor('确认改期','<p>确认后订单会更新为新的日期和时段。</p>','同意改期','requests/reschedule-respond',() => ({id:btn.dataset.request,rescheduleId:Number(btn.dataset.reschedule),response:'accepted'}));
       case 'reject-reschedule': return openEditor('拒绝改期','<p>拒绝后订单仍保留原日期和时段。</p>','拒绝改期','requests/reschedule-respond',() => ({id:btn.dataset.request,rescheduleId:Number(btn.dataset.reschedule),response:'rejected'}),true);
-      case 'no-show': return openEditor('记录爽约',`${area('reason','爽约说明','','请描述未按约服务的情况',500,2)}`,'提交记录','requests/no-show',() => ({id:btn.dataset.request,reason:form.elements.reason.value}),true);
-      case 'withdraw-service': return openEditor('申请退出服务',`<p>退出后订单会取消，主人需要重新发布需求。</p><label>退出原因<select name="reason"><option>无法按时服务</option><option>行程有变</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',500)}`,'确认退出','requests/withdraw-service',fields=>({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
+      case 'no-show': return openEditor('记录爽约',`<p>同一订单每人只能提交一次。管理员核实喂养师责任后才扣分。</p>${area('reason','爽约说明','','请描述未按约服务的情况',500,2)}`,'提交记录','requests/no-show',() => ({id:btn.dataset.request,reason:form.elements.reason.value}),true);
+      case 'withdraw-service': return openEditor('申请退出服务',`<p>退出后订单会取消，主人需要重新发布需求。主动退出将扣 8 分，特殊情况可联系管理员核实。</p><label>退出原因<select name="reason"><option>无法按时服务</option><option>行程有变</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',480)}`,'确认退出','requests/withdraw-service',fields=>({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
       case 'withdraw-offer': return openEditor('撤回接单申请','<p>撤回后可以再次申请这个需求。</p>','确认撤回','offers/withdraw',() => ({id:btn.dataset.request}),true);
       case 'start-request': return openEditor('开始服务','<p>确认你已到达并准备开始本次照护服务吗？</p>','确认开始','requests/start',() => ({id:btn.dataset.request}));
       case 'complete-request': return openEditor('完成服务','<p>确认本次照护已经完成吗？完成后将关闭发送，双方仍可查看聊天记录。</p>','确认完成','requests/complete',() => ({id:btn.dataset.request}));

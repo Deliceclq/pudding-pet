@@ -12,19 +12,20 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常'};
+  const titles = {applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细'};
   const tips = {
-    applications:'审核意见会展示给申请人。通过后暂不公开资料，也不会自动接单。',
+    applications:'审核意见会展示给申请人。通过后将公开喂养师服务资料，接单仍需本人申请。',
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
     reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。',
-    reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'查看取消、改期和爽约记录，按北京时间显示。'
+    reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。'
   };
   const columns = {
     applications:['申请人','服务区域','服务及报价','提交时间','状态','操作'],
     users:['登录账号','昵称','账号类型','宠物数量','喂养师申请','注册时间'],
     reviews:['申请账号','审核结果','审核意见','审核人','审核时间'],
     reports:['举报人','订单与宠物','举报类型','举报说明','状态','提交时间','操作'],
-    events:['参与者','订单与宠物','事件','说明','发生时间']
+    events:['提交人','订单与宠物','事件','说明','发生时间','信用处理'],
+    credits:['喂养师','信用分','完成','评价','平均评分','退出','爽约','改期','操作']
   };
   const panel = get('detail');
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pudding-account') : null;
@@ -64,6 +65,10 @@
     if (panel.open) panel.close();
     get('content').replaceChildren();
     get('feedback').value='';
+    for (const name of ['review','report-review','credit-review']) get(name).hidden=true;
+    get('credit-note').value='';
+    get('credit-error').textContent='';
+    get('credit-confirm').hidden=true;
     get('question').textContent='';
     get('error').textContent='';
     get('report-error').textContent='';
@@ -157,12 +162,24 @@
     if (!d?.services) return '—';
     return d.services.map(k=>(k==='cat'?'喂猫':'遛狗')+' ¥'+d[k+'Price']).join(' · ');
   }
+  function creditStatus(row) {
+    if (!row.creditEvent) return '不计分';
+    if (row.decision==='exclude') return '已排除';
+    if (row.decision==='count') return '已认定责任';
+    return row.kind==='no_show'?'待核实':'默认计入';
+  }
   function cells(row,index) {
     if (view==='users') return [esc(row.username),esc(row.nickname||'—'),row.isAdmin?'管理员':'普通用户',
       row.pets+' 只',badge(row.status),date(row.createdAt)];
     if (view==='reviews') return [esc(row.username),badge(row.status),esc(row.feedback||'—'),esc(row.reviewer||'历史记录'),date(row.reviewedAt)];
     if (view==='reports') return [esc(row.reporter),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗')),esc(reportLabels[row.category]||row.category),esc(row.body),'<span class="pill '+row.status+'">'+reportStatuses[row.status]+'</span>',date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
-    if (view==='events') return [esc(row.actor),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗')),esc(eventLabels[row.kind]||row.kind),esc(row.body),date(row.createdAt)];
+    if (view==='events') return [esc(row.actor),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗'))+
+      '<small>喂养师 '+esc(row.sitter||'未确认')+'</small>',esc(eventLabels[row.kind]||row.kind),esc(row.body),date(row.createdAt),
+      row.creditEvent ? '<button class="inspect" data-index="'+index+'">'+creditStatus(row)+' · '+(row.canReviewCredit?'处理':'查看')+'</button>' : '不计分'];
+    if (view==='credits') return [esc(row.name||row.username)+'<small>'+esc(row.username)+' · '+esc(row.city)+'</small>',
+      '<strong>'+row.creditScore+'</strong><small>'+esc(row.creditLabel)+'</small>',row.completedCount+' 单',row.reviewCount+' 条',
+      row.avgRating == null ? '—' : Number(row.avgRating).toFixed(2),row.cancelledCount+' 次',row.noShowCount+' 次',row.rescheduleCount+' 次',
+      '<button class="inspect" data-index="'+index+'">订单异常</button>'];
     const d=row.details;
     const reviewable=row.status==='pending' && row.username!==user.username;
     return [
@@ -186,7 +203,7 @@
     get('count').textContent='共 '+result.total+' 条';
     get('page').textContent=page+' / '+last;
     if (!items.length) {
-      const msg=query?'没有匹配的结果':view==='reviews'?'还没有审核记录':view==='reports'?'暂无订单纠纷':view==='events'?'暂无订单异常记录':
+      const msg=query?'没有匹配的结果':view==='reviews'?'还没有审核记录':view==='reports'?'暂无订单纠纷':view==='events'?'暂无订单异常记录':view==='credits'?'暂无信用明细':
         view==='applications' && status==='pending'?'暂无待审核申请':'暂无相关记录';
       get('results').innerHTML='<div class="empty"><img src="./images/friends.svg" alt=""><strong>'+msg+'</strong>'+
         (query?'<button class="inspect" id="clear">清空搜索</button>':view==='applications' && status==='pending'?
@@ -221,7 +238,7 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明'}[view];
+    get('query').placeholder={applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
     get('filters').hidden=view!=='applications' && view!=='reports' && view!=='events';
@@ -255,6 +272,12 @@
   }
   function show(row) {
     if (!row || sending) return;
+    if (view==='credits') {
+      get('query').value=query=row.username;
+      return navigate('events','all',true);
+    }
+    get('detail-title').textContent=({reports:'订单纠纷',events:'核实信用记录'})[view]||'喂养师申请';
+    if (view==='events') return showCredit(row);
     if (view==='reports') return showReport(row);
     active=row;
     const d=row.details;
@@ -323,6 +346,60 @@
       sending=send.disabled=get('dismiss').disabled=get('cancel').disabled=false;
       send.textContent=previous;
     }
+  };
+  function showCredit(row) {
+    active=row;
+    const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>';
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(eventLabels[row.kind])+' · '+creditStatus(row)+'</strong></div><dl>'+
+      field('订单编号',row.requestId)+field('服务日期',row.serviceDate)+field('喂养师',row.sitter)+
+      field('提交人',row.actor)+field('事件说明',row.body)+field('提交时间',date(row.createdAt))+
+      (row.version ? field('上次核实',row.reviewer+' · '+date(row.reviewedAt))+field('处理说明',row.creditNote) : '')+
+      '</dl><p class="note">核实爽约扣 15 分，主动退出扣 8 分。同一订单只扣较高的一项。'+
+      (row.canReviewCredit?'':'你参与了这笔订单，请由其他管理员核实。')+'</p>';
+    get('credit-review').hidden=!row.canReviewCredit;
+    selectCredit(null);
+    document.querySelectorAll('[data-credit]').forEach(btn=>{btn.disabled=row.decision===btn.dataset.credit;});
+    panel.showModal();
+    panel.scrollTop=0;
+  }
+  function selectCredit(decision) {
+    if (!active || sending) return;
+    choice=decision;
+    get('credit-error').textContent='';
+    get('credit-confirm').hidden=!decision;
+    get('credit-note').readOnly=!!decision;
+    get('credit-review').querySelector('.decisions').hidden=!!decision;
+    if (decision) {
+      get('credit-question').textContent=decision==='count'?'确认认定「'+active.sitter+'」对本次事件负责并重新计算信用分？':'确认将本次事件排除并重新计算信用分？';
+      get('credit-confirm').scrollIntoView({block:'nearest'});
+    }
+  }
+  document.querySelectorAll('[data-credit]').forEach(btn=>btn.onclick=()=>{
+    if (get('credit-note').value.trim().length<2) {
+      get('credit-error').textContent='请填写至少 2 字的核实说明。';
+      get('credit-note').focus();
+      return;
+    }
+    selectCredit(btn.dataset.credit);
+  });
+  get('credit-cancel').onclick=()=>selectCredit(null);
+  get('credit-review').onsubmit=async event=>{
+    event.preventDefault();
+    if (!active?.canReviewCredit || !choice || sending) return;
+    const row=active;
+    sending=get('credit-send').disabled=get('dismiss').disabled=true;
+    try {
+      await request('admin/credit-review',{id:row.id,accountId:user.id,version:row.version,decision:choice,note:get('credit-note').value.trim()});
+      if (active!==row) return;
+      clearDetail();
+      toast('已保存核实结果，信用分已更新');
+      load();
+    } catch (error) {
+      if (active!==row) return;
+      if ([401,403].includes(error.code)) return lock(error.message);
+      if (error.code===409) { clearDetail(); toast(error.message); load(); }
+      else get('credit-error').textContent=error.message;
+    } finally { sending=get('credit-send').disabled=get('dismiss').disabled=false; }
   };
   function showReport(row) {
     active=row;
