@@ -55,7 +55,7 @@ function setup(t) {
     if (name==='offers/withdraw') {state.withdraw=JSON.parse(opts.body); state.offered=false; result={id:state.withdraw.id,status:'withdrawn'};}
     return {ok:true,status:200,json:async()=>result};
   };
-  w.eval(['neighborhood.js','home.js','members.js','auth.js'].map(read).join('\n;')+'\n;window.center=memberCenter;');
+  w.eval(['neighborhood.js','home.js','members.js','auth.js'].map(read).join('\n;')+'\n;window.center=memberCenter;window.loadApprovedSitters=loadApprovedSitters;');
   return {w,$,all,state};
 }
 
@@ -128,4 +128,136 @@ test('接单审核提示、筛选失败保留结果、晚到的响应不覆盖�
   assert.equal($('.demand-row'),null);
   assert.ok($('.board-join [href="#sitter"]'));
   assert.equal($('#board-filters'),null);
+});
+
+test('真实资料入口、咨询快捷问题、刷新保留草稿、未读和暂停恢复',async t=>{
+  const {w,$,all}=setup(t);
+  Object.defineProperty(w.document,'hidden',{value:false});
+  await wait(()=>$('#board-filters'));
+  const base=w.fetch, target='c'.repeat(36), thread='d'.repeat(36);
+  const messages=[], writes=[];
+  let paused=false,noticeId=null;
+  w.fetch=async(path,opts={})=>{
+    const payload=opts.body && JSON.parse(opts.body);
+    let result;
+    if (path==='/api/sitters') result={items:[{id:target,name:'小橘姐姐',city:'上海',area:'静安区',catPrice:40,
+      days:['周末'],times:['上午'],experience:'擅长照顾胆小的猫咪。'}]};
+    else if (path==='/api/inquiries') {
+      writes.push(payload);
+      if ('paused' in payload) { paused=payload.paused; result={paused}; }
+      else {
+        messages.push({id:1,body:payload.body,own:true,createdAt:1000});
+        result={thread};
+      }
+    } else if(path.startsWith('/api/inquiries?')) {
+      const q=new URL(path,w.location.href).searchParams;
+      assert.ok(q.get('thread')===thread || q.get('target')===target);
+      result={peer:'小橘姐姐',customer:true,messages:messages.filter(m=>m.id>Number(q.get('after'))),
+        paused,available:!paused,thread:messages.length?thread:null,noticeId};
+    } else if(path.startsWith('/api/notifications')) {
+      if(payload?.id===noticeId) noticeId=null;
+      result={unread:noticeId?1:0,items:[{id:15,kind:'inquiry',category:'chat',title:'下单前咨询',body:'小橘姐姐',
+        destination:'#conversation/'+thread,createdAt:1150,readAt:noticeId?null:1200}]};
+    } else return base(path,opts);
+    return {ok:true,status:200,json:async()=>result};
+  };
+  w.location.hash='#sitters';
+  await wait(()=>!$('#top').hidden);
+  $('.visit[data-profile]').click();
+  assert.equal($('.consult-link'),null);
+  $('#panel .dismiss').click();
+  await w.loadApprovedSitters();
+  $('.visit[data-profile]').click();
+  assert.equal($('.consult-link').hash,'#consult/'+target);
+  $('.consult-link').click();
+  await wait(()=>$('.inquiry'));
+  assert.ok(!$('#panel').open);
+  assert.ok($('.paw-dock a[href="#notifications"][aria-current]'));
+  const field=$('#chat-form textarea');
+  $('[data-prompt="1"]').click();
+  assert.match(field.value,/费用|收费/);
+  assert.equal(writes.length,0);
+  $('#chat-form [type=submit]').click();
+  await wait(()=>$('.message.mine') && w.location.hash==='#conversation/'+thread);
+  assert.equal(writes[0].target,target);
+  field.value='草稿';
+  messages.push({id:2,body:'可以 <img src=x>',own:false,createdAt:1100});
+  noticeId=15;
+  $('#refresh-inquiry').click();
+  await wait(()=>all('.message').length===2 && !noticeId);
+  assert.equal($('.message img'),null);
+  assert.equal(field.value,'草稿');
+  $('#pause-inquiry').click();
+  await wait(()=>$('#chat-form').hidden);
+  $('#pause-inquiry').click();
+  await wait(()=>!$('#chat-form').hidden);
+  assert.equal(field.value,'草稿');
+  $('.inquiry a[href="#notifications"]').click();
+  await wait(()=>$('.notice-list'));
+  $('[data-filter=chat]').click();
+  await wait(()=>$('[data-filter=chat][aria-pressed=true]'));
+  $('[data-notice="15"]').click();
+  await wait(()=>all('.inquiry .message').length===2);
+});
+test('多宠连续上门和跳选日期、查看日历设置上限及服务打卡',async t=>{
+  const {w,$,all,state}=setup(t);
+  await wait(()=>$('#board-filters'));
+  const set=(s,value)=>{const f=$(s); f.value=value; f.dispatchEvent(new w.Event('input',{bubbles:true}));};
+  const day=n=>new Date(Date.now()+(8+24*n)*3600000).toISOString().slice(0,10);
+  const today=day(0);
+  const visits=[{date:today,slot:'上午'},{date:today,slot:'下午'},{date:day(1),slot:'上午'}];
+  const order={...cat,status:'matched',details:{...cat.details,date:today,visits},isOwner:false,
+    messages:[],events:[],reviews:[],records:[],checkins:[],today,owner:'邻居',sitter:'小明',canReschedule:true};
+  const base=w.fetch;
+  w.fetch=async(path,opts={})=>{
+    const payload=opts.body && JSON.parse(opts.body);
+    let model;
+    if (path==='/api/me') model={application:{status:'approved'},profile:{city:'深圳',nickname:'小明'},
+      pets:[{id:'p1',name:'小橘',species:'cat'},{id:'p2',name:'团团',species:'cat'},{id:'p3',name:'小白',species:'dog'}]};
+    else if (path==='/api/requests' && payload) model=state.plan=payload;
+    else if (path==='/api/calendar' && payload) model=state.availability=payload;
+    else if (path.startsWith('/api/calendar?')) model={today,month:path.split('=')[1],estimated:100,days:[],
+      visits:visits.slice(0,2).map(v=>({...v,id:order.id,pets:'团团',area:'南山区',budget:50,service:'cat',status:'matched'}))};
+    else if (path.startsWith('/api/request-detail?')) model={order:JSON.parse(JSON.stringify(order))};
+    else if (path==='/api/checkins') {order.checkins.push({...payload,id:1,createdAt:Date.now()/1000});order.status='in_progress';model={};}
+    else return base(path,opts);
+    return {status:200,ok:true,json:async()=>model};
+  };
+  w.location.hash='#new-request';
+  await wait(()=>$('#plan-total'));
+  assert($('[value=p3]').disabled);
+  $('[value=p2]').click();
+  set('[name=area]','南山区');
+  set('[name=end]',day(6));
+  set('[name=budget]','60');
+  assert.match($('#plan-total').textContent,/7 天 · 7 次.*420/);
+  $('[name=slots][value=下午]').click();
+  assert.match($('#plan-total').textContent,/14 次.*840/);
+  $('[name=mode][value=select]').click();
+  $('#visit-picker [data-day="'+today+'"]').click();
+  if(day(3).slice(0,7)!==today.slice(0,7)) $('#visit-picker [data-month="1"]').click();
+  $('#visit-picker [data-day="'+day(3)+'"]').click();
+  assert.match($('#plan-total').textContent,/2 天 · 4 次.*240/);
+  $('#save-member').click();
+  await wait(()=>state.plan && !$('#editor').open);
+  assert.deepEqual(state.plan.petIds,['p1','p2']);
+  assert.deepEqual(state.plan.visits.map(v=>v.date),[today,today,day(3),day(3)]);
+  w.location.hash='#calendar';
+  await wait(()=>$('.calendar-task'));
+  assert.equal(all('.calendar-task').length,2);
+  $('[data-action=edit-availability]').click();
+  $('[name=times][value=晚上]').click();
+  $('#save-member').click();
+  await wait(()=>state.availability && $('.calendar-task'));
+  assert.equal(state.availability.capacity,2);
+  $('.calendar-task').click();
+  await wait(()=>$('.visit-progress'));
+  assert.equal(all('[data-action=checkin]').length,2);
+  $('[data-action=checkin]').click();
+  set('[name=report]','喂食完成');
+  $('#save-member').click();
+  await wait(()=>$('.visit-row.done'));
+  assert.match($('.visit-row.done').textContent,/喂食完成/);
+  assert.equal($('.visit-progress progress').value,1);
+  assert.equal(all('[data-action=checkin]').length,1);
 });

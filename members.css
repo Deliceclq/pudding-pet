@@ -218,6 +218,22 @@
 .order-hero > span .icon { width:38px; height:38px; }
 .order-hero b { margin-left:auto; color:#04665e; font-size:21px; white-space:nowrap; }
 .order-hero small { font-size:12px; font-weight:400; }
+.consult-area { display:flex; align-items:center; gap:5px; margin-bottom:9px; color:#345956; font-size:14px; overflow-wrap:anywhere; }
+.consult-link,.consult-link span,.inquiry-bar,.inquiry-prompts { display:flex; align-items:center; gap:8px; }
+.consult-link { background:#137664; color:white; padding:14px 16px; margin:14px 0; border-radius:15px; font-size:16px; font-weight:700; }
+.consult-link span { margin-left:auto; gap:3px; font-size:13px; font-weight:500; }
+.consult-link:hover { background:#0c604e; }
+.inquiry-bar { justify-content:space-between; margin-bottom:16px; }
+.inquiry .member-title button { white-space:nowrap; font-size:13px; color:#6a7371; }
+.inquiry .inquiry-info { font-size:13px; margin:0 0 14px; color:#446f68; }
+.inquiry .messages { min-height:clamp(150px,28vh,320px); grid-template-columns:minmax(0,1fr); }
+.inquiry #no-messages .icon { display:block; margin:0 auto 10px; width:34px; height:34px; color:#389587; }
+.inquiry #chat-form textarea { margin:12px 0; }
+.inquiry-prompts { flex-wrap:wrap; margin-top:14px; }
+.inquiry-prompts button { background:#edf8f2; color:#175c4d; padding:8px 14px; border-radius:18px; font-size:13px; }
+.inquiry .chat-controls span,.inquiry-next small { font-size:12px; color:var(--muted); }
+.inquiry-next { border-top:1px solid var(--line); padding-top:14px; margin-top:16px; display:grid; gap:4px; }
+.inquiry #chat-sync:empty,.inquiry #inquiry-off:empty,.inquiry #chat-error:empty { display:none; }
 .chat .member-title { margin-bottom:12px; }
 .messages { display:grid; align-content:start; gap:14px; padding:16px; background:#f6f9f9; border:1px solid #edf1f1; border-radius:16px; min-height:100px; max-height:clamp(245px,44vh,460px); overflow:auto; overflow-anchor:none; }
 #no-messages { text-align:center; align-self:center; padding-block:20px; }
@@ -371,4 +387,73 @@
   .member-cta { padding:7px 11px; }
   .member-title h2 { font-size:17px; }
   .in-center #city { display:none; }
+}
+
+/* Booking dates, check-ins and sitter calendar */
+#editor .pick.pet-picks { grid-auto-flow:row; grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); }
+.pet-picks span { overflow-wrap:anywhere; padding:4px 8px; }
+#plan-total,.cal-link,.cal-total { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 15px; background:#fff2d3; border-radius:14px; color:#70451f; font-weight:600; }
+.cal-link { display:inline-flex; margin:4px 0 12px; padding:9px 13px; font-size:14px; }
+.cal-link .icon:last-child { width:15px; }
+.cal-total { font-weight:400; justify-content:space-between; font-size:14px; }
+.cal-total b { color:#98502e; }
+.cal-total button { color:var(--dark); }
+.cal-conflict { font-size:13px; color:#9b4722; }
+.month-nav { display:flex; align-items:center; justify-content:space-between; margin:10px 0; }
+.month-nav button { font-size:26px; width:40px; height:40px; background:#f1f6ef; border-radius:50%; color:#145444; }
+.month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+.month-grid span { text-align:center; font-size:13px; color:#60736c; padding-bottom:4px; }
+.month-grid button { min-width:0; min-height:62px; background:#f5f7f2; color:#234637; font-size:16px; font-weight:650; border-radius:13px; flex-direction:column; gap:1px; }
+.month-grid button small { font-size:12px; font-weight:400; color:#5d7269; }
+.month-grid .rest { background:#f8f7f3; color:#766e63; }
+.month-grid .booked { background:#ffe6aa; color:#6c3e24; }
+.month-grid .booked small { color:#80431a; }
+.month-grid .today { box-shadow:inset 0 0 0 2px #3a8d72; }
+.month-grid button[aria-pressed=true] { background:#155b48; color:#fff; box-shadow:none; }
+.month-grid button[aria-pressed=true] small { color:#fff; }
+.month-nav button:disabled,.month-grid button:disabled { opacity:.32; cursor:default; }
+#visit-picker .month-grid button { min-height:38px; border-radius:10px; }
+.visit-progress { margin-top:20px; padding:16px; background:#f7faf5; border:1px solid #e3ecdf; border-radius:16px; }
+.visit-progress .member-title { margin-bottom:0; font-size:14px; color:#185a44; }
+.visit-progress progress { width:100%; height:12px; accent-color:#178461; margin:12px 0; display:block; }
+.visit-progress summary,.visit-dates summary { cursor:pointer; font-size:13px; color:var(--dark); margin:8px 0; }
+.visit-dates { max-height:190px; overflow:auto; }
+.visit-row { padding:12px 0; border-top:1px solid #dee8dc; font-size:14px; }
+.visit-row>div,.calendar-task { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.visit-row .member-cta { margin:0; background:var(--dark); flex:none; }
+.visit-row span,.visit-row small,.calendar-task small,.calendar-main .cal-note { font-size:12px; color:var(--muted); }
+.visit-row.done span { color:#176045; }
+.visit-row.due span { color:#a8591c; }
+.visit-row p { white-space:pre-wrap; margin:6px 0; color:#334d43; }
+.visit-row img,#visit-preview { display:block; width:min(100%,260px); max-height:220px; object-fit:contain; border-radius:12px; margin:10px 0; }
+.visit-upload { margin:14px 0; }
+.calendar-task { margin-top:12px; padding:14px; border-radius:13px; background:#eff7f2; font-size:14px; }
+.calendar-task strong,.calendar-task b { flex:none; }
+.calendar-task span { margin-right:auto; }
+.calendar-task small { display:block; }
+.calendar-task b { display:inline-flex; align-items:center; color:#166048; font-size:13px; }
+.calendar-task svg { width:15px; margin-left:4px; }
+.calendar-main .cal-note { margin-top:13px; }
+@media(max-width:850px) {
+  .in-visit .member-layout aside { display:none; }
+  .in-visit .member-layout { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:550px) {
+  .member-box.calendar-main { padding:14px 12px; }
+  .month-grid { gap:4px; }
+  .month-grid button { font-size:14px; min-height:50px; border-radius:10px; }
+  .month-grid button small { font-size:11px; }
+  .cal-total { font-size:13px; padding:10px; gap:7px; }
+  .cal-link { font-size:13px; padding:8px; gap:6px; }
+  .visit-progress { padding:12px; }
+  .visit-row { font-size:13px; }
+  #visit-range input { padding:6px; }
+  .demand-budget { font-size:17px; }
+}
+@media(max-width:370px) {
+  .calendar-main .month-grid { gap:2px; }
+  .cal-total { font-size:12px; }
+  .visit-row>div { flex-wrap:wrap; }
+  .cal-link .icon:last-child { display:none; }
+  #editor .double#visit-range { grid-auto-flow:row; }
 }

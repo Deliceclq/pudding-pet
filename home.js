@@ -253,8 +253,10 @@ function showSaved() {
 function showProfile(p) {
   const photo = p.live ? './images/logo.svg' : './images/' + p.id + '.jpg';
   openPanel(p.name, `
-    <img class="dialog-pic" src="${photo}" alt="">
-    <div class="row">${meta(p)}<span class="distance">${html(p.city)} · ${html(p.area)}</span></div>
+    ${p.live ? `<div class="consult-area">${icon('pin')}${html(p.city)} · ${html(p.area)}</div>${meta(p)}` :
+      `<img class="dialog-pic" src="${photo}" alt="">
+      <div class="row">${meta(p)}<span class="distance">${html(p.city)} · ${html(p.area)}</span></div>`}
+    ${p.live?`<a class="consult-link" href="#consult/${html(p.target)}">${icon('bubble')}先聊聊<span>问档期、问价格 ${icon('arrow')}</span></a>`:''}
     <p>${html(p.bio)}</p>${tags(p)}
     ${kinds(p).map(k => `<h3>${services[k].name} · ¥${p[k]} / 次</h3><p>${services[k].plan}</p>`).join('')}
     ${p.live ? `<p>可服务时间 · ${html(p.days.join('、'))} · ${html(p.times.join('、'))}</p>
@@ -262,7 +264,7 @@ function showProfile(p) {
     ${p.live?'<div id="sitter-reviews"></div>':''}
     <p class="tips">${p.live?'每次约 30 分钟。实际档期以接单确认为准，发布的需求对同城匹配的喂养师可见。':'这是示例资料，可预览服务流程。'}</p>
     <div class="panel-actions"><button class="secondary" data-fav="${p.id}" aria-pressed="${favorites.has(p.id)}">${favorites.has(p.id) ? '已收藏' : '收藏'}</button>
-    ${p.live?'<a class="primary" href="#requests">发布照护需求</a>':`<button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button>`}</div>`);
+    ${p.live?'<a class="primary" href="#new-request">发布照护需求</a>':`<button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button>`}</div>`);
   if(p.live)window.neighborhood?.reviews($('#sitter-reviews'),p.target);
 }
 

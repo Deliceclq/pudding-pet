@@ -8,13 +8,13 @@
   <title>爪邻里 · 上门喂养、家庭寄宿与去我家撸猫</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./home.css?v=18">
-  <link rel="stylesheet" href="./members.css?v=19">
-  <link rel="stylesheet" href="./front.css?v=18">
+  <link rel="stylesheet" href="./members.css?v=20">
+  <link rel="stylesheet" href="./front.css?v=20">
   <link rel="stylesheet" href="./neighborhood.css?v=18">
-  <script defer src="./neighborhood.js?v=18"></script>
-  <script defer src="./home.js?v=18"></script>
-  <script defer src="./members.js?v=19"></script>
-  <script defer src="./auth.js?v=19"></script>
+  <script defer src="./neighborhood.js?v=20"></script>
+  <script defer src="./home.js?v=20"></script>
+  <script defer src="./members.js?v=20"></script>
+  <script defer src="./auth.js?v=20"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -48,10 +48,67 @@
     <symbol id="edit-icon" viewBox="0 0 24 24"><path d="m4 15-1 6 6-1L21 8l-5-5ZM13 6l5 5"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
     <symbol id="bag" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V5q0-2 2-2h4q2 0 2 2v2M3 12q9 4 18 0M12 13v3"/></symbol>
-    <symbol id="feed-bowl" viewBox="0 0 24 24"><path d="M4 12h16c-.4 5-3.1 8-8 8s-7.6-3-8-8Z"/><path d="M7 9c1.2-2 2.9-3 5-3s3.8 1 5 3M8 4l1 2m6-2-1 2"/></symbol>
-    <symbol id="walk-leash" viewBox="0 0 24 24"><circle cx="7" cy="17" r="3"/><path d="M9 15c2-4 3-8 7-8 2 0 3 1 3 3 0 2-1 3-3 3h-2m-4 4 2-2m4-7 1-3"/></symbol>
-    <symbol id="home-paw" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9H3Z"/><path d="M8 20v-5h8v5M8 8l1-3m6 3-1-3"/></symbol>
-    <symbol id="cafe-cup" viewBox="0 0 24 24"><path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z"/><path d="M17 10h2a3 3 0 0 1 0 6h-2M8 4c0 1 1 1 1 2m4-2c0 1 1 1 1 2"/></symbol>
+    <symbol id="feed-bowl" viewBox="0 0 80 80">
+      <ellipse cx="40" cy="68" rx="29" ry="4" fill="#23796a" opacity=".16"/>
+      <g stroke="#214e43" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round">
+        <g transform="rotate(-19 42 25)">
+          <path fill="#ffaf56" d="M47 23 59 16v17l-12-7C39 38 26 35 19 25q12-17 28-2Z"/>
+          <path fill="none" d="M34 16q8 9 0 17"/>
+          <circle cx="28" cy="24" r="2.1" fill="#214e43" stroke="none"/>
+        </g>
+        <path fill="#d78b46" d="M19 43q-1-11 11-9 5-9 13-3 12-5 14 5 9-1 7 10Z"/>
+        <path d="M16 44h48l5 17q1 5-5 5H16q-6 0-5-5Z" fill="#56c6a9"/>
+        <rect x="13" y="39" width="54" height="8" rx="4" fill="#fffbed"/>
+        <path d="M21 53l-1 5" stroke="#c0fae3"/>
+        <path d="M40 62c-15-7-5-15 0-9 6-6 15 3 0 9" fill="#fff7d8" stroke="none"/>
+        <path d="m14 21 3 3m5-12 1 4" stroke="#218b70"/>
+      </g>
+    </symbol>
+    <symbol id="walk-leash" viewBox="0 0 80 80">
+      <ellipse cx="41" cy="67" rx="28" ry="4" fill="#b26a25" opacity=".16"/>
+      <g fill="none" stroke="#603d27" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.1">
+        <path d="M17 41Q1 14 17 14q8 0 7 8t-7 19" fill="#ff9b49"/>
+        <path d="M17 41q10 10 18-2" stroke-width="4"/>
+        <path d="M34 36q-4 16-17 21l1 7h11l10-11 9 2 7 10h12q2-6-6-8l-5-16" fill="#fff9e8"/>
+        <path d="M34 48q-5 10-11 10v5m25-15 7 9" stroke="#d78138" stroke-width="4"/>
+        <path d="M36 37q-6-24 14-24 11 0 13 12l9 2q2 14-15 14l-5 7Z" fill="#fff9e8"/>
+        <path d="M45 13c-11 0-20 18-11 21q13 6 15-20Z" fill="#dc803d"/>
+        <path d="m34 36 23 7-10 10-14-11Z" fill="#f96b4c"/>
+        <path d="M53 39q5 0 7-4" stroke-width="2.6"/>
+        <circle cx="56" cy="24" r="2.5" fill="#432e24" stroke="none"/>
+        <path d="M66 27q6-2 6 1l-3 4Z" fill="#432e24" stroke-width="2"/>
+        <path d="M9 50h9m-7 6h2M66 18l3-3" stroke="#d58228"/>
+      </g>
+    </symbol>
+    <symbol id="home-paw" viewBox="0 0 80 80">
+      <ellipse cx="40" cy="68" rx="28" ry="4" fill="#67559c" opacity=".16"/>
+      <g stroke-linecap="round" stroke-linejoin="round" stroke="#41395e" stroke-width="3.2">
+        <path fill="#fff9e9" d="M16 34 40 14l24 20v27q0 5-5 5H21q-5 0-5-5Z"/>
+        <path fill="#aaa1ee" d="M8 36 35 12q5-4 10 0l27 24q1 3-2 6t-6 0L40 22 16 42q-5 4-8 0-3-3 0-6Z"/>
+        <path d="M26 66V52a14 14 0 0 1 28 0v14Z" fill="#7464b8"/>
+        <g fill="#fff5cc" stroke="none">
+          <ellipse cx="32" cy="54" rx="2.2" ry="2.9" transform="rotate(-20 32 54)"/>
+          <ellipse cx="37" cy="49" rx="2.3" ry="3"/>
+          <ellipse cx="43" cy="49" rx="2.3" ry="3"/>
+          <ellipse cx="48" cy="54" rx="2.2" ry="2.9" transform="rotate(20 48 54)"/>
+          <path d="M34 60q6-13 12 0 0 3-4 2h-4q-4 1-4-2"/>
+        </g>
+        <path d="M63 7q-3 13 11 14A10 10 0 1 1 63 7Z" fill="#ffce63" stroke-width="2.6"/>
+      </g>
+      <path d="m17 10 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#8070c6"/>
+    </symbol>
+    <symbol id="cafe-cup" viewBox="0 0 80 80">
+      <ellipse cx="40" cy="68" rx="28" ry="4" fill="#b15845" opacity=".16"/>
+      <g stroke="#653931" stroke-linejoin="round" stroke-linecap="round" stroke-width="3">
+        <path fill="#fff9e9" d="M53 37q19-7 19 7T52 56l1-7q12 1 12-5t-12 1Z"/>
+        <path d="M12 33q0-4 5-4h39q4 0 4 4l-2 12q-2 18-22 18T14 45Z" fill="#ff947d"/>
+        <path fill="#fff6da" d="M13 34 14 18q1-4 5-2l12 10h11l12-10q5-3 5 2l1 16q-20 9-47 0Z"/>
+        <path d="M22 46h1m26 0h1m-20 4q3 5 6 0 4 5 7 0M33 46h6l-3 2Z" fill="#653931"/>
+        <path d="M14 49 7 48m9 6-6 2m47-7 7-1m-9 6 6 2" fill="none" stroke-width="2.5"/>
+        <path d="M12 62h50q-1 6-9 6H21q-8 0-9-6Z" fill="#fff9e8"/>
+      </g>
+      <path d="M36 21C17 10 31 2 36 10c7-9 19 1 0 11Z" fill="#e85546"/>
+    </symbol>
   </svg>
   <header class="top">
     <div class="wrap bar">
@@ -165,6 +222,7 @@
           <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
           <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
           <a href="#history"><svg class="icon"><use href="#bag"/></svg>订单记录</a>
+          <a href="#calendar"><svg class="icon"><use href="#calendar"/></svg>接单日历</a>
           <a href="#notifications"><svg class="icon"><use href="#bell"/></svg>消息中心<b class="notice-count" data-unread hidden></b></a>
           <a href="./homes.html#mine"><svg class="icon"><use href="#calendar"/></svg>家庭预约</a>
           <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>喂养师申请</a>

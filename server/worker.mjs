@@ -93,7 +93,7 @@ async function route(request, env) {
   const homes = path.startsWith('/api/homes/');
   const safety=path==='/api/safety'||path==='/api/safety/action';
   const member = path==='/api/review-share' || safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
-  const orders = ['/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
+  const orders = ['/api/inquiries','/api/calendar','/api/checkins','/api/checkin-photo','/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
     '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
     '/api/service-records','/api/reviews','/api/reports','/api/order-center','/api/earnings','/api/credit'].includes(path);
@@ -121,7 +121,7 @@ async function route(request, env) {
     const write = admin ? ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety'].includes(path) :
       !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
-        (path === '/api/requests' && request.method === 'GET') ||
+        path === '/api/checkin-photo' || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
     if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);
     if (write && (origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))) {
@@ -134,7 +134,7 @@ async function route(request, env) {
       if (path==='/api/admin/home-review') return homeRoute(url,DB,user,await readBody(request),reply);
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
-    const bucket = path === '/api/messages' ? 'chat:' : path === '/api/service-records' ? 'record:' :
+    const bucket = ['/api/messages','/api/inquiries'].includes(path) ? 'chat:' : path === '/api/service-records' ? 'record:' :
       path === '/api/reviews' ? 'review:' : path === '/api/reports' ? 'report:' : path === '/api/notifications/read' ? 'read:' : 'member:';
     if (write && !(await env.USER_LIMIT.limit({key:bucket + user.id})).success) return limited();
     if (path==='/api/review-share') return shareReview(DB,user.id,await readBody(request),reply);
@@ -145,7 +145,7 @@ async function route(request, env) {
       return homeRoute(url,DB,user,body,reply);
     }
     if (orders) {
-      const body = write ? await readBody(request,path === '/api/messages' || path === '/api/service-records' ? 65536 : 12000) : null;
+      const body = write ? await readBody(request,['/api/messages','/api/service-records','/api/checkins'].includes(path) ? 65536 : path==='/api/requests'?20000:12000) : null;
       if (write && (!body || typeof body !== 'object' || Array.isArray(body))) return error('请求内容无效或过大。',400);
       return orderRoute(url, DB, user.id, body, reply);
     }

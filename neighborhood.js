@@ -35,7 +35,7 @@ window.neighborhood = (() => {
   });
   function highlight(){
     const hash=location.hash;
-    const key=home?(!hash||hash==='#top'?'home':hash==='#orders'?'orders':['#discover','#sitters'].includes(hash)?'discover':hash==='#notifications'?'inbox':'me'):
+    const key=home?(!hash||hash==='#top'?'home':['#orders','#calendar'].includes(hash)?'orders':['#discover','#sitters'].includes(hash)?'discover':/^#(notifications$|consult\/|conversation\/)/.test(hash)?'inbox':'me'):
       /^#(mine|edit|new|help|safety)/.test(hash)?'me':hash.startsWith('#chat/')?'inbox':'discover';
     document.querySelectorAll('[data-tab]').forEach(a=>{
       if(a.dataset.tab===key)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');

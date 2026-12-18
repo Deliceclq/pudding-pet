@@ -10,10 +10,15 @@ const memberCenter = (() => {
   const titles = { '#me': '个人中心', '#pets': '我的宠物', '#sitter': '申请成为喂养师' };
   titles['#requests'] = '照护需求';
   titles['#orders'] = '接单大厅';
+  titles['#calendar'] = '接单日历';
   titles['#history'] = '订单记录';
   titles['#notifications'] = '消息中心';
   titles['#order'] = '订单详情';
-  const memberPage = () => location.hash==='#new-request' || Boolean(orderId()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
+  const inquiryRoute = () => {
+    const match=/^#(consult|conversation)\/([0-9a-f-]{36})$/.exec(location.hash);
+    return match && (match[1]==='consult'?{target:match[2]}:{thread:match[2]});
+  };
+  const memberPage = () => location.hash==='#new-request' || Boolean(orderId() || inquiryRoute()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
   const species = { cat: '猫咪', dog: '狗狗', other: '其他' };
   const avatars = { cat: '猫咪', dog: '狗狗', paw: '爪印', logo: '爪邻里' };
   const statuses = { pending: '待审核', approved: '已通过', rejected: '未通过', withdrawn: '已撤回' };
@@ -206,6 +211,7 @@ const memberCenter = (() => {
     return `<div class="request-offers"><strong>喂养师申请</strong>${order.offers.map(o=>`
       <div class="offer-row"><span>${esc(o.sitter)}<small>${esc(o.message)}</small></span>
         ${statusPill(o.status,offerStates)}
+        ${order.status==='open' && o.status==='pending' && o.target ? `<a class="link-edit" href="#consult/${esc(o.target)}">先聊聊</a>`:''}
         ${order.status==='open' && o.status==='pending' ? `<button class="link-edit" data-action="confirm-offer" data-request="${order.id}" data-offer="${o.id}">确认接单</button>`:''}
       </div>`).join('')}</div>`;
   }
@@ -216,13 +222,14 @@ const memberCenter = (() => {
       actions.push(`<a class="link-edit" href="#order/${order.id}">${chatOpen(order)?'订单详情与沟通':'查看订单详情'} ${icon('arrow')}</a>`);
     }
     if (owner && ['open','matched'].includes(order.status)) button('remove','cancel-request','取消需求');
-    if (owner && order.status==='in_progress') button('member-cta','complete-request','标记已完成');
-    if (!owner && order.status==='matched') button('member-cta','start-request','开始服务');
+    if (owner && order.status==='in_progress' && (!order.details.visits || (detail && !remainingVisits(order).length))) button('member-cta','complete-request','确认全部完成');
+    if (!owner && order.status==='matched' && !order.details.visits) button('member-cta','start-request','开始服务');
     if (!owner && order.status==='open') {
       if (order.hasOffer) {
         actions.push(statusPill(order.offerStatus,offerStates));
         if (order.offerStatus==='pending') button('remove','withdraw-offer','撤回申请');
-      } else button('member-cta','offer','申请接单');
+      } else if (order.conflict) actions.push(`<a href="#calendar" class="cal-conflict">${esc(order.conflict)} · 查看日历</a>`);
+      else button('member-cta','offer',order.details.visits?.length>1?'申请整单':'申请接单');
     }
     return actions.length ? `<div class="request-actions">${actions.join('')}</div>` : '';
   }
@@ -230,7 +237,7 @@ const memberCenter = (() => {
     const d = order.details;
     return `<article class="request-row">
       <div class="request-heading"><div><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
-      <p>${esc(d.city)} · ${esc(d.area)} · ${d.date} · ${d.slot} · 预算 ¥${d.budget}</p></div>${statusPill(order.status)}</div>
+      <p>${esc(d.city)} · ${esc(d.area)} · ${planLabel(d)} · 总预算 ¥${totalBudget(d)}</p>${planDetails(d)}</div>${statusPill(order.status)}</div>
       <dl class="member-details">${info('照护说明',d.note || '未填写')}${info('宠物主人',order.owner)}</dl>
       ${offerList(order)}${orderActions(order,owner)}</article>`;
   }
@@ -257,9 +264,9 @@ const memberCenter = (() => {
       <div class="demand-icon">${art(d.service)}</div>
       <div class="demand-detail"><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
         <p>${esc(d.city)} · ${esc(d.area)}</p>
-        <strong>${esc(d.date)} · ${esc(d.slot)}</strong>
+        <strong>${planLabel(d)}</strong>${planDetails(d)}
       </div>
-      <div class="demand-budget"><small>每次预算</small>¥${Number(d.budget)}</div>
+      <div class="demand-budget"><small>整单预算</small>¥${totalBudget(d)}${d.visits?.length>1?`<small>¥${d.budget}/次</small>`:''}</div>
       ${d.note ? `<p class="demand-note">${esc(d.note)}</p>` : ''}
       ${orderActions(row,false)}
     </article>`;
@@ -286,6 +293,7 @@ const memberCenter = (() => {
     const f = boardFilters;
     const hero = `<section class="member-box order-center-hero">
       <div class="member-title"><h2>接单大厅</h2><a href="#history">我的订单记录 ${icon('arrow')}</a></div>
+      ${board.isSitter?'<a class="cal-link" href="#calendar">'+icon('calendar')+' 接单日历 · 查看安排与设置档期 '+icon('arrow')+'</a>':''}
       <p id="board-summary">${boardSummary(board)}</p>
       <div class="order-stat-grid">
         ${[['active','进行中'],['completed','已完成'],['reviewable','待评价']].map(([key,label])=>
@@ -309,7 +317,7 @@ const memberCenter = (() => {
         </select></label>
         <label>服务日期<input data-board-filter="date" name="date" type="date" min="${requestDate()}" max="${requestDate(90)}" value="${esc(f.date)}"></label>
         <label>区域<input data-board-filter="area" name="area" maxlength="40" placeholder="区县或商圈" value="${esc(f.area)}"></label>
-        <label>预算上限（元）<input data-board-filter="maxBudget" name="maxBudget" type="number" inputmode="numeric" min="1" max="9999" placeholder="不限" value="${esc(f.maxBudget)}"></label>
+        <label>每次预算上限（元）<input data-board-filter="maxBudget" name="maxBudget" type="number" inputmode="numeric" min="1" max="9999" placeholder="不限" value="${esc(f.maxBudget)}"></label>
         <button type="submit" class="member-cta" data-action="apply-board-filter">筛选</button>
       </form>
       <p class="board-filter-status" id="board-filter-status" role="status">${boardStatus(board)}</p>
@@ -368,7 +376,7 @@ const memberCenter = (() => {
       `查看 ${row.pendingOffers} 位喂养师的申请` : '查看订单详情';
     return `<article class="order-center-row">
       <div class="request-heading"><div><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
-        <p>${esc(d.city)} · ${esc(d.area)} · ${esc(d.date)} · ${esc(d.slot)} · 预算 ¥${Number(d.budget)}</p></div>
+        <p>${esc(d.city)} · ${esc(d.area)} · ${planLabel(d)} · 总预算 ¥${totalBudget(d)}</p></div>
         ${statusPill(row.status)}</div>
       <p class="order-center-role">${owner?'我发布的需求':'我提供的服务'}${counterpart?' · '+esc(counterpart):''}</p>
       ${reviewText('收到的评价',row.receivedReview)}${reviewText('我的评价',row.myReview)}
@@ -424,34 +432,186 @@ const memberCenter = (() => {
     } finally { center.loading = button.disabled = false; }
   }
 
+  const dayAfter = (date,offset)=>new Date(Date.parse(date+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
+  const visitList = d=>d.visits || [{date:d.date,slot:d.slot}];
+  const totalBudget = d=>d.budget*visitList(d).length;
+  const visitDayCount = visits=>new Set(visits.map(v=>v.date)).size;
+  const groupVisits = visits=>{
+    const groups = new Map();
+    for (const v of visits) {
+      if (!groups.has(v.date)) groups.set(v.date,[]);
+      groups.get(v.date).push(v.slot);
+    }
+    return [...groups].map(([day,times])=>`<p>${esc(day)} · ${esc(times.join('、'))}</p>`).join('');
+  };
+  function planLabel(d) {
+    const visits=visitList(d), dates=visitDayCount(visits);
+    if (visits.length===1) return esc(d.date)+' · '+esc(d.slot);
+    return esc(d.date)+(dates>1?' 至 '+esc(visits.at(-1).date):'')+` · ${dates} 天 ${visits.length} 次`;
+  }
+  function planDetails(d) {
+    return d.visits?.length>1 ? `<details class="visit-dates"><summary>查看全部上门时段</summary>${groupVisits(d.visits)}</details>` : '';
+  }
+  let selectedDay=requestDate();
+  const shiftMonth=(month,n)=>new Date(Date.UTC(Number(month.slice(0,4)), Number(month.slice(5))-1+n,1)).toISOString().slice(0,7);
+  function monthGrid(month,getDay,picker=false) {
+    const first=month+'-01',next=shiftMonth(month,1);
+    const offset=(new Date(first+'T00:00:00Z').getUTCDay()+6)%7;
+    const days=[];
+    for(let day=first;day<next;day=dayAfter(day,1)) {
+      const d=getDay(day);
+      days.push(`<button type="button" data-day="${day}" ${picker?'':'data-action="calendar-day"'}
+        class="${day===requestDate()?'today ':''}${d.tone||''}" aria-pressed="${d.selected}" aria-label="${day} ${d.label||''}" ${d.disabled?'disabled':''}>
+        ${Number(day.slice(-2))}${picker?'':`<small>${d.label||'可接'}</small>`}</button>`);
+    }
+    const nav=(num,label)=>`<button type="button" data-month="${num}" aria-label="${label}"
+      ${picker?'':'data-action="calendar-month"'} ${picker && (num<0?month<=requestDate().slice(0,7):month>=requestDate(90).slice(0,7))?'disabled':''}>${num<0?'‹':'›'}</button>`;
+    return `<div class="month-nav">${nav(-1,'上个月')}<strong>${month.slice(0,4)} 年 ${Number(month.slice(5))} 月</strong>${nav(1,'下个月')}</div>
+      <div class="month-grid">${[...'一二三四五六日'].map(name=>`<span>${name}</span>`).join('')}${'<i></i>'.repeat(offset)}${days.join('')}</div>`;
+  }
+  function dayInfo(date) {
+    const {days,visits,today}=data.calendar;
+    const setting=days.find(d=>d.date===date) || {slots:Object.keys(slotName),capacity:3};
+    const items=visits.filter(v=>v.date===date);
+    const used=items.filter(v=>v.status!=='completed'||v.checkedAt);
+    const done=items.filter(v=>v.checkedAt||v.status==='completed').length;
+    const left=setting.capacity-used.length;
+    const label=items.length ? (done===items.length?'已完成':`${items.length} 次`) :
+      date<today?'':date>requestDate(90)?'—':left?'可接':'休息';
+    return {...setting,items,used,done,left,selected:date===selectedDay,label:label||'·',
+      tone:items.length?'booked':date<today || !left?'rest':''};
+  }
+  function calendarPage() {
+    const c=data.calendar;
+    if (!c) return `<section class="member-box">${title('接单日历')}<p>通过喂养师审核后，可以管理可接时段、查看上门安排和当月预算。</p>
+      <a href="#sitter" class="link-edit">查看喂养师申请 ${icon('arrow')}</a></section>`;
+    const d=dayInfo(selectedDay);
+    const today=selectedDay===c.today;
+    const editable=selectedDay>=c.today && selectedDay<=requestDate(90);
+    const list=d.items.map(v=>`<a class="calendar-task" href="#order/${v.id}">
+      <strong>${v.slot}</strong><span>${esc(v.pets)} · ${serviceName[v.service]}<small>${esc(v.area)} · ¥${v.budget}</small></span>
+      <b>${v.checkedAt?'已打卡':v.status==='completed'?'已完成':today?'去打卡':selectedDay<c.today?'待核对':'查看'} ${icon('arrow')}</b></a>`).join('');
+    return `<section class="member-box calendar-main">
+      ${title('接单日历','<a href="#orders">去接单大厅 '+icon('arrow')+'</a>')}
+      <div class="cal-total"><span>当月上门 <b>${c.visits.length} 次</b></span><span>预计收入 <b>¥${c.estimated}</b></span>
+        <button class="link-edit" data-action="calendar-today">今天</button></div>
+      ${monthGrid(c.month,dayInfo)}
+      <p class="cal-note">按上门日期统计已确认订单的预算，含已完成服务。平台暂不结算。</p>
+    </section>
+    <section class="member-box calendar-main">
+      ${title((today?'今天 · ':'')+selectedDay,editable?'<button class="link-edit" data-action="edit-availability">设置档期</button>':'')}
+      ${editable?`<p>开放时段　${d.slots.join('、')||'全天休息'}　${d.capacity?'剩余 '+Math.max(0,d.left)+' / '+d.capacity+' 次':''}</p>`:''}
+      ${list || '<p class="member-empty-text">这一天没有已确认的上门安排。</p>'}
+    </section>`;
+  }
+  function editAvailability() {
+    const date=selectedDay,d=dayInfo(date);
+    openEditor('设置接单档期',`<p class="tips">${date} · 每个时段限一次上门，不选时段即全天休息。已有的安排需要先协商改期。</p>
+      ${choices('times','可接时段',slotName,d.slots,true)}
+      <label>当天最多上门次数<select name="capacity"></select></label>
+      <p class="auth-hint">仅修改这一天。未设置的日期默认三个时段均可接，仍需你主动申请。</p>`,
+      '保存档期','calendar',fields=>({date,slots:fields.getAll('times'),capacity:Number(fields.get('capacity'))}));
+    const select=form.elements.capacity;
+    function recalc(){
+      const n=new FormData(form).getAll('times').length;
+      const old=Number(select.value || d.capacity);
+      select.innerHTML=n?Array.from({length:n},(_,i)=>`<option value="${i+1}">${i+1} 次</option>`).join(''):'<option value="0">全天休息</option>';
+      select.value=String(Math.min(n,old||n));
+    }
+    form.querySelectorAll('[name=times]').forEach(el=>el.onchange=recalc);
+    recalc();
+  }
   function editRequest() {
     const pets = data.pets || [];
     if (!pets.length) { toast('请先添加宠物档案'); location.hash='#pets'; return; }
-    const first = pets[0];
-    openEditor('发布照护需求', `<p class="tips">填写到区县或商圈即可。请勿填写电话、门牌号或门锁密码。</p>
-      <label>选择宠物<select name="petId" required>${pets.map(p=>`<option value="${p.id}">${esc(p.name)} · ${species[p.species]}</option>`).join('')}</select></label>
-      ${choices('service','服务项目',{cat:'上门喂猫',dog:'上门遛狗'},first.species==='dog'?'dog':'cat')}
-      <div class="double">${input('city','服务城市 *',profile().city,'required maxlength="24" placeholder="例如，上海"')}${input('area','区县或商圈 *','','required maxlength="40" placeholder="例如，徐汇区"')}</div>
-      <div class="double">${input('date','服务日期 *','',`type="date" required min="${requestDate()}" max="${requestDate(90)}"`)}<label>上门时段 *<select name="slot" required><option>上午</option><option>下午</option><option>晚上</option></select></label></div>
-      ${input('budget','预算（元/次）*','50','type="number" required min="1" max="9999" inputmode="numeric"')}
-      ${area('note','照护说明','','例如喂食份量、遛狗习惯和注意事项',500)}`,
-      '发布需求','requests', fields => ({petId:fields.get('petId'),service:fields.get('service'),city:fields.get('city'),area:fields.get('area'),date:fields.get('date'),slot:fields.get('slot'),budget:Number(fields.get('budget')),note:fields.get('note')}));
-    form.elements.petId.onchange = () => {
-      const pet = pets.find(p=>p.id===form.elements.petId.value);
-      form.querySelectorAll('[name=service]').forEach(el => {
-        el.disabled = pet.species!=='other' && el.value!==pet.species;
-        if (pet.species!=='other') el.checked = !el.disabled;
-      });
+    const service=pets[0].species==='dog'?'dog':'cat';
+    const dateRange=`type="date" required min="${requestDate()}" max="${requestDate(90)}"`;
+    const daySet=new Set();
+    let month=requestDate().slice(0,7);
+    const visits=(entries=new FormData(form))=>{
+      const dates=[];
+      if (entries.get('mode')==='select') dates.push(...[...daySet].sort());
+      else {
+        const from=entries.get('start'),to=entries.get('end');
+        if (from && to && from>=requestDate() && to<=requestDate(90)) {
+          for(let day=from; day<=to; day=dayAfter(day,1)) dates.push(day);
+        }
+      }
+      return dates.flatMap(date=>entries.getAll('slots').map(slot=>({date,slot})));
     };
-    form.elements.petId.onchange();
+    openEditor('发布照护需求', `
+      ${choices('service','上门服务',serviceName,service)}
+      <fieldset><legend>选择宠物 · 同类可多选</legend><div class="pick pet-picks">
+        ${pets.map((p,i)=>`<label><input type="checkbox" name="petIds" value="${p.id}" data-species="${p.species}" ${i===0?'checked':''}><span>${art(p.species)}${esc(p.name)}</span></label>`).join('')}
+      </div><p id="pet-tip" class="auth-hint" hidden>还没有对应的宠物档案，先到「我的宠物」添加。</p></fieldset>
+      <div class="double">${input('city','服务城市',profile().city,'required maxlength="24" placeholder="例如，深圳"')}${input('area','区县或商圈','','required maxlength="40" placeholder="例如，南山区"')}</div>
+      ${choices('mode','服务日期 · 未来 90 天内',{range:'连续日期',select:'指定日期'},'range')}
+      <div id="visit-range" class="double">${input('start','开始日期',requestDate(),dateRange)}${input('end','结束日期（含）',requestDate(),dateRange)}</div>
+      <div id="visit-picker" hidden></div>
+      ${choices('slots','每天上门时段 · 可多选',slotName,['上午'],true)}
+      ${input('budget','每次上门预算（元，含所选宠物）','50','type="number" required min="1" max="9999" inputmode="numeric"')}
+      <output id="plan-total" aria-live="polite"></output>
+      ${area('note','照护说明','','喂食份量、遛狗习惯等，请勿填写电话、门牌号或密码',500)}`,
+      '发布需求','requests', fields => {
+        if (!fields.has('petIds')) throw new Error('请至少选择一只宠物。');
+        if (!fields.has('slots')) throw new Error('请至少选择一个时段。');
+        const plan=visits(fields);
+        if (!plan.length) throw new Error('请选择服务日期。');
+        return {petIds:fields.getAll('petIds'),service:fields.get('service'),city:fields.get('city'),area:fields.get('area'),
+          visits:plan,budget:Number(fields.get('budget')),note:fields.get('note')};
+      });
+    const start=form.elements.start,end=form.elements.end,picker=$('#visit-picker');
+    function update(event) {
+      if (event?.target===start && start.value && end.value<start.value) end.value=start.value;
+      end.min=start.value || requestDate();
+      const direct = form.elements.mode.value==='select';
+      $('#visit-range').hidden=start.disabled=end.disabled=direct;
+      picker.hidden=!direct;
+      if (direct) picker.innerHTML=monthGrid(month,day=>({
+        selected:daySet.has(day),disabled:day<requestDate() || day>requestDate(90)
+      }),true);
+      const options=[...form.querySelectorAll('[name=petIds]')];
+      const selectedPet=event?.target?.name==='petIds' && event.target.checked ? event.target : null;
+      for (const option of options) {
+        const unavailable=option.dataset.species!=='other' && option.dataset.species!==form.elements.service.value;
+        option.closest('label').hidden=option.disabled=unavailable;
+        if (unavailable || (selectedPet && selectedPet.dataset.species!==option.dataset.species)) option.checked=false;
+      }
+      if (event?.target?.name==='service' && !options.some(o=>o.checked)) {
+        const first=options.find(o=>!o.disabled);
+        if (first) first.checked=true;
+      }
+      $('#pet-tip').hidden=options.some(o=>!o.disabled);
+      const plan=visits(), budget=Number(form.elements.budget.value);
+      $('#plan-total').textContent=plan.length && form.elements.budget.validity.valid ?
+        `${visitDayCount(plan)} 天 · ${plan.length} 次 × ¥${budget}　合计 ¥${budget*plan.length}` : '请选择有效的日期、时段和预算';
+    }
+    picker.onclick=event=>{
+      const btn=event.target.closest('button');
+      if (!btn) return;
+      const day=btn.dataset.day;
+      if (day) daySet.has(day)?daySet.delete(day):daySet.add(day);
+      else month=shiftMonth(month,Number(btn.dataset.month));
+      update();
+    };
+    form.querySelector('.editor-inner').addEventListener('input',update);
+    update();
   }
   function offerEditor(request) {
-    openEditor('申请接单', `<p class="tips">请介绍你的照护经验，避免填写联系方式或详细住址。主人确认后才算接单成功。</p><p><strong>${esc(request.details.petName)} · ${serviceName[request.details.service]}</strong><br>${esc(request.details.city)} · ${esc(request.details.area)} · ${request.details.date} · ${slotName[request.details.slot]} · 预算 ¥${request.details.budget}</p>${area('message','申请留言','','例如你熟悉的宠物类型和照护方式',240,1)}`,
+    const d=request.details;
+    openEditor('申请接单', `<p class="tips">请核对全部上门时段，主人确认后整单生效。请勿填写联系方式或详细住址。</p><p><strong>${esc(d.petName)} · ${serviceName[d.service]}</strong><br>${esc(d.city)} · ${esc(d.area)} · ${planLabel(d)}</p>
+      <p>¥${d.budget}/次 · 总预算 ¥${totalBudget(d)}</p>${planDetails(d)}
+      ${area('message','申请留言','','例如你熟悉的宠物类型和照护方式',240,1)}`,
       '提交接单申请','offers', fields => ({requestId:request.id,message:fields.get('message')}));
   }
   function editSchedule(requestId) {
-    const order=data.order;
-    openEditor('申请改期',`<p>改期需要对方确认，原安排在对方同意前仍然有效。</p><div class="double">${input('newDate','新的服务日期','',`type="date" required min="${requestDate()}" max="${requestDate(90)}"`)}<label>新的时段<select name="newSlot"><option>上午</option><option>下午</option><option>晚上</option></select></label></div>${area('note','改期说明','','可选填写',300)}`,'提交改期申请','requests/reschedule',fields=>({id:requestId,newDate:fields.get('newDate'),newSlot:fields.get('newSlot'),note:fields.get('note')}));
+    const targets=remainingVisits(data.order);
+    openEditor('申请改期',`<p>一次改动一个上门时段。对方同意前，原安排仍然有效。</p>
+      <label>要改期的服务<select name="source" required>${targets.map((v,i)=>`<option value="${i}">${v.date} · ${v.slot}</option>`).join('')}</select></label>
+      <div class="double">${input('newDate','新的服务日期','',`type="date" required min="${requestDate()}" max="${requestDate(90)}"`)}<label>新的时段<select name="newSlot"><option>上午</option><option>下午</option><option>晚上</option></select></label></div>${area('note','改期说明','','可选填写',300)}`,'提交改期申请','requests/reschedule',fields=>{
+        const old=targets[Number(fields.get('source'))];
+        return {id:requestId,oldDate:old.date,oldSlot:old.slot,newDate:fields.get('newDate'),newSlot:fields.get('newSlot'),note:fields.get('note')};
+      });
   }
   const timestamp = seconds => new Date(seconds * 1000).toLocaleString('zh-CN',{
     timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false
@@ -522,6 +682,10 @@ const memberCenter = (() => {
       }
       const n=inbox.items.find(item=>item.id===Number(btn.dataset.notice));
       if (!n) return;
+      if (n.kind==='inquiry' && /^#conversation\/[0-9a-f-]{36}$/.test(n.destination)) {
+        location.hash=n.destination;
+        return;
+      }
       if (!n.readAt) await syncInbox({id:n.id});
       if (serial!==revision) return;
       if (n.requestId) location.hash='#order/'+n.requestId;
@@ -533,6 +697,68 @@ const memberCenter = (() => {
       if (serial===revision) toast(error.message);
     } finally { btn.disabled = false; }
   }
+  const sameVisit=(a,b)=>a.date===b.date && a.slot===b.slot;
+  const remainingVisits=order=>visitList(order.details).filter(v=>!order.checkins?.some(c=>sameVisit(v,c)));
+  function visitProgress(order) {
+    if (!order.details.visits && !order.checkins?.length) return '';
+    const visits=visitList(order.details);
+    if (order.status==='open') return planDetails(order.details);
+    const today=order.today||requestDate();
+    const count=order.checkins?.length||0;
+    const rows=visits.map(v=>{
+      const record=order.checkins?.find(c=>sameVisit(c,v));
+      const late=record && new Date(record.createdAt*1000+8*3600000).toISOString().slice(0,10)>v.date;
+      const due=v.date<=today;
+      const pending=order.reschedule?.oldDate===v.date && order.reschedule?.oldSlot===v.slot;
+      const action=!record && !order.isOwner && chatOpen(order) && due && !pending;
+      const label=record?(late?'已补记':'已打卡'):order.status==='cancelled'?'已取消':pending?'改期中':
+        !due?'待上门':v.date<today?'未打卡':'待打卡';
+      return `<div class="visit-row ${record?'done':due?'due':''}"><div>
+        <strong>${v.date} · ${v.slot}</strong>
+        ${action?`<button class="member-cta" data-action="checkin" data-day="${v.date}" data-slot="${v.slot}">${v.date<today?'补记报告':'服务打卡'}</button>`:
+          `<span>${label}</span>`}</div>
+        ${record?`<p>${esc(record.report)}</p>
+          ${record.hasPhoto?`<img loading="lazy" alt="本次上门照护照片" src="/api/checkin-photo?id=${record.id}">`:''}
+          <small>${late?'补记':'提交'}时间　${timestamp(record.createdAt)}</small>`:''}</div>`;
+    });
+    const firstDue=visits.findIndex(v=>v.date>=today);
+    const before=firstDue<0?rows.length:firstDue;
+    const prior=before>2 ? `<details><summary>此前 ${before} 次上门 · ${before-(order.checkins||[]).filter(c=>c.date<today).length} 次未打卡</summary>${rows.slice(0,before).join('')}</details>` : '';
+    return `<section class="visit-progress">
+      <div class="member-title"><h3>每日服务打卡</h3><b>${count} / ${visits.length} 次</b></div>
+      <progress max="${visits.length}" value="${count}" aria-label="上门打卡进度"></progress>
+      ${prior}${rows.slice(prior?before:0).join('')}
+      ${count===visits.length && order.status==='in_progress'?'<p>已全部打卡，等待主人确认完成。</p>':''}
+    </section>`;
+  }
+  function editCheckin(day,slot) {
+    const id=data.order.id;
+    let jpg='';
+    openEditor(day<data.order.today?'补记照护报告':'服务打卡',`
+      <p class="tips">${day} · ${slot}　${esc(data.order.details.petName)}</p>
+      ${area('report','本次照护报告（必填）','','喂食、换水、遛狗情况和毛孩子的状态',500,1)}
+      <div class="visit-upload"><label class="picker">${icon('plus')}添加照片（可选）<input type="file" id="visit-file" accept="image/jpeg,image/png,image/webp"></label>
+        <button id="visit-remove" class="remove" type="button" hidden>移除照片</button></div>
+      <img id="visit-preview" alt="照护照片预览" hidden>
+      <p class="auth-hint">请在照护结束后提交。系统记录实际提交时间，跨日提交会标注补记。仅订单双方可见，避免拍到门牌或密码。</p>`,
+      '提交打卡','checkins',fields=>({requestId:id,date:day,slot,report:fields.get('report'),photo:jpg}));
+    const picker=$('#visit-file'),preview=$('#visit-preview'),remove=$('#visit-remove'),send=$('#save-member');
+    remove.onclick=()=>{
+      jpg=''; picker.value=''; preview.removeAttribute('src'); preview.hidden=remove.hidden=true;
+    };
+    picker.onchange=async()=>{
+      const file=picker.files[0];
+      if (!file) return;
+      remove.onclick();
+      send.disabled=picker.disabled=true;
+      try {
+        jpg=await thumbnail(file,true);
+        preview.src=jpg;
+        preview.hidden=remove.hidden=false;
+      } catch(err) {if (picker.isConnected) showError(err.message);}
+      finally {send.disabled=picker.disabled=false;}
+    };
+  }
   function summary(order) {
     const d = order.details;
     const owner = order.isOwner;
@@ -540,12 +766,13 @@ const memberCenter = (() => {
         ${statusPill(order.status)}</div>
       <div class="order-hero"><span>${art(d.petSpecies)}</span><div>
         <h2>${esc(d.petName)} · ${serviceName[d.service]}</h2>
-        <p>${d.date}　${d.slot} · ${esc(d.city)} ${esc(d.area)}</p></div><b>¥${d.budget}<small> 预算</small></b></div>
+        <p>${planLabel(d)} · ${esc(d.city)} ${esc(d.area)} · 每次 ¥${Number(d.budget)}</p></div><b>¥${totalBudget(d)}<small> 总预算</small></b></div>
       <dl class="member-details">
         ${info('宠物主人',order.owner + (owner?'（我）':''))}
         ${info('喂养师',order.sitter ? order.sitter + (owner?'':'（我）') : '尚未确认')}
         ${info('照护说明',d.note || '未填写')}${info('订单编号',order.id)}
       </dl>
+      ${visitProgress(order)}
       ${offerList(order)}
       ${orderActions(order,owner,true)}${scheduleActions(order,owner)}`;
   }
@@ -554,19 +781,19 @@ const memberCenter = (() => {
     let html='';
     if (r && order.canRespondReschedule) html+=`<div class="schedule-pending"><strong>待确认改期</strong><p>${r.oldDate} ${r.oldSlot} → ${r.newDate} ${r.newSlot}${r.note?' · '+esc(r.note):''}</p><button class="member-cta" data-action="accept-reschedule" data-request="${order.id}" data-reschedule="${r.id}">同意改期</button><button class="link-edit" data-action="reject-reschedule" data-request="${order.id}" data-reschedule="${r.id}">拒绝</button></div>`;
     else if (r) html+=`<p class="schedule-note">已有改期提议，等待对方确认。</p>`;
-    if (order.canReschedule) html+=`<div class="request-actions schedule-actions"><button class="link-edit" data-action="reschedule" data-request="${order.id}">申请改期</button>${order.events.some(e=>e.own && e.kind==='no_show')?'已提交爽约说明':`<button class="remove" data-action="no-show" data-request="${order.id}">记录爽约</button>`}</div>`;
+    if (order.canReschedule && remainingVisits(order).length) html+=`<div class="request-actions schedule-actions"><button class="link-edit" data-action="reschedule" data-request="${order.id}">申请改期</button>${order.events.some(e=>e.own && e.kind==='no_show')?'已提交爽约说明':`<button class="remove" data-action="no-show" data-request="${order.id}">记录爽约</button>`}</div>`;
     if (!owner && order.status==='matched') html+=`<div class="request-actions"><button class="remove" data-action="withdraw-service" data-request="${order.id}">无法服务，申请退出</button></div>`;
     return html;
   }
   function messageRows(order, rows) {
     return rows.map(m=>`<div class="message ${m.own?'mine':''}">
-      <small>${m.own?'我':esc(order.isOwner?order.sitter:order.owner)}　${timestamp(m.createdAt)}</small>
+      <small>${m.own?'我':esc(order.peer || (order.isOwner?order.sitter:order.owner))}　${timestamp(m.createdAt)}</small>
       <div>${m.photo?`<img src="${esc(m.photo)}" alt="照护照片" loading="lazy">`:''}${m.body?`<p>${esc(m.body)}</p>`:''}</div>
     </div>`).join('');
   }
   function composer(order) {
     if (!chatOpen(order)) return `<p class="chat-note">${order.status==='open' ?
-      '确认一位喂养师后，即可在这里沟通上门安排。' : '订单'+requestStates[order.status]+'，聊天记录仅供查看。'}</p>`;
+      '可在喂养师申请旁点「先聊聊」。确认后，在这里沟通上门安排。' : '订单'+requestStates[order.status]+'，聊天记录仅供查看。'}</p>`;
     return `<form id="chat-form">
       <textarea aria-label="订单消息" maxlength="500" rows="2" placeholder="聊聊上门安排，或分享毛孩子的近况…"></textarea>
       <div id="chat-preview" hidden><img alt="待发送照片"><button type="button" class="remove">移除照片</button></div>
@@ -583,13 +810,14 @@ const memberCenter = (() => {
       ${record.body ? `<p>${esc(record.body)}</p>` : ''}</article>`).join('');
   }
   function recordsSection(order) {
-    const form = order.canAddRecord ? `<form id="record-form" class="record-form">
+    const form = order.canAddRecord && !order.details.visits ? `<form id="record-form" class="record-form">
       <textarea aria-label="服务记录" maxlength="500" rows="2" placeholder="记录喂食、饮水、遛狗情况或毛孩子状态…"></textarea>
       <div id="record-preview" hidden><img alt="待发送记录照片"><button type="button" class="remove">移除照片</button></div>
       <div class="chat-controls"><label class="picker">${icon('plus')}添加照片<input type="file" accept="image/jpeg,image/png,image/webp"></label>
         <button class="member-cta" type="submit">添加记录</button></div>
       <p class="chat-note">服务记录仅订单双方可见，请勿填写电话、门牌号、门锁密码等敏感信息。</p><p id="record-error" role="alert"></p>
     </form>` : order.status==='completed' ? '<p class="chat-note">服务已完成，以下记录仅供双方查看。</p>' : '';
+    if (order.details.visits && !order.records?.length && !order.events?.length) return '<div id="order-records" hidden></div>';
     return `<section class="member-box service-records" id="order-records">${title('服务记录','')}
       <div class="record-list">${recordRows(order) || '<p class="member-empty-text">暂时还没有服务记录。</p>'}</div>${form}<div class="event-list">${(order.events||[]).map(e=>`<p><strong>${e.kind==='cancelled'?'取消':e.kind.startsWith('reschedule')?'改期':e.kind==='no_show'?'爽约':'订单事件'}</strong> · ${esc(e.body)} <time>${timestamp(e.createdAt)}</time></p>`).join('')}</div></section>`;
   }
@@ -632,6 +860,130 @@ const memberCenter = (() => {
         <div id="composer">${composer(order)}</div>
       </section>${recordsSection(order)}${reviewsSection(order)}`;
   }
+  function connectInquiry(chat) {
+    const questions = [
+      ['问档期','你好，想约上门照护，请问这几天还有哪些时段可以接单？'],
+      ['问费用','你好，想了解一下每次服务包含哪些内容，多只宠物怎么收费？'],
+      ['聊照护','我家毛孩子有点怕生，你一般会怎么和它熟悉起来？']
+    ];
+    body.innerHTML=`<section class="member-box chat inquiry">
+      <div class="inquiry-bar"><a href="#notifications" class="link-edit">‹ 消息中心</a>
+        <button class="link-edit" id="refresh-inquiry">刷新</button></div>
+      ${title(esc(chat.peer),'<button class="link-edit" id="pause-inquiry"></button>')}
+      <p class="inquiry-info">下单前咨询 · 聊天不会锁定档期或生成订单</p>
+      <div class="messages" role="log" aria-label="咨询记录" tabindex="0">
+        <button class="link-edit" id="older-inquiry" ${chat.more?'':'hidden'}>查看更早消息</button>
+        <p id="no-messages" ${chat.messages.length?'hidden':''}>${icon('bubble')}还没聊过，先打个招呼吧<br>可以说说日期、片区和宠物的习惯</p>
+        ${messageRows(chat,chat.messages)}
+      </div>
+      <p id="chat-sync" role="status"></p>
+      <form id="chat-form">
+        ${chat.customer?`<div class="inquiry-prompts">${questions.map(([label],i)=>`<button type="button" data-prompt="${i}">${label}</button>`).join('')}</div>`:''}
+        <textarea aria-label="咨询消息" maxlength="500" required rows="2" placeholder="输入想说的话…"></textarea>
+        <div class="chat-controls"><span>仅双方可见 · 文字咨询</span><button class="member-cta" type="submit">发送消息</button></div>
+        <p role="alert" id="chat-error"></p>
+        <p class="chat-note">请勿发送电话、详细门牌或门锁密码，谨防私下转账。</p>
+      </form>
+      <p id="inquiry-off" role="status"></p>
+      ${chat.customer?'<div class="inquiry-next"><a href="#new-request" class="link-edit">发布照护需求 →</a><small>同城匹配的喂养师可见，需另行确认接单。</small></div>':''}
+    </section>`;
+    const log=$('.messages'), form=$('#chat-form'), field=form.querySelector('textarea');
+    const pause=$('#pause-inquiry'), older=$('#older-inquiry'), refresh=$('#refresh-inquiry');
+    const send=form.querySelector('[type=submit]'), error=$('#chat-error'), sync=$('#chat-sync');
+    const active=()=>chat===data?.inquiry && form.isConnected;
+    const address=()=>chat.thread?{thread:chat.thread}:inquiryRoute();
+    let reading=false, writing=false, again=false;
+    function update() {
+      pause.hidden=!chat.thread;
+      pause.textContent=chat.paused?'恢复咨询':'暂停咨询';
+      form.hidden=!chat.available;
+      $('#inquiry-off').textContent=chat.available?'':chat.paused?'你已暂停咨询，恢复后双方才能继续发送。':'当前咨询已暂停，仍可查看历史消息。';
+      if (chat.thread && inquiryRoute()?.target) history.replaceState(null,'','#conversation/'+chat.thread);
+      if (chat.noticeId && !document.hidden) {
+        const id=chat.noticeId;
+        syncInbox({id}).then(()=>{if(chat.noticeId===id)chat.noticeId=null;}).catch(()=>{});
+      }
+    }
+    async function load(earlier=false) {
+      if (!active()) return;
+      if (reading || writing) { if (!earlier) again=true; return; }
+      reading=refresh.disabled=older.disabled=true;
+      const messages=chat.messages;
+      const params=new URLSearchParams(address());
+      if (messages.length) params.set(earlier?'before':'after',earlier?messages[0].id:messages[messages.length-1].id);
+      try {
+        const page=await request('inquiries?'+params);
+        if (!active()) return;
+        const rows=page.messages, height=log.scrollHeight;
+        const atEnd=height-log.scrollTop-log.clientHeight<60;
+        if (earlier || !messages.length) older.hidden=!page.more;
+        if (earlier) {
+          messages.unshift(...rows);
+          $('#no-messages').insertAdjacentHTML('afterend',messageRows(page,rows));
+          log.scrollTop+=log.scrollHeight-height;
+        } else if (rows.length) {
+          messages.push(...rows);
+          $('#no-messages').hidden=true;
+          log.insertAdjacentHTML('beforeend',messageRows(page,rows));
+          if (atEnd || rows.at(-1).own) log.scrollTop=log.scrollHeight;
+          if (params.has('after') && page.more) again=true;
+        }
+        Object.assign(chat,page,{messages,noticeId:page.noticeId || chat.noticeId});
+        sync.textContent='';
+        update();
+      } catch (e) {
+        sync.textContent='暂时无法更新，点击刷新重试。';
+      } finally {
+        reading=refresh.disabled=older.disabled=false;
+        if (again && !writing) { again=false; load(); }
+      }
+    }
+    async function write(payload) {
+      if (!active() || writing) return;
+      writing=pause.disabled=send.disabled=field.disabled=true;
+      error.textContent=sync.textContent='';
+      try {
+        const result=await request('inquiries',payload);
+        if (!active()) return;
+        if (result.thread) {
+          chat.thread=result.thread;
+          field.value='';
+          syncInbox().catch(()=>{});
+        }
+      } catch (e) {
+        if (typeof payload.paused==='boolean') toast(e.message);
+        else error.textContent=e.message;
+      } finally {
+        writing=pause.disabled=send.disabled=field.disabled=false;
+        if (active()) { again=false; load(); }
+      }
+    }
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const value=field.value.trim();
+      if (!value) { error.textContent='请输入咨询内容。'; field.focus(); return; }
+      write({...address(),body:value});
+    };
+    form.querySelectorAll('[data-prompt]').forEach(btn=>btn.onclick=()=>{
+      if (writing) return;
+      const text=questions[btn.dataset.prompt][1];
+      const value=(field.value.trim()?field.value.trim()+'\n':'')+text;
+      if (value.length>field.maxLength) { error.textContent='消息请控制在 500 字以内。'; return; }
+      field.value=value;
+      field.focus();
+    });
+    refresh.onclick=()=>load();
+    older.onclick=()=>load(true);
+    pause.onclick=()=>write({thread:chat.thread,paused:!chat.paused});
+    chat.poll=()=>load();
+    log.scrollTop=log.scrollHeight;
+    update();
+  }
+  function pollInquiry() {
+    if (!document.hidden) data?.inquiry?.poll?.();
+  }
+  setInterval(pollInquiry,5000);
+  document.addEventListener('visibilitychange',pollInquiry);
   function connectChat() {
     const order = data.order;
     const chat = $('#chat-form');
@@ -719,7 +1071,7 @@ const memberCenter = (() => {
       if (order!==(data && data.order) || serial!==revision) return;
       const changed = order.status!==next.status;
       const chatChanged = changed && !(chatOpen(order) && chatOpen(next));
-      const summaryChanged = changed || JSON.stringify(order.offers)!==JSON.stringify(next.offers) ||
+      const summaryChanged = changed || order.today!==next.today || JSON.stringify(order.checkins)!==JSON.stringify(next.checkins) || JSON.stringify(order.offers)!==JSON.stringify(next.offers) ||
         JSON.stringify(order.reschedule)!==JSON.stringify(next.reschedule) || order.events.length!==next.events.length;
       const recordsChanged = JSON.stringify(order.records)!==JSON.stringify(next.records) || JSON.stringify(order.events)!==JSON.stringify(next.events) || order.canAddRecord!==next.canAddRecord;
       const reviewsChanged = JSON.stringify(order.reviews)!==JSON.stringify(next.reviews) || order.canReview!==next.canReview || changed;
@@ -776,7 +1128,9 @@ const memberCenter = (() => {
     const p = profile();
     sidebar.innerHTML = `<div class="member-avatar">${art(p.avatar)}</div><div><strong>${esc(p.nickname)}</strong>
       <small>账号　${esc(user.username)}</small></div>`;
-    if (data.order) {
+    if (data.inquiry) {
+      connectInquiry(data.inquiry);
+    } else if (data.order) {
       body.innerHTML = orderPage(data.order);
       const log = $('.messages');
       log.scrollTop = log.scrollHeight;
@@ -785,6 +1139,7 @@ const memberCenter = (() => {
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (location.hash==='#notifications') body.innerHTML = noticePage();
     else if (location.hash==='#orders') body.innerHTML = boardPage();
+    else if (location.hash==='#calendar') body.innerHTML = calendarPage();
     else if (location.hash==='#history') body.innerHTML = historyPage();
     else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
       location.hash === '#requests' ? requestsPage() : overview();
@@ -800,10 +1155,12 @@ const memberCenter = (() => {
       const id = orderId();
       const notices = inbox;
       const page = location.hash;
+      const consult = inquiryRoute();
       if (boardFilters.date && boardFilters.date < requestDate()) delete boardFilters.date;
       const [model,extra,center,earnings,credit] = await Promise.all([
-        page==='#orders' ? {pets:[]} : request('me'),
-        id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
+        page==='#orders' || consult ? {pets:[]} : request('me'),
+        consult ? request('inquiries?'+new URLSearchParams(consult)) :
+          id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
           page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
         page==='#me' ? request('earnings').catch(() => null) : null,
@@ -816,7 +1173,10 @@ const memberCenter = (() => {
         model.order = extra.order;
         model.notices = notices;
       }
+      else if (consult) model.inquiry=extra;
       else if (extra) model.requests = extra;
+      if (page==='#calendar' && model.application?.status==='approved' && serial===revision)
+        model.calendar=await request('calendar?month='+selectedDay.slice(0,7));
       if (revision !== serial) return;
       data = model;
       draw();
@@ -839,12 +1199,13 @@ const memberCenter = (() => {
     if (panel.open) panel.close();
     root.hidden = !active;
     $('#top').hidden = active;
-    document.title = active ? titles[currentPage()] + ' · 爪邻里' : homeTitle;
+    document.title = active ? (inquiryRoute()?'下单前咨询':titles[currentPage()]) + ' · 爪邻里' : homeTitle;
     document.body.classList.toggle('in-center',active);
     document.body.classList.toggle('in-board',active && location.hash==='#orders');
-    document.body.classList.toggle('in-history',active && location.hash==='#history');
+    document.body.classList.toggle('in-history',active && ['#history','#calendar'].includes(location.hash));
+    document.body.classList.toggle('in-visit',active && Boolean(orderId()));
     if (location.hash!=='#history' && !orderId()) historyFilter='all';
-    document.body.classList.toggle('in-inbox',active && location.hash==='#notifications');
+    document.body.classList.toggle('in-inbox',active && (location.hash==='#notifications' || Boolean(inquiryRoute())));
     if (!active) {
       sidebar.replaceChildren();
       body.replaceChildren();
@@ -854,7 +1215,7 @@ const memberCenter = (() => {
       return;
     }
     document.querySelectorAll('.member-tabs a').forEach(a => {
-      if (a.hash === (orderId() ? '#history' : location.hash)) a.setAttribute('aria-current','page');
+      if (a.hash === (orderId() ? '#history' : inquiryRoute() ? '#notifications' : location.hash)) a.setAttribute('aria-current','page');
       else a.removeAttribute('aria-current');
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1078,11 +1439,11 @@ const memberCenter = (() => {
             row.offerStatus = result.offer?.status || null;
             $('#board-results').innerHTML = boardResults(data.requests);
           }
-        } else if (action === 'requests' || action === 'offers' || action.startsWith('requests/') || action.startsWith('offers/')) {
+        } else if (action === 'requests' || action === 'offers' || action==='calendar' || action==='checkins' || action.startsWith('requests/') || action.startsWith('offers/')) {
           await reload();
         } else draw();
         toast(({profile:'个人资料已保存', pets:'宠物档案已保存', 'pets/remove':'已删除宠物档案',
-          application:'申请已提交，等待审核', 'application/withdraw':'申请已撤回', requests:'照护需求已发布', offers:'接单申请已提交',
+          calendar:'接单档期已保存', checkins:'打卡成功，已通知宠物主人', application:'申请已提交，等待审核', 'application/withdraw':'申请已撤回', requests:'照护需求已发布', offers:'接单申请已提交',
           'requests/cancel':'需求已取消', 'requests/start':'服务已开始', 'requests/complete':'已标记完成',
           'requests/confirm':'已确认喂养师', 'offers/withdraw':'接单申请已撤回'})[action] || '操作已完成');
       } catch (error) {
@@ -1130,6 +1491,16 @@ const memberCenter = (() => {
       case 'edit': return editPet(pet);
       case 'apply': return editApplication();
       case 'create-request': return editRequest();
+      case 'calendar-day':
+        selectedDay=btn.dataset.day;
+        body.innerHTML=calendarPage();
+        return;
+      case 'calendar-month':
+        selectedDay=shiftMonth(selectedDay.slice(0,7),Number(btn.dataset.month))+'-01';
+        return reload();
+      case 'calendar-today': selectedDay=requestDate(); return reload();
+      case 'edit-availability': return editAvailability();
+      case 'checkin': return editCheckin(btn.dataset.day,btn.dataset.slot);
       case 'reset-board-filter': return loadBoard({});
       case 'more-board': return loadBoard(boardFilters,true);
       case 'older-history': return olderHistory(btn);
@@ -1169,6 +1540,7 @@ const memberCenter = (() => {
 
   return {
     session(next) {
+      selectedDay=requestDate();
       boardFilters = {};
       historyFilter = 'all';
       user = next;

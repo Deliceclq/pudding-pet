@@ -21,9 +21,13 @@
 .front-actions a:hover,.join-lane button:hover,.service-lane>*:hover,.local-place:hover{transform:translateY(-3px);box-shadow:0 8px 20px #4d694218}
 .service-lane{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:18px}
 .service-lane>*{justify-content:flex-start;text-align:left;padding:16px 6%;gap:6%;background:white;border-radius:20px;border:1px solid var(--line);font-weight:800;font-size:clamp(16px,1.55vw,20px)}
-.service-mark{width:58px;height:58px;display:grid;place-items:center;border-radius:19px;flex:none;color:#174f40;background:#e8f4e9}
-.service-mark .icon{width:31px;height:31px;stroke-width:1.6}
-.service-mark-cat{background:#dff3ed;color:#147c69}.service-mark-dog{background:#fff0cf;color:#a35a2d}.service-mark-stay{background:#e8e8fa;color:#56599b}.service-mark-cafe{background:#fbe4d8;color:#a84d34}
+.service-mark{--size:clamp(56px,5.5vw,68px);width:var(--size);height:var(--size);display:grid;place-items:center;border-radius:32%;flex:none}
+.service-mark .icon{width:94%;height:94%;stroke:none;pointer-events:none}
+.service-mark-cat{background:#d8f3e7}.service-mark-dog{background:#ffedc8}.service-mark-stay{background:#eae7ff}.service-mark-cafe{background:#ffe2d9}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ .service-mark .icon{transition:transform .2s ease}
+ .service-lane>*:hover .service-mark .icon{transform:rotate(-6deg) scale(1.09)}
+}
 .service-lane small{display:block;font-size:clamp(12px,1vw,14px);color:#65776f;font-weight:400;margin-top:4px}
 .explore-heading,.join-lane{justify-content:space-between;gap:16px;margin:34px 0 16px}
 #discover-title span{font-size:13px;color:var(--dark);font-weight:600;max-width:7em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:10px;background:#e2efe4;padding:4px 9px}
@@ -85,7 +89,7 @@
  .front-actions a{font-size:13px;gap:5px;padding:9px 12px}
  .service-lane{margin-top:14px;gap:6px}
  .service-lane>*{flex-direction:column;background:none;border:none;gap:7px;font-size:14px;padding:3px 0;white-space:nowrap}
- .service-mark{width:58px;height:58px;border-radius:18px}.service-mark .icon{width:31px;height:31px}
+ .service-mark{--size:clamp(55px,16.5vw,70px)}
  .explore-heading{margin:23px 0 12px;gap:10px;flex-wrap:wrap}
  .explore-heading h2{font-size:21px}
  #local-search{width:100%;padding:4px 4px 4px 12px}
