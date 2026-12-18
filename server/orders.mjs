@@ -219,46 +219,59 @@ function decodeReview(value) {
   return review && review.id ? {...review, tags: parse(review.tags)} : null;
 }
 
-async function orderCenter(db, uid, reply) {
+async function orderCenter(db, uid, reply, query) {
+  const offset = cursor(query.get('offset'));
+  const limit = 100;
+  // Count across the full order history, independently of the lists' page size.
+  const totals = await db.prepare(`WITH mine AS (
+      SELECT id, status FROM care_requests WHERE owner_id=?
+      UNION ALL
+      SELECT r.id, r.status FROM care_offers o JOIN care_requests r ON r.id=o.request_id
+        WHERE o.sitter_id=? AND o.status='accepted'
+    )
+    SELECT COUNT(CASE WHEN status='open' THEN 1 END) AS published,
+      COUNT(CASE WHEN status IN ('matched','in_progress') THEN 1 END) AS active,
+      COUNT(CASE WHEN status='completed' THEN 1 END) AS completed,
+      COUNT(CASE WHEN status='completed' AND NOT EXISTS (
+        SELECT 1 FROM care_reviews v WHERE v.request_id=mine.id AND v.reviewer_id=?) THEN 1 END) AS reviewable,
+      COUNT(CASE WHEN status='completed' AND EXISTS (
+        SELECT 1 FROM care_reviews v WHERE v.request_id=mine.id AND v.reviewee_id=? AND v.hidden_at IS NULL) THEN 1 END) AS receivedReviews
+    FROM mine`).bind(uid,uid,uid,uid).first();
+  if (query.get('summary')==='1') return reply({accountId:uid,stats:totals});
+
+  const reviewColumns = `EXISTS(SELECT 1 FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS reviewed,
+    (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+      FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=? AND v.hidden_at IS NULL) AS myReview,
+    (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+      FROM care_reviews v WHERE v.request_id=r.id AND v.reviewee_id=? AND v.hidden_at IS NULL) AS receivedReview`;
   const [owned, assigned] = await db.batch([
     db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
         (SELECT COUNT(*) FROM care_offers o WHERE o.request_id=r.id AND o.status='pending') AS pendingOffers,
-        json_extract(s.details,'$.name') AS sitter,
-        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
-          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS myReview,
-        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
-          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewee_id=?) AS receivedReview
+        json_extract(s.details,'$.name') AS sitter, ${reviewColumns}
       FROM care_requests r
       LEFT JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
       LEFT JOIN sitter_applications s ON s.account_id=o.sitter_id
-      WHERE r.owner_id=? ORDER BY r.updated_at DESC LIMIT 100`).bind(uid,uid,uid),
+      WHERE r.owner_id=? ORDER BY r.updated_at DESC,r.id LIMIT ? OFFSET ?`).bind(uid,uid,uid,uid,limit+1,offset),
     db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
-        ${ownerName} AS owner,
-        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
-          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS myReview,
-        (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
-          FROM care_reviews v WHERE v.request_id=r.id AND v.reviewee_id=?) AS receivedReview
+        ${ownerName} AS owner, ${reviewColumns}
       FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.sitter_id=? AND o.status='accepted'
       JOIN accounts account ON account.id=r.owner_id
       LEFT JOIN member_profiles p ON p.account_id=r.owner_id
       WHERE r.status IN ('matched','in_progress','completed','cancelled')
-      ORDER BY r.updated_at DESC LIMIT 100`).bind(uid,uid,uid)
+      ORDER BY r.updated_at DESC,r.id LIMIT ? OFFSET ?`).bind(uid,uid,uid,uid,limit+1,offset)
   ]);
   const clean = (row, role) => ({
     id: row.id, role, status: row.status, details: parse(row.details),
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     owner: row.owner || null, sitter: row.sitter || null,
-    pendingOffers: Number(row.pendingOffers || 0),
+    pendingOffers: Number(row.pendingOffers || 0), reviewed: Boolean(row.reviewed),
     myReview: decodeReview(row.myReview), receivedReview: decodeReview(row.receivedReview)
   });
-  const published = owned.results.map(row=>clean(row,'owner'));
-  const services = assigned.results.map(row=>clean(row,'sitter'));
-  const completed = [...published.filter(row=>row.status==='completed'), ...services.filter(row=>row.status==='completed')];
-  const active = [...published, ...services].filter(row=>['matched','in_progress'].includes(row.status));
-  const reviewable = completed.filter(row=>!row.myReview).length;
-  return reply({accountId:uid,stats:{published:published.filter(row=>row.status==='open').length,
-    active:active.length,completed:completed.length,reviewable,
-    receivedReviews:completed.filter(row=>row.receivedReview).length},published,services,completed});
+  const more = owned.results.length>limit || assigned.results.length>limit;
+  const published = owned.results.slice(0,limit).map(row=>clean(row,'owner'));
+  const services = assigned.results.slice(0,limit).map(row=>clean(row,'sitter'));
+  const completed = [...published, ...services].filter(row=>row.status==='completed').sort((a,b)=>b.updatedAt-a.updatedAt);
+  return reply({accountId:uid,stats:totals,published,services,completed,more,nextOffset:offset+limit});
 }
 
 const reportCategories = ['service','privacy','safety','review','other'];
@@ -402,33 +415,38 @@ async function notifications(db, uid, query, body, reply) {
   return reply({accountId:uid,...stats.results[0],items,more:rows.results.length>pageSize});
 }
 
-async function listRequests(db, uid, reply, query = new URLSearchParams()) {
+async function listRequests(db, uid, reply, query) {
+  const board = query.get('board') === '1';
+  const offset = board ? integer(Number(query.get('offset') || 0),0,Number.MAX_SAFE_INTEGER,'分页位置') : 0;
   const serviceFilter = query.get('service') || '';
   const areaFilter = (query.get('area') || '').trim();
   const dateFilter = query.get('date') || '';
   const maxBudget = query.get('maxBudget') || '';
   if (serviceFilter && !services.includes(serviceFilter)) throw new Invalid('服务筛选无效。');
-  if (areaFilter.length > 40 || dateFilter && !validDate(dateFilter)) throw new Invalid('接单筛选条件无效。');
+  if (areaFilter.length > 40 || (dateFilter && !validDate(dateFilter))) throw new Invalid('接单筛选条件无效。');
+  if (maxBudget && !/^\d+$/.test(maxBudget)) throw new Invalid('请检查预算上限。');
   const budget = maxBudget ? integer(Number(maxBudget),1,9999,'预算上限') : null;
-  const [owned, offerRows, app, assigned] = await db.batch([
+  const [app, totals, owned, offerRows, assigned] = await db.batch([
+    db.prepare("SELECT status,details FROM sitter_applications WHERE account_id=?").bind(uid),
+    db.prepare(`SELECT COUNT(*) AS openCount, COUNT(DISTINCT owner_id) AS families
+      FROM care_requests WHERE status='open' AND json_extract(details,'$.date')>=date('now','+8 hours')`),
+    ...(board ? [] : [
     db.prepare('SELECT id,details,status,created_at AS createdAt,updated_at AS updatedAt FROM care_requests WHERE owner_id=? ORDER BY created_at DESC LIMIT 50').bind(uid),
     db.prepare(`SELECT ${offerColumns} WHERE o.request_id IN (SELECT id FROM care_requests WHERE owner_id=?) ORDER BY o.created_at`).bind(uid),
-    db.prepare("SELECT details FROM sitter_applications WHERE account_id=? AND status='approved'").bind(uid),
     db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
       o.status AS offerStatus,${ownerName} AS owner,o.message
       FROM care_requests r JOIN care_offers o ON o.request_id=r.id JOIN accounts account ON account.id=r.owner_id LEFT JOIN member_profiles p ON p.account_id=r.owner_id
       WHERE o.sitter_id=? AND o.status='accepted' ORDER BY r.updated_at DESC LIMIT 50`).bind(uid)
+    ])
   ]);
-  const offers = new Map();
-  for (const row of offerRows.results) {
-    if (!offers.has(row.requestId)) offers.set(row.requestId, []);
-    offers.get(row.requestId).push(row);
-  }
   const opportunities = [];
-  const sitter = app.results[0] && parse(app.results[0].details);
+  let matches = 0;
+  const applicationStatus = app.results[0]?.status || null;
+  const sitter = applicationStatus === 'approved' && parse(app.results[0].details);
   if (sitter) {
     const open = await db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
-      o.status AS offerStatus FROM care_requests r LEFT JOIN care_offers o ON r.id=o.request_id AND o.sitter_id=?
+      o.status AS offerStatus, COUNT(*) OVER () AS matches
+      FROM care_requests r LEFT JOIN care_offers o ON r.id=o.request_id AND o.sitter_id=?
       WHERE r.status='open' AND r.owner_id<>? AND json_extract(r.details,'$.city')=?
       AND json_extract(r.details,'$.service') IN (SELECT value FROM json_each(?))
       AND (?='' OR json_extract(r.details,'$.service')=?)
@@ -436,15 +454,24 @@ async function listRequests(db, uid, reply, query = new URLSearchParams()) {
       AND (?='' OR json_extract(r.details,'$.date')=?)
       AND (? IS NULL OR CAST(json_extract(r.details,'$.budget') AS INTEGER)<=?)
       AND json_extract(r.details,'$.date')>=date('now','+8 hours')
-      ORDER BY json_extract(r.details,'$.date') ASC,r.created_at DESC LIMIT 100`).bind(
-      uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,dateFilter,dateFilter,budget,budget).all();
+      ORDER BY json_extract(r.details,'$.date'),r.created_at DESC,r.id LIMIT ? OFFSET ?`).bind(
+      uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,
+      dateFilter,dateFilter,budget,budget,board ? pageSize : 100,offset).all();
+    matches = open.results[0]?.matches || 0;
     for (const row of open.results) {
       const request = cleanRequest(row);
       delete request.details.petId;
       opportunities.push({...request,hasOffer:Boolean(row.offerStatus),offerStatus:row.offerStatus});
     }
   }
-  return reply({ accountId: uid, isSitter: Boolean(sitter), owned: owned.results.map(row => cleanRequest(row, offers.get(row.id) || [])), opportunities,
+  const result = {accountId:uid, isSitter:Boolean(sitter), city:sitter?.city || '', ...totals.results[0], matches, opportunities};
+  if (board) return reply({...result, applicationStatus, more:offset+opportunities.length < matches});
+  const offers = new Map();
+  for (const row of offerRows.results) {
+    if (!offers.has(row.requestId)) offers.set(row.requestId, []);
+    offers.get(row.requestId).push(row);
+  }
+  return reply({ ...result, owned: owned.results.map(row => cleanRequest(row, offers.get(row.id) || [])),
     assigned: assigned.results.map(row => ({...cleanRequest(row), offerStatus:row.offerStatus, owner:row.owner, message:row.message})) });
 }
 
@@ -515,7 +542,7 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (path === '/api/reports') return await report(db,uid,body,reply);
     if (['/api/requests/cancel','/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service'].includes(path))
       return await scheduleEvent(db,uid,body,path.split('/').pop(),reply);
-    if (path === '/api/order-center') return await orderCenter(db,uid,reply);
+    if (path === '/api/order-center') return await orderCenter(db,uid,reply,url.searchParams);
     if (path === '/api/earnings') return await earnings(db,uid,reply);
     if (path === '/api/credit') return await credit(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);

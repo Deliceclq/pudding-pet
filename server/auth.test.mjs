@@ -468,6 +468,11 @@ test('订单举报与管理员处理、评价隐藏和权限隔离', async t => 
   await as(a,'admin/report',{id:reportId,status:'rejected',note:'重复处理'},409);
   await as(a,'admin/review-moderate',{id:review.id,hidden:true,reason:'评价内容需要核实'});
   assert.equal((await as(a,detail)).order.reviews.length,0);
+  const history=await as(a,'order-center');
+  assert.equal(history.completed[0].myReview,null);
+  assert.equal(history.completed[0].reviewed,true);
+  assert.equal(history.stats.reviewable,0);
+  assert.equal((await as(b,'order-center')).completed[0].receivedReview,null);
   await as(a,'admin/review-moderate',{id:review.id,hidden:false,reason:''});
   assert.equal((await as(a,detail)).order.reviews.length,1);
 });
@@ -850,4 +855,85 @@ test('订单中心汇总发布需求、已接服务、完成订单和待评价',
   assert.equal(sitter.stats.reviewable,1);
   assert.equal(sitter.services[0].role,'sitter');
   assert.equal(sitter.services[0].receivedReview.rating,5);
+});
+
+test('大厅区分平台家庭、有效需求和个人匹配，筛选不扩大接单权限', async t=>{
+  const {db,a,b,as,call,fields,id,apply,confirm}=await orderFixture(t);
+  const board='requests?board=1';
+  await call(board,null,401);
+  const add=async changes=>(await as(a,'requests',{...fields,...changes},201)).request.id;
+  const second=await add({date:dayFromNow(3),area:'静安区',budget:80});
+  const other=await add({city:'深圳'});
+  const dog=(await as(a,'pets',{...pet,name:'旺财',species:'dog'},201)).pet;
+  const walk=await add({service:'dog',petId:dog.id,area:'静安区',date:dayFromNow(2)});
+  const ownPet=(await as(b,'pets',pet,201)).pet;
+  await as(b,'requests',{...fields,petId:ownPet.id},201);
+  const expired=await add({});
+  db.prepare("UPDATE care_requests SET details=json_set(details,'$.date',?) WHERE id=?").run(dayFromNow(-1),expired);
+  await as(a,'requests/cancel',{id:await add({})});
+  const visitor=await as(a,board);
+  assert.equal(visitor.isSitter,false);
+  assert.deepEqual(visitor.opportunities,[]);
+  assert.equal(visitor.openCount,5);
+  assert.equal(visitor.families,2);
+  const visible=await as(b,board);
+  assert.equal(visible.matches,3);
+  assert.equal(visible.city,'上海');
+  assert.equal(visible.owned,undefined);
+  assert.equal(visible.assigned,undefined);
+  assert.deepEqual(visible.opportunities.map(r=>r.id),[id,walk,second]);
+  assert.ok(visible.opportunities.every(r=>!r.details.petId && !r.owner && !r.ownerId));
+  const ids=async query=>(await as(b,board+'&'+query)).opportunities.map(r=>r.id);
+  assert.deepEqual(await ids('service=cat&area=徐汇&date='+fields.date+'&maxBudget=50'),[id]);
+  assert.deepEqual(await ids('area=静安'),[walk,second]);
+  assert.deepEqual(await ids('service=dog'),[walk]);
+  assert.deepEqual(await ids('maxBudget=49'),[]);
+  assert.deepEqual(await ids('date='+dayFromNow(3)),[second]);
+  assert.deepEqual(await ids('area=%25'),[]);
+  assert.deepEqual(await ids('city=深圳'),[id,walk,second]);
+  for(const q of ['service=other','date='+dayFromNow(-1),'date='+dayFromNow(91),'area='+'长'.repeat(41),
+    'maxBudget=1.5','maxBudget=0','maxBudget=10000','maxBudget=NaN','offset=-1']) await as(b,board+'&'+q,null,400);
+  db.prepare("UPDATE sitter_applications SET details=json_set(details,'$.services',json_array('cat')) WHERE account_id=?").run(b.user.id);
+  assert.deepEqual(await ids('service=dog'),[]);
+  for(const requestId of [other,expired,walk]) await as(b,'offers',{requestId},409);
+  await apply();
+  assert.equal((await as(b,board)).opportunities[0].offerStatus,'pending');
+  await as(b,'offers/withdraw',{id});
+  assert.equal((await as(b,board)).opportunities[0].hasOffer,false);
+  await confirm(await apply());
+  const after=await as(b,board);
+  assert.equal(after.openCount,4);
+  assert.deepEqual(after.opportunities.map(r=>r.id),[second]);
+  const summary=await as(b,'order-center?summary=1');
+  assert.equal(summary.stats.active,1);
+  assert.equal(summary.stats.published,1);
+  assert.equal(summary.services,undefined);
+});
+
+test('接单大厅先筛选再分页，同日发布的需求不重不漏',async t=>{
+  const {db,a,b,as,fields}=await orderFixture(t);
+  const insert=db.prepare(`INSERT INTO care_requests(id,owner_id,pet_id,details,status,created_at,updated_at)
+    VALUES(?,?,?,?,'open',unixepoch(),unixepoch())`);
+  for(let i=0;i<27;i++) insert.run(crypto.randomUUID(),a.user.id,fields.petId,
+    JSON.stringify({...fields,petName:'小橘',area:i<23?'静安区':'徐汇区'}));
+  const path='requests?board=1&area=静安';
+  const page=await as(b,path),next=await as(b,path+'&offset=20');
+  assert.equal(page.matches,23);
+  assert.equal(page.opportunities.length,20);
+  assert.equal(page.more,true);
+  assert.equal(next.more,false);
+  assert.equal(new Set([...page.opportunities,...next.opportunities].map(r=>r.id)).size,23);
+});
+
+test('超过一百条的订单记录仍可翻页且统计覆盖全部订单',async t=>{
+  const {db,a,as,fields}=await orderFixture(t);
+  const insert=db.prepare(`INSERT INTO care_requests(id,owner_id,pet_id,details,status,created_at,updated_at)
+    VALUES(?,?,?,?,'cancelled',unixepoch(),unixepoch())`);
+  for(let i=0;i<102;i++) insert.run(crypto.randomUUID(),a.user.id,fields.petId,JSON.stringify(fields));
+  const first=await as(a,'order-center');
+  assert.equal(first.more,true);
+  const next=await as(a,'order-center?offset='+first.nextOffset);
+  assert.equal(next.more,false);
+  assert.equal(new Set([...first.published,...next.published].map(r=>r.id)).size,103);
+  assert.equal(first.stats.published,1);
 });

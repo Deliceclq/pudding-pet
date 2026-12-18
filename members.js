@@ -9,7 +9,7 @@ const memberCenter = (() => {
   const homeTitle = document.title;
   const titles = { '#me': '个人中心', '#pets': '我的宠物', '#sitter': '申请成为喂养师' };
   titles['#requests'] = '照护需求';
-  titles['#orders'] = '订单中心';
+  titles['#orders'] = '接单大厅';
   titles['#history'] = '订单记录';
   titles['#notifications'] = '消息中心';
   titles['#order'] = '订单详情';
@@ -34,8 +34,8 @@ const memberCenter = (() => {
   let saving = false;
   let photo = '';
   let photoVersion = 0;
-  let boardFilters = { service: '', date: '', area: '', maxBudget: '' };
-  let boardFilterNotice = '';
+  let boardFilters = {};
+  let historyFilter = 'all';
 
   async function request(path, payload) {
     const owner = user.id;
@@ -159,7 +159,7 @@ const memberCenter = (() => {
     const prompt = {
       pending: '已收到你的申请。审核前可修改或撤回，重新提交后会按新资料审核。',
       rejected: '请根据审核意见修改资料后重新提交。',
-      approved: '申请已通过。前往照护需求，查看同城家庭的接单机会。',
+      approved: '申请已通过。前往接单大厅，查看同城家庭的照护需求。',
       withdrawn: '你已撤回申请，原申请资料已清除，可重新申请。'
     };
     return `<section class="member-box">
@@ -187,7 +187,7 @@ const memberCenter = (() => {
       <p class="privacy-note">通过后，称呼、服务范围、报价、时间与经验会在首页公开。当前不收集身份证件，也未开放在线支付或收入结算。</p>
       <div class="apply-buttons">
         ${s === 'pending' ? '<button class="remove" data-action="withdraw">撤回申请</button>' : ''}
-        ${s === 'approved' ? '<a href="#requests" class="member-cta">查看照护需求</a>' : `<button class="member-cta" data-action="apply">${s === 'pending' ? '修改申请' : a ? '重新申请' : '填写申请'} ${icon('arrow')}</button>`}
+        ${s === 'approved' ? '<a href="#orders" class="member-cta">去接单大厅</a>' : `<button class="member-cta" data-action="apply">${s === 'pending' ? '修改申请' : a ? '重新申请' : '填写申请'} ${icon('arrow')}</button>`}
       </div>
     </section>`;
   }
@@ -245,63 +245,183 @@ const memberCenter = (() => {
       <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${owned.length ? owned.map(r => requestCard(r)).join('') : '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
       ${(data.requests && data.requests.isSitter) ? `<section class="member-box request-section"><div class="member-title"><h2>附近可接的需求</h2></div>${opportunities.length ? opportunities.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">暂时没有匹配的公开需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已确认的服务</h2></div>${assigned.length ? assigned.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">还没有已确认的服务。</p>'}</section>` : `<section class="member-box request-section"><p>想在空闲时间接单？先申请成为喂养师，审核通过后可以看到附近需求。</p><a class="member-cta" href="#sitter">申请成为喂养师</a></section>`}`;
   }
-  function orderCenterPage() {
-    const center = data.orderCenter || {stats:{},published:[],services:[],completed:[]};
-    const stats = center.stats || {};
-    const serviceText = row => row.details.service === 'cat' ? '上门喂猫' : '上门遛狗';
-    const reviewText = review => review ? `<div class="order-review"><span>${'★'.repeat(review.rating)}${'☆'.repeat(5-review.rating)}</span>${review.body ? `<p>${esc(review.body)}</p>` : '<small>仅评分</small>'}</div>` : '';
-    const centerCard = row => `<article class="order-center-row">
-      <div class="request-heading"><div><h3>${esc(row.details.petName)} · ${serviceText(row)}</h3><p>${esc(row.details.city)} · ${esc(row.details.area)} · ${row.details.date} · ${row.details.slot} · 预算 ¥${row.details.budget}</p></div>${statusPill(row.status)}</div>
-      <p class="order-center-role">${row.role==='owner' ? `我发布的需求${row.pendingOffers ? ` · ${row.pendingOffers} 位喂养师申请` : ''}` : `我提供的服务 · ${esc(row.owner || '宠物主人')}`}</p>
-      ${row.receivedReview ? `<div class="received-review"><strong>收到的评价</strong>${reviewText(row.receivedReview)}</div>` : ''}
-      ${row.myReview ? `<div class="received-review"><strong>我的评价</strong>${reviewText(row.myReview)}</div>` : row.status==='completed' ? `<a class="link-edit" href="#order/${row.id}">去评价这次服务 →</a>` : ''}
-      <div class="request-actions"><a class="link-edit" href="#order/${row.id}">查看订单详情 ${icon('arrow')}</a>${row.role==='owner' && row.status==='open' ? `<a class="member-cta" href="#order/${row.id}">查看申请</a>` : ''}</div>
+  function boardPath(filters, offset = 0) {
+    const query = new URLSearchParams({board:'1', ...filters});
+    if (offset) query.set('offset', offset);
+    return 'requests?' + query;
+  }
+
+  function demandCard(row) {
+    const d = row.details;
+    return `<article class="order-center-row demand-row">
+      <div class="demand-icon">${art(d.service)}</div>
+      <div class="demand-detail"><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
+        <p>${esc(d.city)} · ${esc(d.area)}</p>
+        <strong>${esc(d.date)} · ${esc(d.slot)}</strong>
+      </div>
+      <div class="demand-budget"><small>每次预算</small>¥${Number(d.budget)}</div>
+      ${d.note ? `<p class="demand-note">${esc(d.note)}</p>` : ''}
+      ${orderActions(row,false)}
     </article>`;
-    const demandCards = (data.requests?.opportunities || []).map(row => `<article class="order-center-row demand-row">
-      <div class="request-heading"><div><h3>${esc(row.details.petName)} · ${serviceText(row)}</h3><p>${esc(row.details.city)} · ${esc(row.details.area)} · ${row.details.date} · ${row.details.slot}</p></div><b class="demand-budget">¥${row.details.budget}</b></div><p>${esc(row.details.note || '主人暂未补充照护说明')}</p>
-      <div class="request-actions">${row.hasOffer ? statusPill(row.offerStatus,offerStates) : `<button class="member-cta" data-action="offer" data-request="${row.id}">申请接单</button>`}</div></article>`).join('');
-    const published = center.published.map(centerCard).join('');
-    const services = center.services.map(centerCard).join('');
-    const completed = center.completed.map(centerCard).join('');
-    return `<section class="member-box order-center-hero"><div class="member-title"><div><p class="eyebrow">给邻居帮个忙</p><h2>接单大厅</h2><p>按城市、服务和日期查找真实照护需求，申请前先看清预算和说明。</p></div><a class="member-cta" href="#history">我的订单记录</a></div>
-      <div class="order-stat-grid"><a href="#orders"><strong>${Number(stats.published||0)}</strong><span>平台待接需求</span></a><a href="#history"><strong>${Number(stats.active||0)}</strong><span>我的进行中订单</span></a><a href="#history"><strong>${Number(stats.completed||0)}</strong><span>我的已完成</span></a><a href="#history"><strong>${Number(stats.reviewable||0)}</strong><span>我的待评价</span></a></div></section>
-      <section class="member-box request-section order-demand"><div class="member-title"><div><h2>附近待接单</h2><p>只展示与你的城市和已审核服务范围匹配的公开需求。</p></div><a class="link-edit" href="#sitter">成为喂养师 →</a></div>
-        <div class="board-filters" role="group" aria-label="接单筛选"><label>服务<select data-board-filter="service"><option value="" ${boardFilters.service===''?'selected':''}>全部服务</option><option value="cat" ${boardFilters.service==='cat'?'selected':''}>上门喂猫</option><option value="dog" ${boardFilters.service==='dog'?'selected':''}>上门遛狗</option></select></label><label>服务日期<input data-board-filter="date" type="date" min="${requestDate()}" max="${requestDate(90)}" value="${esc(boardFilters.date)}"></label><label>区域<input data-board-filter="area" maxlength="40" placeholder="区县或商圈" value="${esc(boardFilters.area)}"></label><label>预算不高于<input data-board-filter="maxBudget" type="number" min="1" max="9999" placeholder="不限" value="${esc(boardFilters.maxBudget)}"></label><button type="button" class="member-cta" data-action="apply-board-filter">筛选</button></div>
-        <p class="board-filter-status" id="board-filter-status" role="status">${esc(boardFilterNotice)}</p>${demandCards || '<p class="member-empty-text">暂时没有匹配的公开需求。稍后再来看看，或先完善喂养师申请。</p>'}</section>`;
   }
 
-  async function loadBoard() {
-    const controls = [...document.querySelectorAll('[data-board-filter]')];
-    const filters = controls.reduce((result, control) => {
-      result[control.dataset.boardFilter] = control.value.trim();
-      return result;
-    }, { service: '', date: '', area: '', maxBudget: '' });
-    if (filters.maxBudget && (!/^\d+$/.test(filters.maxBudget) || Number(filters.maxBudget) < 1 || Number(filters.maxBudget) > 9999)) {
-      boardFilterNotice = '请输入 1 到 9999 元的预算上限。';
-      draw();
-      return;
+  function boardSummary(board) {
+    return `全平台 <b>${board.families}</b> 个宠物家庭 · <b>${board.openCount}</b> 条待接需求`;
+  }
+
+  function boardResults(board) {
+    const cards = board.opportunities.map(demandCard).join('');
+    return (cards || `<div class="board-empty"><h3>暂时没有匹配的需求</h3>
+      <p>${Object.keys(boardFilters).length ? '试试重置筛选，看看其他日期和区域。' : '有同城家庭发布匹配的需求后，会显示在这里。'}</p></div>`) +
+      (board.more ? '<button type="button" class="link-edit more" data-action="more-board">加载更多需求</button>' : '');
+  }
+
+  function boardStatus(board) {
+    return `匹配 ${board.matches} 条需求 · 服务日期从近到远`;
+  }
+
+  function boardPage() {
+    const board = data.requests;
+    const stats = data.orderCenter.stats;
+    const f = boardFilters;
+    const hero = `<section class="member-box order-center-hero">
+      <div class="member-title"><h2>接单大厅</h2><a href="#history">我的订单记录 ${icon('arrow')}</a></div>
+      <p id="board-summary">${boardSummary(board)}</p>
+      <div class="order-stat-grid">
+        ${[['active','进行中'],['completed','已完成'],['reviewable','待评价']].map(([key,label])=>
+          `<a href="#history" data-history="${key}"><strong>${stats[key]}</strong><span>${label}</span></a>`).join('')}
+      </div></section>`;
+    if (!board.isSitter) {
+      const pending = board.applicationStatus === 'pending';
+      return hero + `<section class="member-box board-join">
+        <img src="./images/friends.svg" width="174" alt="">
+        <div><h2>${pending ? '喂养师申请审核中' : '有空帮邻居照顾猫狗吗？'}</h2>
+        <p>通过喂养师审核后，就能查看同城家庭的需求、服务时间和预算，选择合适的订单留言申请。</p>
+        <a class="member-cta" href="#sitter">${pending ? '查看审核进度' : '申请成为喂养师'} ${icon('arrow')}</a></div></section>`;
     }
-    boardFilters = filters;
-    boardFilterNotice = '正在查找匹配的公开需求…';
-    draw();
-    const query = new URLSearchParams();
-    Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
+    return hero + `<section class="member-box order-demand">
+      <div class="member-title"><h2>${esc(board.city)} · 同城待接单</h2>
+        <button class="link-edit" data-action="reset-board-filter" type="button">重置筛选</button></div>
+      <form class="board-filters" id="board-filters" aria-label="接单筛选">
+        <label>服务类型<select data-board-filter="service" name="service">
+          <option value="">全部服务</option>
+          ${Object.entries(serviceName).map(([id,name])=>`<option value="${id}" ${f.service===id?'selected':''}>${name}</option>`).join('')}
+        </select></label>
+        <label>服务日期<input data-board-filter="date" name="date" type="date" min="${requestDate()}" max="${requestDate(90)}" value="${esc(f.date)}"></label>
+        <label>区域<input data-board-filter="area" name="area" maxlength="40" placeholder="区县或商圈" value="${esc(f.area)}"></label>
+        <label>预算上限（元）<input data-board-filter="maxBudget" name="maxBudget" type="number" inputmode="numeric" min="1" max="9999" placeholder="不限" value="${esc(f.maxBudget)}"></label>
+        <button type="submit" class="member-cta" data-action="apply-board-filter">筛选</button>
+      </form>
+      <p class="board-filter-status" id="board-filter-status" role="status">${boardStatus(board)}</p>
+      <div id="board-results">${boardResults(board)}</div>
+    </section>`;
+  }
+
+  async function loadBoard(filters, more = false) {
+    const controls = $('#board-filters');
+    if (!controls || controls.hasAttribute('aria-busy') || saving) return;
+    const serial = revision;
+    const previous = data.requests.opportunities;
+    const status = $('#board-filter-status');
+    const results = $('#board-results');
+    const buttons = [...body.querySelectorAll('.order-demand button,.board-filters input,.board-filters select')];
+    controls.setAttribute('aria-busy','true');
+    buttons.forEach(el=>el.disabled=true);
+    status.textContent = '正在查找需求…';
     try {
-      const result = await request('requests' + (query.toString() ? '?' + query.toString() : ''));
-      if (!data || location.hash !== '#orders') return;
-      data.requests = result;
-      boardFilterNotice = `已找到 ${(result.opportunities || []).length} 条匹配需求`;
-      draw();
+      const board = await request(boardPath(filters, more ? previous.length : 0));
+      if (revision !== serial || location.hash !== '#orders') return;
+      if (!board.isSitter) return reload();
+      if (more && !board.opportunities.length) return reload();
+      if (more) {
+        const ids = new Set(previous.map(row=>row.id));
+        board.opportunities = previous.concat(board.opportunities.filter(row=>!ids.has(row.id)));
+      }
+      boardFilters = filters;
+      data.requests = board;
+      for (const field of controls.querySelectorAll('[data-board-filter]')) field.value = filters[field.name] || '';
+      $('#board-summary').innerHTML = boardSummary(board);
+      status.textContent = boardStatus(board);
+      results.innerHTML = boardResults(board);
     } catch (error) {
-      boardFilterNotice = error.message || '筛选失败，请稍后再试。';
-      draw();
+      if (revision === serial) status.textContent = error.message + ' 仍显示上次结果。';
+    } finally {
+      buttons.forEach(el=>el.disabled=false);
+      controls.removeAttribute('aria-busy');
     }
   }
 
+  function reviewText(label, review) {
+    if (!review) return '';
+    return `<div class="order-review"><strong>${label}</strong>
+      <span aria-label="${review.rating} 星">${'★'.repeat(review.rating)}${'☆'.repeat(5-review.rating)}</span>
+      ${review.tags?.length ? `<p>${review.tags.map(esc).join(' · ')}</p>` : ''}
+      ${review.body ? `<p>${esc(review.body)}</p>` : ''}</div>`;
+  }
+
+  function historyCard(row) {
+    const d = row.details;
+    const owner = row.role==='owner';
+    const counterpart = owner ? row.sitter : row.owner;
+    const reviewable = row.status==='completed' && !row.reviewed && !row.myReview;
+    const action = reviewable ? '去评价这次服务' : owner && row.pendingOffers && row.status==='open' ?
+      `查看 ${row.pendingOffers} 位喂养师的申请` : '查看订单详情';
+    return `<article class="order-center-row">
+      <div class="request-heading"><div><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
+        <p>${esc(d.city)} · ${esc(d.area)} · ${esc(d.date)} · ${esc(d.slot)} · 预算 ¥${Number(d.budget)}</p></div>
+        ${statusPill(row.status)}</div>
+      <p class="order-center-role">${owner?'我发布的需求':'我提供的服务'}${counterpart?' · '+esc(counterpart):''}</p>
+      ${reviewText('收到的评价',row.receivedReview)}${reviewText('我的评价',row.myReview)}
+      <div class="request-actions"><a class="link-edit" href="#order/${row.id}">${action} ${icon('arrow')}</a></div>
+    </article>`;
+  }
+
+  const historyLabels = {all:'全部',active:'进行中',completed:'已完成',reviewable:'待评价'};
   function historyPage() {
-    const center = data.orderCenter || {published:[],services:[],completed:[]};
-    const card = row => `<article class="order-center-row"><div class="request-heading"><div><h3>${esc(row.details.petName)} · ${row.details.service==='cat'?'上门喂猫':'上门遛狗'}</h3><p>${esc(row.details.city)} · ${esc(row.details.area)} · ${row.details.date} · ${row.details.slot} · 预算 ¥${row.details.budget}</p></div>${statusPill(row.status)}</div><p class="order-center-role">${row.role==='owner'?'我发布的需求':'我提供的服务'}${row.owner?' · '+esc(row.owner):''}</p>${row.myReview?`<div class="order-review"><strong>我的评价</strong><span>${'★'.repeat(row.myReview.rating)}${'☆'.repeat(5-row.myReview.rating)}</span>${row.myReview.body?`<p>${esc(row.myReview.body)}</p>`:''}</div>`:row.status==='completed'?`<a class="link-edit" href="#order/${row.id}">去评价这次服务 →</a>`:''}<div class="request-actions"><a class="link-edit" href="#order/${row.id}">查看订单详情 ${icon('arrow')}</a></div></article>`;
-    return `<section class="member-box order-center-hero"><div class="member-title"><div><p class="eyebrow">我的服务轨迹</p><h2>订单记录</h2></div><a class="member-cta" href="#orders">去接单大厅</a></div><p>这里汇总你发布的需求、已确认的服务、完成记录和评价。</p></section><section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${center.published.map(card).join('')||'<p class="member-empty-text">还没有发布照护需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已接的服务</h2></div>${center.services.map(card).join('')||'<p class="member-empty-text">还没有确认的接单服务。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>已完成与评价</h2></div>${center.completed.map(card).join('')||'<p class="member-empty-text">完成服务后，评价会集中显示在这里。</p>'}</section>`;
+    const center = data.orderCenter;
+    const section = (name,rows)=>rows.length ? `<section class="member-box request-section">
+      ${title(name)}${rows.map(historyCard).join('')}</section>` : '';
+    const active = row=>['matched','in_progress'].includes(row.status);
+    const include = row=>historyFilter==='all' ? row.status!=='completed' : active(row);
+    const sections = [];
+    if (['all','active'].includes(historyFilter)) {
+      sections.push(section('我发布的需求',center.published.filter(include)));
+      sections.push(section('我已接的服务',center.services.filter(include)));
+    }
+    if (historyFilter!=='active') {
+      const pending = historyFilter==='reviewable';
+      sections.push(section(pending?'待评价':'已完成与评价',
+        center.completed.filter(row=>!pending || (!row.reviewed && !row.myReview))));
+    }
+    const empty = {all:'还没有订单记录。',active:'目前没有进行中的服务。',completed:'还没有已完成的订单。',reviewable:'目前没有待评价的订单。'};
+    return `<section class="member-box order-center-hero">
+      ${title('订单记录','<a href="#orders">去接单大厅 '+icon('arrow')+'</a>')}
+      <div class="inbox-filters history-filters" role="group" aria-label="订单状态">
+        ${Object.entries(historyLabels).map(([id,label])=>`<button data-action="filter-history" data-history="${id}" aria-pressed="${id===historyFilter}">${label}</button>`).join('')}
+      </div></section>${sections.join('') || `<section class="member-box"><p>${empty[historyFilter]}</p>
+        <a class="link-edit" href="#new-request">发布照护需求 ${icon('arrow')}</a></section>`}
+      ${center.more ? '<button class="link-edit more" data-action="older-history">加载更早的订单</button>' : ''}`;
+  }
+
+  async function olderHistory(button) {
+    const serial = revision;
+    const center = data.orderCenter;
+    if (center.loading) return;
+    center.loading = button.disabled = true;
+    try {
+      const page = await request('order-center?offset='+center.nextOffset);
+      if (serial !== revision || location.hash !== '#history') return;
+      for (const key of ['published','services','completed']) {
+        const ids = new Set(center[key].map(row=>row.id));
+        center[key].push(...page[key].filter(row=>!ids.has(row.id)));
+      }
+      center.completed.sort((a,b)=>b.updatedAt-a.updatedAt);
+      center.more = page.more;
+      center.nextOffset = page.nextOffset;
+      body.innerHTML = historyPage();
+    } catch (error) {
+      if (serial === revision) toast(error.message);
+    } finally { center.loading = button.disabled = false; }
   }
 
   function editRequest() {
@@ -326,7 +446,7 @@ const memberCenter = (() => {
     form.elements.petId.onchange();
   }
   function offerEditor(request) {
-    openEditor('申请接单', `<p class="tips">向宠物家庭介绍你的照护经验，不要填写联系方式或详细住址。</p><p><strong>${esc(request.details.petName)} · ${serviceName[request.details.service]}</strong><br>${esc(request.details.city)} · ${esc(request.details.area)} · ${request.details.date} · ${slotName[request.details.slot]}</p>${area('message','申请留言','','例如你熟悉的宠物类型和照护方式',240,1)}`,
+    openEditor('申请接单', `<p class="tips">请介绍你的照护经验，避免填写联系方式或详细住址。主人确认后才算接单成功。</p><p><strong>${esc(request.details.petName)} · ${serviceName[request.details.service]}</strong><br>${esc(request.details.city)} · ${esc(request.details.area)} · ${request.details.date} · ${slotName[request.details.slot]} · 预算 ¥${request.details.budget}</p>${area('message','申请留言','','例如你熟悉的宠物类型和照护方式',240,1)}`,
       '提交接单申请','offers', fields => ({requestId:request.id,message:fields.get('message')}));
   }
   function editSchedule(requestId) {
@@ -416,7 +536,7 @@ const memberCenter = (() => {
   function summary(order) {
     const d = order.details;
     const owner = order.isOwner;
-    return `<div class="order-heading"><a href="#requests" class="link-edit">${icon('arrow')}照护需求</a>
+    return `<div class="order-heading"><a href="#history" class="link-edit">${icon('arrow')}订单记录</a>
         ${statusPill(order.status)}</div>
       <div class="order-hero"><span>${art(d.petSpecies)}</span><div>
         <h2>${esc(d.petName)} · ${serviceName[d.service]}</h2>
@@ -664,7 +784,7 @@ const memberCenter = (() => {
       connectRecordsReviews();
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (location.hash==='#notifications') body.innerHTML = noticePage();
-    else if (location.hash==='#orders') body.innerHTML = orderCenterPage();
+    else if (location.hash==='#orders') body.innerHTML = boardPage();
     else if (location.hash==='#history') body.innerHTML = historyPage();
     else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
       location.hash === '#requests' ? requestsPage() : overview();
@@ -679,16 +799,16 @@ const memberCenter = (() => {
     try {
       const id = orderId();
       const notices = inbox;
-      const boardQuery = location.hash === '#orders' ? Object.entries(boardFilters)
-        .filter(([, value]) => value).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&') : '';
+      const page = location.hash;
+      if (boardFilters.date && boardFilters.date < requestDate()) delete boardFilters.date;
       const [model,extra,center,earnings,credit] = await Promise.all([
-        request('me'),
-        id ? request('request-detail?id='+id) : (location.hash==='#requests' || location.hash==='#orders') ? request('requests' + (boardQuery ? '?' + boardQuery : '')) : null,
-        (location.hash==='#orders' || location.hash==='#history') ? request('order-center') : null,
-        request('earnings').catch(() => null),
-        location.hash==='#me' ? request('credit').catch(() => null) : null
+        page==='#orders' ? {pets:[]} : request('me'),
+        id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
+          page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : null,
+        page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
+        page==='#me' ? request('earnings').catch(() => null) : null,
+        page==='#me' ? request('credit').catch(() => null) : null
       ]);
-      if (location.hash==='#notifications') await syncInbox();
       model.earnings = earnings;
       model.credit = credit;
       model.orderCenter = center;
@@ -721,6 +841,9 @@ const memberCenter = (() => {
     $('#top').hidden = active;
     document.title = active ? titles[currentPage()] + ' · 爪邻里' : homeTitle;
     document.body.classList.toggle('in-center',active);
+    document.body.classList.toggle('in-board',active && location.hash==='#orders');
+    document.body.classList.toggle('in-history',active && location.hash==='#history');
+    if (location.hash!=='#history' && !orderId()) historyFilter='all';
     document.body.classList.toggle('in-inbox',active && location.hash==='#notifications');
     if (!active) {
       sidebar.replaceChildren();
@@ -731,7 +854,7 @@ const memberCenter = (() => {
       return;
     }
     document.querySelectorAll('.member-tabs a').forEach(a => {
-      if (a.hash === (orderId() ? '#requests' : location.hash)) a.setAttribute('aria-current','page');
+      if (a.hash === (orderId() ? '#history' : location.hash)) a.setAttribute('aria-current','page');
       else a.removeAttribute('aria-current');
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -947,7 +1070,15 @@ const memberCenter = (() => {
         if (result.profile) data.profile = result.profile;
         if (result.application) data.application = result.application;
         editor.close();
-        if (action === 'requests' || action === 'offers' || action.startsWith('requests/') || action.startsWith('offers/')) {
+        if (location.hash==='#orders' && (action==='offers' || action==='offers/withdraw')) {
+          const row = data.requests.opportunities.find(r=>r.id===(result.offer?.requestId || result.id));
+          if (!row) await reload();
+          else {
+            row.hasOffer = action==='offers';
+            row.offerStatus = result.offer?.status || null;
+            $('#board-results').innerHTML = boardResults(data.requests);
+          }
+        } else if (action === 'requests' || action === 'offers' || action.startsWith('requests/') || action.startsWith('offers/')) {
           await reload();
         } else draw();
         toast(({profile:'个人资料已保存', pets:'宠物档案已保存', 'pets/remove':'已删除宠物档案',
@@ -974,7 +1105,18 @@ const memberCenter = (() => {
     form.replaceChildren();
     form.onsubmit = null;
   });
+  body.addEventListener('submit', event => {
+    if (event.target.id !== 'board-filters') return;
+    event.preventDefault();
+    const filters = {};
+    for (const [name, value] of new FormData(event.target)) {
+      if (value.trim()) filters[name] = value.trim();
+    }
+    loadBoard(filters);
+  });
   body.addEventListener('click', event => {
+    const link = event.target.closest('a[href="#history"]');
+    if (link) historyFilter = link.dataset.history || 'all';
     const share=event.target.closest('[data-share]');
     if (share) return window.neighborhood.submitShare(share,request,()=>refreshOrder('manual'),toast);
     const btn = event.target.closest('[data-action]');
@@ -988,7 +1130,14 @@ const memberCenter = (() => {
       case 'edit': return editPet(pet);
       case 'apply': return editApplication();
       case 'create-request': return editRequest();
-      case 'apply-board-filter': return loadBoard();
+      case 'reset-board-filter': return loadBoard({});
+      case 'more-board': return loadBoard(boardFilters,true);
+      case 'older-history': return olderHistory(btn);
+      case 'filter-history':
+        historyFilter = btn.dataset.history;
+        body.innerHTML = historyPage();
+        body.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+        return;
       case 'filter-notices':
       case 'read-notice':
       case 'read-all':
@@ -1020,6 +1169,8 @@ const memberCenter = (() => {
 
   return {
     session(next) {
+      boardFilters = {};
+      historyFilter = 'all';
       user = next;
       inboxVersion++;
       category='all';
