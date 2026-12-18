@@ -402,7 +402,14 @@ async function notifications(db, uid, query, body, reply) {
   return reply({accountId:uid,...stats.results[0],items,more:rows.results.length>pageSize});
 }
 
-async function listRequests(db, uid, reply) {
+async function listRequests(db, uid, reply, query = new URLSearchParams()) {
+  const serviceFilter = query.get('service') || '';
+  const areaFilter = (query.get('area') || '').trim();
+  const dateFilter = query.get('date') || '';
+  const maxBudget = query.get('maxBudget') || '';
+  if (serviceFilter && !services.includes(serviceFilter)) throw new Invalid('服务筛选无效。');
+  if (areaFilter.length > 40 || dateFilter && !validDate(dateFilter)) throw new Invalid('接单筛选条件无效。');
+  const budget = maxBudget ? integer(Number(maxBudget),1,9999,'预算上限') : null;
   const [owned, offerRows, app, assigned] = await db.batch([
     db.prepare('SELECT id,details,status,created_at AS createdAt,updated_at AS updatedAt FROM care_requests WHERE owner_id=? ORDER BY created_at DESC LIMIT 50').bind(uid),
     db.prepare(`SELECT ${offerColumns} WHERE o.request_id IN (SELECT id FROM care_requests WHERE owner_id=?) ORDER BY o.created_at`).bind(uid),
@@ -424,8 +431,13 @@ async function listRequests(db, uid, reply) {
       o.status AS offerStatus FROM care_requests r LEFT JOIN care_offers o ON r.id=o.request_id AND o.sitter_id=?
       WHERE r.status='open' AND r.owner_id<>? AND json_extract(r.details,'$.city')=?
       AND json_extract(r.details,'$.service') IN (SELECT value FROM json_each(?))
+      AND (?='' OR json_extract(r.details,'$.service')=?)
+      AND (?='' OR instr(lower(json_extract(r.details,'$.area')),lower(?))>0)
+      AND (?='' OR json_extract(r.details,'$.date')=?)
+      AND (? IS NULL OR CAST(json_extract(r.details,'$.budget') AS INTEGER)<=?)
       AND json_extract(r.details,'$.date')>=date('now','+8 hours')
-      ORDER BY r.created_at DESC LIMIT 50`).bind(uid,uid,sitter.city,JSON.stringify(sitter.services)).all();
+      ORDER BY json_extract(r.details,'$.date') ASC,r.created_at DESC LIMIT 100`).bind(
+      uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,dateFilter,dateFilter,budget,budget).all();
     for (const row of open.results) {
       const request = cleanRequest(row);
       delete request.details.petId;
@@ -507,7 +519,7 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (path === '/api/earnings') return await earnings(db,uid,reply);
     if (path === '/api/credit') return await credit(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
-    if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply);
+    if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply,url.searchParams);
     if (path === '/api/offers') return await offer(db,uid,body,reply);
     return await updateRequest(db,uid,body,path.split('/').pop(),reply);
   } catch (error) {

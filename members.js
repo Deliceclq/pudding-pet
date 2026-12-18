@@ -10,6 +10,7 @@ const memberCenter = (() => {
   const titles = { '#me': '个人中心', '#pets': '我的宠物', '#sitter': '申请成为喂养师' };
   titles['#requests'] = '照护需求';
   titles['#orders'] = '订单中心';
+  titles['#history'] = '订单记录';
   titles['#notifications'] = '消息中心';
   titles['#order'] = '订单详情';
   const memberPage = () => location.hash==='#new-request' || Boolean(orderId()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
@@ -33,6 +34,8 @@ const memberCenter = (() => {
   let saving = false;
   let photo = '';
   let photoVersion = 0;
+  let boardFilters = { service: '', date: '', area: '', maxBudget: '' };
+  let boardFilterNotice = '';
 
   async function request(path, payload) {
     const owner = user.id;
@@ -260,12 +263,45 @@ const memberCenter = (() => {
     const published = center.published.map(centerCard).join('');
     const services = center.services.map(centerCard).join('');
     const completed = center.completed.map(centerCard).join('');
-    return `<section class="member-box order-center-hero"><div class="member-title"><div><p class="eyebrow">邻里照护记录</p><h2>订单中心</h2></div><a class="member-cta" href="#requests">发布新需求</a></div>
-      <div class="order-stat-grid"><a href="#orders"><strong>${Number(stats.published||0)}</strong><span>待接单需求</span></a><a href="#orders"><strong>${Number(stats.active||0)}</strong><span>进行中订单</span></a><a href="#orders"><strong>${Number(stats.completed||0)}</strong><span>已完成订单</span></a><a href="#orders"><strong>${Number(stats.reviewable||0)}</strong><span>待评价</span></a></div></section>
-      <section class="member-box request-section order-demand"><div class="member-title"><div><h2>附近待接单</h2><p>审核通过的喂养师可以直接申请，先沟通再确认。</p></div><a class="link-edit" href="#sitter">成为喂养师 →</a></div>${demandCards || '<p class="member-empty-text">暂时没有匹配的公开需求。通过喂养师审核后，这里会显示同城订单。</p>'}</section>
-      <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2><span class="member-status">${published ? '有记录' : '0 条'}</span></div>${published || '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
-      <section class="member-box request-section"><div class="member-title"><h2>我已接的服务</h2><span class="member-status">${services ? '有记录' : '0 条'}</span></div>${services || '<p class="member-empty-text">还没有确认的接单服务。</p>'}</section>
-      <section class="member-box request-section"><div class="member-title"><h2>已完成与评价</h2><span class="member-status">${completed ? '有记录' : '0 条'}</span></div>${completed || '<p class="member-empty-text">完成服务后，评价和服务记录会集中显示在这里。</p>'}</section>`;
+    return `<section class="member-box order-center-hero"><div class="member-title"><div><p class="eyebrow">给邻居帮个忙</p><h2>接单大厅</h2><p>按城市、服务和日期查找真实照护需求，申请前先看清预算和说明。</p></div><a class="member-cta" href="#history">我的订单记录</a></div>
+      <div class="order-stat-grid"><a href="#orders"><strong>${Number(stats.published||0)}</strong><span>平台待接需求</span></a><a href="#history"><strong>${Number(stats.active||0)}</strong><span>我的进行中订单</span></a><a href="#history"><strong>${Number(stats.completed||0)}</strong><span>我的已完成</span></a><a href="#history"><strong>${Number(stats.reviewable||0)}</strong><span>我的待评价</span></a></div></section>
+      <section class="member-box request-section order-demand"><div class="member-title"><div><h2>附近待接单</h2><p>只展示与你的城市和已审核服务范围匹配的公开需求。</p></div><a class="link-edit" href="#sitter">成为喂养师 →</a></div>
+        <div class="board-filters" role="group" aria-label="接单筛选"><label>服务<select data-board-filter="service"><option value="" ${boardFilters.service===''?'selected':''}>全部服务</option><option value="cat" ${boardFilters.service==='cat'?'selected':''}>上门喂猫</option><option value="dog" ${boardFilters.service==='dog'?'selected':''}>上门遛狗</option></select></label><label>服务日期<input data-board-filter="date" type="date" min="${requestDate()}" max="${requestDate(90)}" value="${esc(boardFilters.date)}"></label><label>区域<input data-board-filter="area" maxlength="40" placeholder="区县或商圈" value="${esc(boardFilters.area)}"></label><label>预算不高于<input data-board-filter="maxBudget" type="number" min="1" max="9999" placeholder="不限" value="${esc(boardFilters.maxBudget)}"></label><button type="button" class="member-cta" data-action="apply-board-filter">筛选</button></div>
+        <p class="board-filter-status" id="board-filter-status" role="status">${esc(boardFilterNotice)}</p>${demandCards || '<p class="member-empty-text">暂时没有匹配的公开需求。稍后再来看看，或先完善喂养师申请。</p>'}</section>`;
+  }
+
+  async function loadBoard() {
+    const controls = [...document.querySelectorAll('[data-board-filter]')];
+    const filters = controls.reduce((result, control) => {
+      result[control.dataset.boardFilter] = control.value.trim();
+      return result;
+    }, { service: '', date: '', area: '', maxBudget: '' });
+    if (filters.maxBudget && (!/^\d+$/.test(filters.maxBudget) || Number(filters.maxBudget) < 1 || Number(filters.maxBudget) > 9999)) {
+      boardFilterNotice = '请输入 1 到 9999 元的预算上限。';
+      draw();
+      return;
+    }
+    boardFilters = filters;
+    boardFilterNotice = '正在查找匹配的公开需求…';
+    draw();
+    const query = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => { if (value) query.set(key, value); });
+    try {
+      const result = await request('requests' + (query.toString() ? '?' + query.toString() : ''));
+      if (!data || location.hash !== '#orders') return;
+      data.requests = result;
+      boardFilterNotice = `已找到 ${(result.opportunities || []).length} 条匹配需求`;
+      draw();
+    } catch (error) {
+      boardFilterNotice = error.message || '筛选失败，请稍后再试。';
+      draw();
+    }
+  }
+
+  function historyPage() {
+    const center = data.orderCenter || {published:[],services:[],completed:[]};
+    const card = row => `<article class="order-center-row"><div class="request-heading"><div><h3>${esc(row.details.petName)} · ${row.details.service==='cat'?'上门喂猫':'上门遛狗'}</h3><p>${esc(row.details.city)} · ${esc(row.details.area)} · ${row.details.date} · ${row.details.slot} · 预算 ¥${row.details.budget}</p></div>${statusPill(row.status)}</div><p class="order-center-role">${row.role==='owner'?'我发布的需求':'我提供的服务'}${row.owner?' · '+esc(row.owner):''}</p>${row.myReview?`<div class="order-review"><strong>我的评价</strong><span>${'★'.repeat(row.myReview.rating)}${'☆'.repeat(5-row.myReview.rating)}</span>${row.myReview.body?`<p>${esc(row.myReview.body)}</p>`:''}</div>`:row.status==='completed'?`<a class="link-edit" href="#order/${row.id}">去评价这次服务 →</a>`:''}<div class="request-actions"><a class="link-edit" href="#order/${row.id}">查看订单详情 ${icon('arrow')}</a></div></article>`;
+    return `<section class="member-box order-center-hero"><div class="member-title"><div><p class="eyebrow">我的服务轨迹</p><h2>订单记录</h2></div><a class="member-cta" href="#orders">去接单大厅</a></div><p>这里汇总你发布的需求、已确认的服务、完成记录和评价。</p></section><section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${center.published.map(card).join('')||'<p class="member-empty-text">还没有发布照护需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已接的服务</h2></div>${center.services.map(card).join('')||'<p class="member-empty-text">还没有确认的接单服务。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>已完成与评价</h2></div>${center.completed.map(card).join('')||'<p class="member-empty-text">完成服务后，评价会集中显示在这里。</p>'}</section>`;
   }
 
   function editRequest() {
@@ -629,6 +665,7 @@ const memberCenter = (() => {
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (location.hash==='#notifications') body.innerHTML = noticePage();
     else if (location.hash==='#orders') body.innerHTML = orderCenterPage();
+    else if (location.hash==='#history') body.innerHTML = historyPage();
     else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
       location.hash === '#requests' ? requestsPage() : overview();
     badges();
@@ -642,14 +679,16 @@ const memberCenter = (() => {
     try {
       const id = orderId();
       const notices = inbox;
+      const boardQuery = location.hash === '#orders' ? Object.entries(boardFilters)
+        .filter(([, value]) => value).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&') : '';
       const [model,extra,center,earnings,credit] = await Promise.all([
         request('me'),
-        id ? request('request-detail?id='+id) : (location.hash==='#requests' || location.hash==='#orders') ? request('requests') : null,
-        location.hash==='#orders' ? request('order-center') : null,
+        id ? request('request-detail?id='+id) : (location.hash==='#requests' || location.hash==='#orders') ? request('requests' + (boardQuery ? '?' + boardQuery : '')) : null,
+        (location.hash==='#orders' || location.hash==='#history') ? request('order-center') : null,
         request('earnings').catch(() => null),
-        location.hash==='#me' ? request('credit').catch(() => null) : null,
-        location.hash==='#notifications' ? syncInbox() : null
+        location.hash==='#me' ? request('credit').catch(() => null) : null
       ]);
+      if (location.hash==='#notifications') await syncInbox();
       model.earnings = earnings;
       model.credit = credit;
       model.orderCenter = center;
@@ -949,6 +988,7 @@ const memberCenter = (() => {
       case 'edit': return editPet(pet);
       case 'apply': return editApplication();
       case 'create-request': return editRequest();
+      case 'apply-board-filter': return loadBoard();
       case 'filter-notices':
       case 'read-notice':
       case 'read-all':
