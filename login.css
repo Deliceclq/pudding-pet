@@ -1,0 +1,28 @@
+:root { color:#203940; background:#f7faf9; font:15px/1.55 "PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; min-height:100dvh; background:linear-gradient(145deg,#f1fcf8,#fff8ed); }
+button,input { font:inherit; color:inherit; }
+button,a { -webkit-tap-highlight-color:transparent; }
+button { cursor:pointer; border:0; }
+.login-shell { width:min(440px,calc(100% - 32px)); margin:0 auto; padding:clamp(28px,8vh,72px) 0 32px; }
+.login-brand { display:flex; align-items:center; justify-content:center; gap:10px; color:#027f7d; font-size:24px; font-weight:900; text-decoration:none; margin-bottom:24px; }
+.login-brand img { width:52px; height:52px; }
+.login-card { background:#fff; border:1px solid #e4ecec; border-radius:24px; box-shadow:0 16px 50px #275d5914; padding:28px; }
+.login-heading h1 { margin:0; font-size:24px; }
+.login-heading p,.login-hint { color:#61747b; font-size:13px; line-height:1.7; }
+.login-heading p { margin:7px 0 22px; }
+.login-tabs { display:flex; gap:4px; padding:4px; background:#edf6f5; border-radius:14px; margin-bottom:22px; }
+.login-tabs button { flex:1; min-height:42px; color:#50666b; background:transparent; border-radius:11px; }
+.login-tabs button[aria-pressed=true] { color:#027f7d; background:#fff; font-weight:700; box-shadow:0 2px 6px #193d4214; }
+label { display:block; margin:14px 0 6px; font-weight:600; font-size:14px; }
+input { width:100%; min-height:48px; padding:11px 13px; border:1px solid #dae6e5; border-radius:12px; background:#fbfdfd; outline:0; }
+input:focus { border-color:#12aaa5; box-shadow:0 0 0 3px #d6f3ef; }
+.password-row { position:relative; }
+.password-row input { padding-right:64px; }
+#login-reveal { position:absolute; top:0; right:0; height:100%; padding:0 14px; color:#027f7d; background:transparent; }
+.login-submit { width:100%; min-height:48px; margin-top:22px; border-radius:24px; background:#078985; color:#fff; font-weight:700; }
+.login-submit:disabled { opacity:.6; cursor:wait; }
+#login-error:not(:empty) { margin:14px 0 0; padding:10px 12px; border-radius:10px; background:#fff0f4; color:#a12c45; font-size:14px; }
+.login-hint { margin:16px 0 8px; }
+.back-home { display:block; color:#027f7d; text-align:center; font-size:14px; padding:8px; }
+@media (max-width:430px) { .login-shell { width:calc(100% - 24px); padding-top:24px; } .login-card { padding:22px 18px; border-radius:20px; } .login-brand { font-size:21px; margin-bottom:18px; } }

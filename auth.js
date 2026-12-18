@@ -9,7 +9,7 @@
   const liveSite = 'https://pudding-pet.pudding-pet.workers.dev/';
   if (location.hostname.endsWith('.github.io') || location.protocol === 'file:') {
     account.removeAttribute('aria-haspopup');
-    account.href = liveSite + '#login';
+    account.href = liveSite + 'login.html';
     account.setAttribute('aria-label','打开登录页');
     document.querySelectorAll('.member-links a').forEach(a => { a.href = liveSite + a.hash; });
     if (memberPage() || location.hash === '#login') location.replace(liveSite + location.hash);

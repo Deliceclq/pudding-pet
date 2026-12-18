@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7faf9">
+  <meta name="description" content="登录布丁宠物，管理宠物档案、照护需求和服务提醒。">
+  <title>登录布丁宠物</title>
+  <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./login.css?v=1">
+  <script defer src="./login.js?v=1"></script>
+</head>
+<body>
+  <main class="login-shell">
+    <a class="login-brand" href="./"><img src="./images/logo.svg" width="52" height="52" alt="">布丁宠物</a>
+    <section class="login-card" aria-labelledby="login-title">
+      <div class="login-heading">
+        <div><h1 id="login-title">登录布丁宠物</h1><p>管理宠物档案，发布照护需求和查看服务提醒。</p></div>
+      </div>
+      <div class="login-tabs" role="group" aria-label="账号操作">
+        <button type="button" data-mode="login" aria-pressed="true">账号登录</button>
+        <button type="button" data-mode="register" aria-pressed="false">注册账号</button>
+      </div>
+      <form id="login-form" novalidate>
+        <label for="login-username">账号</label>
+        <input id="login-username" name="username" autocomplete="username" enterkeyhint="next" autocorrect="off" autocapitalize="none" spellcheck="false" required maxlength="24" placeholder="3–24 个汉字、字母、数字或下划线">
+        <label for="login-password">密码</label>
+        <div class="password-row">
+          <input type="password" id="login-password" name="password" autocomplete="current-password" enterkeyhint="go" required placeholder="请输入密码">
+          <button type="button" id="login-reveal" aria-pressed="false">显示</button>
+        </div>
+        <div id="login-confirm-wrap" hidden>
+          <label for="login-confirm">确认密码</label>
+          <input type="password" id="login-confirm" name="confirm" autocomplete="new-password" required disabled placeholder="请再次输入密码">
+        </div>
+        <p id="login-error" role="alert" aria-live="polite"></p>
+        <button class="login-submit" type="submit" id="login-submit">登录</button>
+      </form>
+      <p class="login-hint">需允许本站使用 Cookie。密码为 10–128 个字符，暂不支持自助找回。</p>
+      <a class="back-home" id="back-home" href="./">返回首页</a>
+    </section>
+  </main>
+</body>
+</html>
