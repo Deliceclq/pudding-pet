@@ -102,7 +102,7 @@
     offline = false;
     user = next;
     get('admin-link').hidden = !(user && user.isAdmin);
-    account.href = user ? '#me' : '#login';
+    account.href = user ? '#me' : 'https://pudding-pet.pudding-pet.workers.dev/login.html';
     account.querySelector('span').textContent = user ? '个人中心' : '登录';
     if (user) account.removeAttribute('aria-haspopup');
     else account.setAttribute('aria-haspopup','dialog');
@@ -210,17 +210,11 @@
     if (!user && memberPage()) location.hash = '#top';
   });
   account.onclick = event => {
+    if (!user) return;
     event.preventDefault();
     if (busy) return;
-    if (user) {
-      if (location.hash === '#me') memberCenter.reload();
-      else location.hash = '#me';
-      return;
-    }
-    display();
-    if (!dialog.open) dialog.showModal();
-    if (!form.hidden && !input.value) input.focus();
-    if (offline) refresh();
+    if (location.hash === '#me') memberCenter.reload();
+    else location.hash = '#me';
   };
   if (channel) channel.onmessage = () => refresh();
   window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
