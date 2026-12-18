@@ -9,11 +9,11 @@ const memberCenter = (() => {
   const homeTitle = document.title;
   const titles = { '#me': '个人中心', '#pets': '我的宠物', '#sitter': '申请成为喂养师' };
   titles['#requests'] = '照护需求';
-  titles['#notifications'] = '服务提醒';
+  titles['#notifications'] = '消息中心';
   titles['#order'] = '订单详情';
-  const memberPage = () => currentPage()==='#order' ? Boolean(orderId()) : Object.prototype.hasOwnProperty.call(titles,location.hash);
+  const memberPage = () => location.hash==='#new-request' || Boolean(orderId()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
   const species = { cat: '猫咪', dog: '狗狗', other: '其他' };
-  const avatars = { cat: '猫咪', dog: '狗狗', paw: '爪印', logo: '布丁' };
+  const avatars = { cat: '猫咪', dog: '狗狗', paw: '爪印', logo: '爪邻里' };
   const statuses = { pending: '待审核', approved: '已通过', rejected: '未通过', withdrawn: '已撤回' };
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c =>
     ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
@@ -237,7 +237,7 @@ const memberCenter = (() => {
     const add = '<button class="member-cta" data-action="create-request">发布照护需求</button>';
     return `<section class="member-box requests-intro">${title('照护需求',add)}
       <p>发布后，同城提供对应服务的喂养师可以申请。确认人选后，就能在订单详情中沟通。</p>
-      <a href="#notifications" class="link-edit">服务提醒 <b class="notice-count" data-unread hidden></b> ${icon('arrow')}</a></section>
+      <a href="#notifications" class="link-edit">消息中心 <b class="notice-count" data-unread hidden></b> ${icon('arrow')}</a></section>
       <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${owned.length ? owned.map(r => requestCard(r)).join('') : '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
       ${(data.requests && data.requests.isSitter) ? `<section class="member-box request-section"><div class="member-title"><h2>附近可接的需求</h2></div>${opportunities.length ? opportunities.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">暂时没有匹配的公开需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已确认的服务</h2></div>${assigned.length ? assigned.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">还没有已确认的服务。</p>'}</section>` : `<section class="member-box request-section"><p>想在空闲时间接单？先申请成为喂养师，审核通过后可以看到附近需求。</p><a class="member-cta" href="#sitter">申请成为喂养师</a></section>`}`;
   }
@@ -276,13 +276,15 @@ const memberCenter = (() => {
   const orderId = () => (/^#order\/([0-9a-f-]{36})$/.exec(location.hash) || [])[1];
   const currentPage = () => orderId() ? '#order' : location.hash;
   const chatOpen = order => ['matched','in_progress'].includes(order.status);
+  const categories={all:'全部',chat:'聊天',orders:'订单',system:'系统'};
+  let category='all';
   let inbox = null;
   let inboxVersion = 0;
 
   function badges() {
     const unread = inbox && inbox.unread || 0;
     $('#notice-link').hidden = !user;
-    $('#notice-link').setAttribute('aria-label','服务提醒，' + unread + ' 条未读');
+    $('#notice-link').setAttribute('aria-label','消息中心，' + unread + ' 条未读');
     document.querySelectorAll('[data-unread]').forEach(el=>{
       el.hidden = !unread;
       el.textContent = unread > 99 ? '99+' : unread;
@@ -290,16 +292,18 @@ const memberCenter = (() => {
   }
   function noticePage() {
     const items = inbox.items.map(n=>`
-      <button data-action="read-notice" data-notice="${n.id}" data-request="${n.requestId}" class="${n.readAt?'':'unread'}">
-        <span class="notice-icon">${icon(n.kind==='message'?'bubble':'calendar')}</span>
+      <button data-action="read-notice" data-notice="${n.id}" data-request="${esc(n.requestId)}" class="${n.readAt?'':'unread'}">
+        <span class="notice-icon">${icon(n.category==='chat'?'bubble':n.category==='system'?'bell':'calendar')}</span>
         <span><strong>${esc(n.title)}</strong>${n.readAt?'':'<em>未读</em>'}<small>${esc(n.body)}</small></span>
         <time>${timestamp(n.createdAt)}</time>
       </button>`).join('');
     return `<section class="member-box inbox">
-      ${title('服务提醒',inbox.unread ? '<button class="link-edit" data-action="read-all">全部标为已读</button>' : '')}
-      <p>服务前一天（北京时间）开始提醒。当日确认的订单会立即提醒。</p>
-      <div class="notice-list">${items || '<div class="member-empty"><img src="./images/friends.svg" alt="" width="170"><h3>暂时没有提醒</h3><p>接单申请、订单进度和新消息都会出现在这里。</p><a class="link-edit" href="#requests">查看照护需求</a></div>'}</div>
-      ${inbox.more?'<button class="link-edit more" data-action="older-notices">查看更多提醒</button>':''}
+      ${title('消息中心',inbox.unread ? '<button class="link-edit" data-action="read-all">全部标为已读</button>' : '')}
+      <div class="inbox-filters" role="group" aria-label="消息分类">${Object.entries(categories).map(([key,label])=>
+        `<button data-action="filter-notices" data-filter="${key}" aria-pressed="${key===category}">${label}</button>`).join('')}</div>
+      <p>${inbox.unread?'共 '+inbox.unread+' 条未读 · ':''}上门服务和家庭预约会在前一天开始提醒。</p>
+      <div class="notice-list">${items || '<div class="member-empty"><img src="./images/friends.svg" alt="" width="170"><h3>暂时没有消息</h3><p>接单申请、订单进度和新消息都会出现在这里。</p><a class="link-edit" href="#requests">查看照护需求</a></div>'}</div>
+      ${inbox.more?'<button class="link-edit more" data-action="older-notices">查看更多消息</button>':''}
       <p id="notice-sync" role="status"></p>
     </section>`;
   }
@@ -308,10 +312,12 @@ const memberCenter = (() => {
     const last = inbox && inbox.items[inbox.items.length-1];
     const path = older ? 'notifications?before='+last.id+'&time='+last.createdAt :
       payload ? 'notifications/read' : 'notifications';
-    const result = await request(path,payload);
+    const selected=location.hash==='#notifications'?category:'all';
+    const result = await request(path+(selected==='all'?'':(path.includes('?')?'&':'?')+'category='+selected),payload);
+    result.category=selected;
     if (serial !== inboxVersion) return;
     if (older) result.items = inbox.items.concat(result.items);
-    const changed = !inbox || inbox.unread !== result.unread ||
+    const changed = !inbox || inbox.category!==selected || inbox.unread !== result.unread ||
       JSON.stringify(inbox.items.slice(0,20))!==JSON.stringify(result.items.slice(0,20));
     if (changed || older || payload) inbox = result;
     if ($('#notice-sync')) $('#notice-sync').textContent = '';
@@ -322,12 +328,24 @@ const memberCenter = (() => {
     const serial = revision;
     btn.disabled = true;
     try {
+      if (btn.dataset.action==='filter-notices') {
+        category=btn.dataset.filter;
+        await syncInbox();
+        return;
+      }
       if (btn.dataset.action==='older-notices') return await syncInbox(null,true);
       if (btn.dataset.action==='read-all') {
         return await syncInbox({all:true,through:inbox.through,asOf:inbox.asOf});
       }
-      if (btn.classList.contains('unread')) syncInbox({id:Number(btn.dataset.notice)}).catch(()=>{});
-      if (serial===revision) location.hash='#order/'+btn.dataset.request;
+      const n=inbox.items.find(item=>item.id===Number(btn.dataset.notice));
+      if (!n) return;
+      if (!n.readAt) await syncInbox({id:n.id});
+      if (serial!==revision) return;
+      if (n.requestId) location.hash='#order/'+n.requestId;
+      else if (/^homes#(mine|safety|chat\/[0-9a-f-]{36})$/.test(n.destination)) {
+        const target=n.destination==='homes#mine' && n.booking ? '#mine/'+n.booking : n.destination.slice(5);
+        location.assign('./homes.html'+target);
+      } else if (/^#(sitter|order\/[0-9a-f-]{36})$/.test(n.destination)) location.hash=n.destination;
     } catch (error) {
       if (serial===revision) toast(error.message);
     } finally { btn.disabled = false; }
@@ -396,7 +414,8 @@ const memberCenter = (() => {
     return (order.reviews || []).map(review => `<article class="review-row">
       <div><strong>${review.own?'我的评价':review.role+'的评价'}</strong><span class="review-stars">${'★'.repeat(review.rating)}${'☆'.repeat(5-review.rating)}</span><time>${timestamp(review.createdAt)}</time></div>
       ${review.tags && review.tags.length ? `<p class="review-tags">${review.tags.map(tag=>`<span>${esc(tag)}</span>`).join('')}</p>` : ''}
-      ${review.body ? `<p>${esc(review.body)}</p>` : ''}<button class="link-edit report-link" data-action="report-review" data-review="${review.id}" data-request="${order.id}">举报评价</button></article>`).join('');
+      ${review.body ? `<p>${esc(review.body)}</p>` : ''}${review.own && order.isOwner && review.body ? window.neighborhood?.shareButton('care',review)||'' : ''}
+      <button class="link-edit report-link" data-action="report-review" data-review="${review.id}" data-request="${order.id}">举报评价</button></article>`).join('');
   }
   function ratingText(c) {
     return c.reviewCount ? `${c.reviewCount} 条评价 · 平均 ${Number(c.avgRating).toFixed(2)} 分` : '暂无评价';
@@ -411,7 +430,7 @@ const memberCenter = (() => {
       <h3>评价${esc(order.revieweeRole || '本次服务')}</h3>
       <fieldset><legend>服务评分</legend><div class="rating-pick">${[1,2,3,4,5].map(n=>`<label><input type="radio" name="rating" value="${n}" ${n===5?'checked':''}><span>${n} 星</span></label>`).join('')}</div></fieldset>
       <fieldset><legend>选择标签（最多 3 个）</legend><div class="tag-pick">${tags.map(tag=>`<label><input type="checkbox" name="tags" value="${esc(tag)}"><span>${esc(tag)}</span></label>`).join('')}</div></fieldset>
-      <textarea name="body" maxlength="500" rows="3" placeholder="说说这次服务的感受（可选）"></textarea>
+      <textarea name="body" maxlength="500" rows="3" placeholder="文字默认不公开，可在提交后申请匿名展示"></textarea>
       <button class="member-cta" type="submit">提交评价</button><p id="review-error" role="alert"></p>
     </form>` : order.status==='completed' ? '<p class="chat-note">你已完成本订单评价，评价提交后暂不支持删除。</p>' : '<p class="chat-note">订单完成后，双方都可以评价本次服务。</p>';
     return `<section class="member-box reviews" id="order-reviews">${title('双方评价','')}
@@ -612,26 +631,33 @@ const memberCenter = (() => {
       if (revision !== serial) return;
       data = model;
       draw();
+      if(createOnLoad){createOnLoad=false;editRequest();}
     } catch (err) {
       if (revision === serial) body.innerHTML = `<div class="member-box"><p role="alert">${esc(err.message)}</p>
         <button class="member-cta" data-action="reload">重新加载</button></div>`;
     }
   }
 
+  let createOnLoad=false;
   function route() {
     const active = Boolean(user && memberPage());
+    if (active && location.hash==='#new-request') {
+      history.replaceState(null,'','#requests');
+      createOnLoad=true;
+    } else createOnLoad=false;
     revision++;
     if (editor.open) editor.close();
     if (panel.open) panel.close();
     root.hidden = !active;
     $('#top').hidden = active;
-    document.title = active ? titles[currentPage()] + ' · 布丁宠物' : homeTitle;
+    document.title = active ? titles[currentPage()] + ' · 爪邻里' : homeTitle;
     document.body.classList.toggle('in-center',active);
+    document.body.classList.toggle('in-inbox',active && location.hash==='#notifications');
     if (!active) {
       sidebar.replaceChildren();
       body.replaceChildren();
       data = null;
-      if (location.hash === '#sitters') $('#sitters').scrollIntoView();
+      if (['#sitters','#discover'].includes(location.hash)) $(location.hash).scrollIntoView();
       else if (location.hash === '#top') window.scrollTo({ top: 0, behavior: 'instant' });
       return;
     }
@@ -722,7 +748,7 @@ const memberCenter = (() => {
         <p>照片将裁为方形并压缩后保存。</p></div>
       </div>
       ${choices('species','宠物类型',species,pet.species || 'cat')}
-      ${input('name','宠物名字 *',pet.name,'required maxlength="20" placeholder="例如，布丁"')}
+      ${input('name','宠物名字 *',pet.name,'required maxlength="20" placeholder="例如，橘子"')}
       <div class="double">
         ${input('breed','品种',pet.breed,'maxlength="30" placeholder="例如，英短"')}
         ${input('weight','体重（kg）',pet.weight,'type="number" min="0.01" max="200" step="0.01" inputmode="decimal"')}
@@ -880,6 +906,8 @@ const memberCenter = (() => {
     form.onsubmit = null;
   });
   body.addEventListener('click', event => {
+    const share=event.target.closest('[data-share]');
+    if (share) return window.neighborhood.submitShare(share,request,()=>refreshOrder('manual'),toast);
     const btn = event.target.closest('[data-action]');
     if (!btn || saving) return;
     const pet = data && data.pets[btn.dataset.index];
@@ -891,6 +919,7 @@ const memberCenter = (() => {
       case 'edit': return editPet(pet);
       case 'apply': return editApplication();
       case 'create-request': return editRequest();
+      case 'filter-notices':
       case 'read-notice':
       case 'read-all':
       case 'older-notices': return noticeAction(btn);
@@ -923,6 +952,7 @@ const memberCenter = (() => {
     session(next) {
       user = next;
       inboxVersion++;
+      category='all';
       inbox = null;
       badges();
       if (user && location.hash!=='#notifications') syncInbox().catch(()=>{});

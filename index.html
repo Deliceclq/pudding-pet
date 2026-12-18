@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
   <meta name="description" content="找同城喂养师、家庭寄宿和家庭猫咖，按时间预约上门喂养或到访撸猫。">
-  <title>布丁宠物 · 上门喂养、家庭寄宿与去我家撸猫</title>
+  <title>爪邻里 · 上门喂养、家庭寄宿与去我家撸猫</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./home.css?v=9">
-  <link rel="stylesheet" href="./members.css?v=9">
-  <script defer src="./home.js?v=8"></script>
-  <script defer src="./members.js?v=10"></script>
-  <script defer src="./auth.js?v=8"></script>
+  <link rel="stylesheet" href="./home.css?v=18">
+  <link rel="stylesheet" href="./members.css?v=18">
+  <link rel="stylesheet" href="./front.css?v=18">
+  <link rel="stylesheet" href="./neighborhood.css?v=18">
+  <script defer src="./neighborhood.js?v=18"></script>
+  <script defer src="./home.js?v=18"></script>
+  <script defer src="./members.js?v=18"></script>
+  <script defer src="./auth.js?v=18"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -48,52 +51,71 @@
   </svg>
   <header class="top">
     <div class="wrap bar">
-      <a class="brand" href="#top" aria-label="布丁宠物首页">
+      <a class="brand" href="#top" aria-label="爪邻里首页">
         <img src="./images/logo.svg" width="46" height="46" alt="">
-        布丁宠物
+        爪邻里
       </a>
       <button class="city" id="city" aria-haspopup="dialog"><svg class="icon"><use href="#pin"/></svg><span>上海</span><svg class="icon small"><use href="#down"/></svg></button>
       <nav aria-label="首页导航">
-        <a href="#top" aria-current="page">首页</a>
+        <a href="#top" data-tab="home" aria-current="page">首页</a>
+        <a href="#discover" data-tab="discover">发现</a>
         <a href="#sitters">找喂养师</a>
         <button id="guide">服务指南</button>
+        <button data-publish aria-haspopup="dialog">＋ 发布</button>
       </nav>
       <div class="account-actions">
-        <a href="#notifications" id="notice-link" aria-label="服务提醒" title="服务提醒" hidden><svg class="icon"><use href="#bell"/></svg><b class="notice-count" data-unread hidden></b></a>
+        <a href="#notifications" id="notice-link" aria-label="消息中心" title="消息中心" hidden><svg class="icon"><use href="#bell"/></svg><b class="notice-count" data-unread hidden></b></a>
         <button class="saved" id="saved" aria-haspopup="dialog"><svg class="icon"><use href="#heart"/></svg><span>我的收藏</span><b hidden>0</b></button>
         <a id="account" href="https://pudding-pet.pudding-pet.workers.dev/login.html" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#person"/></svg><span>登录</span></a>
       </div>
     </div>
   </header>
   <main id="top" class="wrap">
-    <section class="hero" aria-labelledby="title">
-      <div class="intro">
-        <div class="rubric"><svg class="icon"><use href="#paw"/></svg> 布丁上门喂养</div>
-        <h1 id="title">上门喂猫<span>，</span>陪伴遛狗</h1>
-        <p>出门在外，也能让毛孩子安心待在熟悉的家。</p>
-        <div class="choices">
-          <button data-kind="cat"><svg class="icon face"><use href="#cat"/></svg>上门喂猫<svg class="icon"><use href="#arrow"/></svg></button>
-          <button data-kind="dog"><svg class="icon face"><use href="#pup"/></svg>上门遛狗<svg class="icon"><use href="#arrow"/></svg></button>
+    <section class="hero front-hero" aria-labelledby="title">
+      <div class="front-banner">
+        <div class="front-copy">
+          <span class="front-tag"><svg class="icon"><use href="#paw"/></svg> 同城宠物互助社区</span>
+          <h1 id="title">给毛孩子<span>找个好邻居</span></h1>
+          <p>出门有人照看，闲时有猫狗作伴。</p>
+          <div class="front-actions">
+            <a href="#new-request">发布照护需求 <span>↗</span></a>
+            <a href="#sitter">我想接单 <span>→</span></a>
+          </div>
         </div>
+        <img src="./images/neighbors.svg" width="600" height="320" alt="橘猫和小狗从邻里的阳台探出脑袋" fetchpriority="high">
       </div>
-      <svg class="trail paw-a icon" aria-hidden="true"><use href="#paw"/></svg>
-      <svg class="trail paw-b icon" aria-hidden="true"><use href="#paw"/></svg>
-      <img class="friends" src="./images/friends.svg" alt="一只橘猫和一只戴红领巾的柯基趴在窗台上" width="670" height="338" fetchpriority="high">
+      <div class="service-lane" aria-label="宠物服务">
+        <button data-kind="cat"><img src="./images/kitten.jpg" alt=""><span>上门喂猫<small>添粮换水，陪玩铲屎</small></span></button>
+        <button data-kind="dog"><img src="./images/walk.jpg" alt=""><span>上门遛狗<small>出门撒欢，回家擦爪</small></span></button>
+        <a href="./homes.html#stay"><img src="./images/sleep.jpg" alt=""><span>家庭寄宿<small>住进有爱的临时小家</small></span></a>
+        <a href="./homes.html#cafe"><img src="./images/ginger.jpg" alt=""><span>去我家撸猫<small>喝咖啡，和猫交朋友</small></span></a>
+      </div>
     </section>
-    <div class="home-doors" aria-label="家庭寄宿与猫咖">
-      <a class="stay-door" href="./homes.html#stay"><strong>家庭寄宿 <span>↗</span></strong>
-        <span>给毛孩子找个度假小窝</span><img src="./images/stay-pup.svg" alt=""></a>
-      <a class="cafe-door" href="./homes.html#cafe"><strong>去我家撸猫 <span>↗</span></strong>
-        <span>喝咖啡、玩桌游，认识猫朋友</span><img src="./images/coffee-cat.svg" alt=""></a>
-    </div>
-    <div class="member-links">
-      <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
-      <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
-      <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>申请成为喂养师<svg class="icon small"><use href="#arrow"/></svg></a>
-    </div>
+    <section id="discover" aria-labelledby="discover-title">
+      <div class="explore-heading">
+        <h2 id="discover-title">发现邻里<span></span></h2>
+        <form id="local-search" role="search">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg>
+          <input type="search" maxlength="40" placeholder="搜区域、名字或服务" aria-label="搜索同城家庭和喂养师">
+          <button type="submit">搜索</button>
+        </form>
+      </div>
+      <div id="local-status" role="status"></div>
+      <div id="local-homes"></div>
+      <div class="member-links">
+        <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
+        <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
+        <a href="./homes.html#mine">我的预约</a>
+        <a href="./homes.html#safety">安全中心</a>
+      </div>
+    </section>
+    <section id="neighbor-notes" aria-labelledby="notes-title">
+      <div><h2 id="notes-title">邻里评价</h2><small>来自已完成的订单</small></div>
+      <div id="review-feed">正在读取评价…</div>
+    </section>
     <section id="sitters" aria-labelledby="list-title">
       <div class="section-head">
-        <h2 id="list-title"><svg class="icon"><use href="#paw"/></svg>推荐喂养师</h2>
+        <h2 id="list-title"><svg class="icon"><use href="#paw"/></svg>同城喂养师</h2>
         <span class="notice">演示数据</span>
         <button id="steps">如何预约<svg class="icon small"><use href="#down"/></svg></button>
       </div>
@@ -118,6 +140,10 @@
       <div class="grid" id="cards"></div>
       <noscript>请开启 JavaScript 查看喂养师资料和演示档期。</noscript>
     </section>
+    <section class="join-lane">
+      <div><h2>把空闲时间留给毛孩子</h2><p>自己选时间和服务范围，审核通过后就能申请接单。</p></div>
+      <button data-publish aria-haspopup="dialog">加入爪邻里 →</button>
+    </section>
   </main>
   <main id="member" class="wrap" hidden>
     <div class="member-top">
@@ -132,7 +158,7 @@
           <a href="#me"><svg class="icon"><use href="#person"/></svg>个人中心</a>
           <a href="#pets"><svg class="icon"><use href="#paw"/></svg>我的宠物</a>
           <a href="#requests"><svg class="icon"><use href="#calendar"/></svg>照护需求</a>
-          <a href="#notifications"><svg class="icon"><use href="#bell"/></svg>服务提醒<b class="notice-count" data-unread hidden></b></a>
+          <a href="#notifications"><svg class="icon"><use href="#bell"/></svg>消息中心<b class="notice-count" data-unread hidden></b></a>
           <a href="./homes.html#mine"><svg class="icon"><use href="#calendar"/></svg>家庭预约</a>
           <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>喂养师申请</a>
         </div>
@@ -141,7 +167,7 @@
     </div>
   </main>
   <footer class="wrap">
-    <span><img src="./images/logo.svg" width="25" height="25" alt="">布丁宠物 · 同城宠物照护与体验</span>
+    <span><img src="./images/logo.svg" width="25" height="25" alt="">爪邻里 · 同城宠物照护与体验</span>
     <p>服务需求和接单功能已开放体验，暂不支持在线支付和收入结算。</p>
     <a href="./homes.html#safety">安全保障中心</a>
     <a href="#top">回到顶部 ↑</a>
@@ -162,7 +188,7 @@
   </dialog>
   <dialog id="auth" aria-labelledby="auth-title">
     <div class="panel-head">
-      <div class="auth-heading"><img src="./images/logo.svg" width="42" height="42" alt=""><h2 id="auth-title">登录布丁宠物</h2></div>
+      <div class="auth-heading"><img src="./images/logo.svg" width="42" height="42" alt=""><h2 id="auth-title">登录爪邻里</h2></div>
       <button id="auth-close" class="dismiss" aria-label="关闭账号窗口"><svg class="icon"><use href="#close"/></svg></button>
     </div>
     <form id="credentials" method="post" hidden>

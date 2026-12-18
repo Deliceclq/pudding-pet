@@ -3,7 +3,7 @@
 (() => {
   const get = id => document.getElementById(id);
   const account = get('account');
-  const memberPage = () => ['#me','#pets','#requests','#sitter','#notifications'].includes(location.hash) ||
+  const memberPage = () => ['#new-request','#me','#pets','#requests','#sitter','#notifications'].includes(location.hash) ||
     /^#order\/[0-9a-f-]{36}$/.test(location.hash);
   // GitHub Pages 保持访客浏览，登录时转到与接口同源的站点。
   const liveSite = 'https://pudding-pet.pudding-pet.workers.dev/';
@@ -12,7 +12,9 @@
     account.href = liveSite + 'login.html';
     account.setAttribute('aria-label','打开登录页');
     document.querySelectorAll('.member-links a').forEach(a => { a.href = liveSite + a.hash; });
-    if (memberPage() || location.hash === '#login') location.replace(liveSite + location.hash);
+    const forward=()=>{if (memberPage() || location.hash==='#login') location.replace(liveSite+location.hash);};
+    window.addEventListener('hashchange',forward);
+    forward();
     return;
   }
 
@@ -72,7 +74,7 @@
     mode = next;
     const signup = mode === 'register';
     message.textContent = '';
-    get('auth-title').textContent = signup ? '注册布丁宠物' : '登录布丁宠物';
+    get('auth-title').textContent = signup ? '注册爪邻里' : '登录爪邻里';
     buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
     get('confirm-wrap').hidden = !signup;
     confirm.disabled = !signup;
@@ -102,10 +104,9 @@
     offline = false;
     user = next;
     get('admin-link').hidden = !(user && user.isAdmin);
-    account.href = user ? '#me' : 'https://pudding-pet.pudding-pet.workers.dev/login.html';
+    account.href = user ? '#me' : './login.html';
     account.querySelector('span').textContent = user ? '个人中心' : '登录';
-    if (user) account.removeAttribute('aria-haspopup');
-    else account.setAttribute('aria-haspopup','dialog');
+    account.removeAttribute('aria-haspopup');
     account.setAttribute('aria-label', user ? '个人中心，' + user.username : '登录或注册');
     clearTimeout(expiryTimer);
     if (user) expiryTimer = setTimeout(() => refresh(), Math.max(1000, user.expiresAt * 1000 - Date.now() + 1000));
@@ -223,16 +224,18 @@
     if (location.hash === '#login') {
       try { history.replaceState(null, '', location.pathname + location.search); } catch { /* 内置浏览器可能禁用历史记录写入。 */ }
       if (!document.querySelector('dialog[open]')) account.click();
-    } else if (memberPage() && !user && !dialog.open) account.click();
+    } else if (memberPage() && !user && !dialog.open && ready) location.replace('./login.html?next='+encodeURIComponent(location.hash));
   }
   window.addEventListener('pudding-expired', () => {
     setUser(null);
     openRoute();
   });
   window.addEventListener('hashchange', openRoute);
+  let ready=false;
   const loginLink = location.hash==='#login';
   if (loginLink) openRoute();
   refresh().then(() => {
+    ready=true;
     if (loginLink && user && !location.hash) location.hash = '#me';
     else openRoute();
   });

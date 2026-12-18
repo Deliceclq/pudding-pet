@@ -83,7 +83,7 @@
     const cafe=kind==='cafe',samples=demo.filter(r=>r.kind===kind);
     const rows=items.length?items:samples;
     page.innerHTML=`<section class="hero">
-      <div><small>${cafe?'布丁猫友会　/　家庭猫咖':'布丁安心住　/　按晚预约'}</small>
+      <div><small>${cafe?'爪邻里猫友会　/　家庭猫咖':'爪邻里安心住　/　按晚预约'}</small>
       <h1>${cafe?'去我家撸猫':'家庭寄宿'}</h1>
       <p>${cafe?'桌游少一位？猫已经占好了座。':'给毛孩子挑一个能安心睡着的家。'}</p>
       <div class="actions">${btn(nameOf(kind)+' ＋','#new/'+kind)}
@@ -131,6 +131,7 @@
         ${!cafe?`<h2>可接待${d.accepted.map(k=>labels[k]).join('、')}</h2><p>${esc(d.care)}</p>`:''}
         ${d.animals.length?`<h2>${cafe?'今天谁来迎宾':'家里的原住民'}</h2><div class="animals">${d.animals.map((p,i)=>`<div><img src="./images/${p.species==='dog'?'stay-pup':'coffee-cat'}.svg" alt=""><div><strong>${esc(p.name)}</strong> · ${esc(p.breed||labels[p.species])}<p>${esc(p.character||'请先征得房主同意再互动')}</p></div></div>`).join('')}</div>`:''}
         <h2>${cafe?'和猫咪的约定':'入住约定'}</h2><p>${esc(d.rules)}</p>
+        <div id="visitor-reviews"></div>
         <p class="tip">预约确认后才向预约人显示详细住址。资料审核不等于资质认证。请先核对环境、健康情况和接待安排，留意宠物过敏与抓咬风险。</p></div></article>
       <form class="box pad" id="reserve"><h2>${cafe?'挑一场猫咪聚会':'安排入住'}</h2>
       <p>${range(d)} · ${cafe?'每场最多 '+d.capacity+' 人':'每晚最多 '+d.capacity+' 只'}</p>
@@ -146,6 +147,7 @@
       <p class="tip">${r.demo?'示例仅用于试算，不会产生预约。':'提交后等待房主确认，费用仅供双方核对，本站不收款。'}</p>
       <p role="alert"></p>${r.demo?btn(nameOf(r.kind),'#new/'+r.kind):!user?btn('登录后预约',login()):'<button class="btn" type="submit">申请预约</button>'}
       </form></div>`;
+    if(!r.demo)window.neighborhood?.reviews($('#visitor-reviews'),r.id);
     const form=$('#reserve'),f=form.elements;
     const left=(date,slot)=>d.capacity-r.places.filter(b=>b.arrival<=date&&b.departure>date&&b.slot===slot).reduce((n,b)=>n+b.units,0);
     function update(){
@@ -322,9 +324,9 @@
       ${waiting&&!r.hosting||active&&!started?action('cancel','取消预约'):''}
       ${active&&ended?action('finish','确认完成','btn'):''}
       ${btn(r.lastMessage?'查看消息':'站内沟通','#chat/'+r.id,'ghost')}${btn('安全反馈','#help/'+r.id,'ghost')}</div>
-      ${r.rating?`<p>${'★'.repeat(r.rating)}　${esc(r.comment)}</p>`:r.status==='completed'&&!r.hosting?`<form class="rate">
+      ${r.rating?`<p>${'★'.repeat(r.rating)}　${esc(r.comment)}</p>${!r.hosting&&r.comment?window.neighborhood?.shareButton('home',r)||'':''}`:r.status==='completed'&&!r.hosting?`<form class="rate">
         <label>本次评分<select name="rating">${[5,4,3,2,1].map(n=>`<option value="${n}">${n} 星</option>`).join('')}</select></label>
-        <label>给房主的反馈（不公开）<input name="comment" maxlength="300"></label><p role="alert"></p><button type="submit" class="btn">提交评价</button></form>`:''}</article>`;
+        <label>文字默认不公开，提交后可申请匿名展示<input name="comment" maxlength="300"></label><p role="alert"></p><button type="submit" class="btn">提交评价</button></form>`:''}</article>`;
   }
   function manage({homes,bookings}) {
     const total=bookings.filter(r=>r.hosting&&r.status==='completed').reduce((sum,r)=>sum+r.total,0);
@@ -354,6 +356,7 @@
         msg('已更新');route();
       } catch(e){msg(e.message);button.disabled=false;}
     });
+    page.querySelectorAll('[data-share]').forEach(button=>button.onclick=()=>window.neighborhood.submitShare(button,api,route,msg));
     page.querySelectorAll('.rate').forEach(form=>bind(form,async data=>{
       await api('homes/respond',{action:'rate',id:form.closest('article').dataset.id,rating:Number(data.get('rating')),comment:data.get('comment')});
       msg('感谢你的评价');route();
@@ -368,7 +371,9 @@
     const log=$('#messages');
     let latest=-1;
     async function refresh(){
-      const {items}=await api('homes/chat?id='+r.id);
+      const {items,noticeId}=await api('homes/chat?id='+r.id);
+      if(!log.isConnected)return;
+      if(noticeId&&!document.hidden)window.neighborhood?.homeInbox(api,user,noticeId);
       const last=items.at(-1)?.id||0;
       if(last<=latest)return;
       latest=last;
@@ -388,7 +393,7 @@
     const name={pending:'待核验',approved:'已当面核验',rejected:'未通过或已撤销',withdrawn:'已撤回'};
     const progress={pending:'待处理',handling:'处理中',resolved:'已回复'};
     page.innerHTML=`<div class="narrow">
-      <section class="hero"><div><small>布丁宠物 · 平安赴约</small><h1>安全保障中心</h1>
+      <section class="hero"><div><small>爪邻里 · 平安赴约</small><h1>安全保障中心</h1>
         <p>遇到危险先离开现场，紧急情况请直接求助。</p>
         <div class="actions"><a class="btn" href="tel:110">报警 110</a><a class="ghost" href="tel:120">急救 120</a></div>
       </div><img src="./images/stay-pup.svg" alt=""></section>
@@ -453,7 +458,7 @@
     document.body.className=kind;
     page.className='wrap '+kind;
     document.querySelectorAll('nav a').forEach(a=>{if(a.hash==='#'+kind)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
-    document.title=(labels[kind]||'预约与发布')+' · 布丁宠物';
+    document.title=(labels[kind]||'预约与发布')+' · 爪邻里';
   }
   async function route() {
     const serial=++rev;
@@ -464,6 +469,7 @@
       const session=await api('session');
       if(serial!==rev)return;
       user=session.user;
+      window.neighborhood?.homeInbox(api,user);
       $('#account').textContent=user?'个人中心':'登录';
       $('#account').href=user?'./#me':login();
       if(['new','edit','mine','chat','help'].includes(path)&&!user){location.replace(login());return;}
@@ -485,7 +491,10 @@
         if(serial!==rev)return;
         theme('mine');
         const r=data.bookings.find(b=>b.id===id);
-        if(path==='chat'&&r)await chat(r);else manage(data);
+        if(path==='chat'&&r)await chat(r);else {
+          manage(data);
+          if(r) page.querySelector('article[data-id="'+r.id+'"]')?.scrollIntoView({block:'center'});
+        }
       }else {
         const kind=path==='stay'?'stay':'cafe';
         const {items}=await api('homes?kind='+kind);

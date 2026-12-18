@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>管理后台 · 布丁宠物</title>
+  <title>管理后台 · 爪邻里</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./admin.css?v=4">
-  <script src="./admin.js?v=4" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=18">
+  <script src="./admin.js?v=18" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -24,7 +24,7 @@
   </svg>
   <div id="gate">
     <section class="login">
-      <a class="brand" href="./"><img src="./images/logo.svg" alt="">布丁宠物</a>
+      <a class="brand" href="./"><img src="./images/logo.svg" alt="">爪邻里</a>
       <h1>管理员登录</h1>
       <p id="message" role="status">正在确认登录状态…</p>
       <form id="auth" method="post" hidden>
@@ -39,11 +39,12 @@
   </div>
   <div id="workspace" hidden>
     <aside>
-      <a class="brand" href="./"><img src="./images/logo.svg" alt="">布丁宠物</a>
+      <a class="brand" href="./"><img src="./images/logo.svg" alt="">爪邻里</a>
       <div class="section-name">管理后台</div>
       <nav aria-label="管理后台">
         <button data-view="applications"><svg><use href="#check"/></svg>喂养师审核<b id="badge" hidden></b></button>
         <button data-view="identities"><svg><use href="#users"/></svg>实名核验</button>
+        <button data-view="shares"><svg><use href="#history"/></svg>公开评价</button>
         <button data-view="incidents"><svg><use href="#shield"/></svg>安全反馈</button>
         <button data-view="homes"><svg><use href="#pets"/></svg>家庭审核</button>
         <button data-view="users"><svg><use href="#users"/></svg>用户列表</button>

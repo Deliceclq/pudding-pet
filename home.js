@@ -47,9 +47,13 @@ let people = [
   ['北京','朝阳区','小圆和泡芙','retriever','上门前逐项确认，按家里的习惯照顾。','细致记录',4.98,215,1.7,39,50,4],
 ].map(([city,area,name,id,bio,tag,rating,count,km,cat,dog,off]) =>
   ({ city,area,name,id,bio,tag,rating,count,km,cat,dog,off }));
-const cities = [...new Set(people.map(p => p.city))];
+const cities = [...new Set([...people.map(p => p.city),'深圳'])];
+const cityKey='paw-neighborhood.city';
+let preferredCity='';
+try{preferredCity=localStorage.getItem(cityKey)||'';}catch{}
+if(preferredCity && preferredCity.length<=24 && !cities.includes(preferredCity))cities.push(preferredCity);
 const find = id => people.find(p => p.id === id);
-const state = { city: cities[0], kind: 'all', date: '', sort: 'default' };
+const state = { city: cities.includes(preferredCity)?preferredCity:cities[0], kind: 'all', date: '', sort: 'default' };
 const html = value => String(value == null ? '' : value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 async function loadApprovedSitters() {
   if (location.hostname.endsWith('.github.io') || location.protocol==='file:') return;
@@ -57,7 +61,7 @@ async function loadApprovedSitters() {
     const response = await fetch('/api/sitters',{cache:'no-store'});
     if (!response.ok) return;
     const {items} = await response.json();
-    people = items.map(p=>({...p,id:'live-'+p.id.slice(0,8),live:true,tag:p.creditLabel || '审核通过',
+    people = items.map(p=>({...p,target:p.id,id:'live-'+p.id.slice(0,8),live:true,tag:p.creditLabel || '审核通过',
       cat:p.catPrice||0,dog:p.dogPrice||0,bio:p.experience})).concat(people.filter(p=>!p.live));
     for (const p of items) if (!cities.includes(p.city)) cities.push(p.city);
     loadFavorites();
@@ -136,6 +140,58 @@ function card(p, index) {
   </article>`;
 }
 
+const samples=[
+  ['cafe','橘子负责发牌，偶尔赖账','上海','徐汇区','ginger','桌游 · 手冲咖啡',2990],
+  ['cafe','窗边留了一个猫位','杭州','西湖区','white','阅读 · 茶饮',0],
+  ['cafe','和奶盖一起拉花','北京','朝阳区','tabby','手冲咖啡 · 猫玩具',3900],
+  ['stay','有阳光的猫咪单间','上海','长宁区','sleep','独立房间 · 每日照片',5800],
+  ['stay','小短腿的散步假期','杭州','拱墅区','corgi','遛狗 · 视频报平安',7900],
+  ['stay','晚安，毛孩子','北京','海淀区','lounge','每日照片 · 夜间陪伴',6800]
+].map(([kind,title,city,area,img,service,cents],i)=>({kind,id:'demo-'+i,demo:true,img:'./images/'+img+'.jpg',
+  details:{title,city,area,services:[service],plans:[{cents}]}}));
+let homes=[],keyphrase='',directoryFailed=false;
+const searchField=$('#local-search input');
+const matches=values=>!keyphrase||values.join(' ').toLowerCase().includes(keyphrase);
+function localCard(h){
+  const d=h.details,stay=h.kind==='stay',plan=d.plans.reduce((a,b)=>a.cents<b.cents?a:b);
+  const image=h.img||(h.photo?'/api/homes/cover?id='+h.id+'&v='+h.version:'./images/'+(stay?'stay-pup':'coffee-cat')+'.svg');
+  return `<a href="./homes.html#visit/${html(h.id)}" class="local-place">
+    <img src="${html(image)}" alt=""><div>
+    <small>${stay?'家庭寄宿':'去我家撸猫'} · ${html(d.area)}${h.demo?' <em>示例</em>':''}</small>
+    <h3>${html(d.title)}</h3><p>${html(d.services.slice(0,3).join(' · '))}</p>
+    <strong>${plan.cents?'¥'+plan.cents/100+(stay?' / 只 / 晚':plan.exclusive?' / 包场':' / 人'):'免费'}${d.plans.length>1?'起':''}</strong></div></a>`;
+}
+function renderHomes(sitterCount){
+  const results=['stay','cafe'].flatMap(k=>{
+    const local=homes.filter(h=>h.kind===k&&h.details.city===state.city);
+    return local.length?local:samples.filter(h=>h.kind===k&&h.details.city===state.city);
+  }).filter(({kind,details:d})=>matches([d.city,d.area,d.title,d.services.join(' '),kind==='stay'?'家庭寄宿':'家庭猫咖 去我家撸猫']));
+  $('#local-homes').innerHTML=results.slice(0,keyphrase?12:4).map(localCard).join('')||
+    '<div class="local-empty">暂无符合条件的家庭 · <button data-publish>发布服务</button>　<a href="./homes.html#stay">浏览其他城区 →</a></div>';
+  const publish=$('#local-homes [data-publish]');
+  if(publish)publish.onclick=()=>$('nav [data-publish]').click();
+  $('#local-status').textContent=(directoryFailed?'家庭服务未能全部加载。':'')+
+    (keyphrase?`${state.city} · 找到 ${results.length} 个家庭和 ${sitterCount} 位喂养师（含标注的示例）`:'');
+  $('#discover-title span').textContent=state.city;
+}
+async function loadHomes(){
+  if(location.hostname.endsWith('.github.io')||location.protocol==='file:')return;
+  const results=await Promise.allSettled(['stay','cafe'].map(async k=>{
+    const response=await fetch('/api/homes?kind='+k,{cache:'no-store'});
+    if(!response.ok)throw Error();
+    return (await response.json()).items;
+  }));
+  homes=results.flatMap(r=>r.value||[]);
+  directoryFailed=results.some(r=>r.status==='rejected');
+  for(const {details} of homes)if(!cities.includes(details.city))cities.push(details.city);
+  render();
+}
+searchField.oninput=()=>{keyphrase=searchField.value.trim().toLowerCase();render();};
+$('#local-search').onsubmit=e=>{
+  e.preventDefault();searchField.blur();searchField.oninput();
+  if(!$('#local-homes .local-place') && $('#cards .card'))$('#sitters').scrollIntoView();
+  else $('#discover').scrollIntoView();
+};
 function render() {
   $('#city span').textContent = state.city;
   document.querySelectorAll('.types button').forEach(btn => {
@@ -146,7 +202,10 @@ function render() {
   const select = $('#sort');
   select.value = state.sort;
   $('.filters label span').textContent = select.selectedOptions[0].textContent;
-  const list = people.filter(p => p.city === state.city && (state.kind === 'all' || p[state.kind]) && available(p,state.date));
+  const local=people.filter(p=>p.city===state.city);
+  const list = local.filter(p => (!local.some(q=>q.live)||p.live) && (state.kind === 'all' || p[state.kind]) && available(p,state.date) &&
+    matches([p.city,p.area,p.name,p.bio,p.tag,...kinds(p).map(k=>services[k].name)]));
+  renderHomes(list.length);
   const sorts = {
     rating: (a,b) => Number(!!b.live)-Number(!!a.live) || (b.avgRating ?? b.rating ?? 0) - (a.avgRating ?? a.rating ?? 0),
     credit: (a,b) => (b.creditScore ?? -1) - (a.creditScore ?? -1),
@@ -154,8 +213,8 @@ function render() {
     price: (a,b) => price(a) - price(b)
   };
   if (sorts[state.sort]) list.sort(sorts[state.sort]);
-  $('.section-head .notice').textContent = list.some(p=>p.live)?'含示例资料':'演示数据';
-  cards.innerHTML = list.map(card).join('') || '<div class="empty"><p>当天暂无可约的喂养师</p><button class="secondary" data-reset>查看全部档期</button></div>';
+  $('.section-head .notice').textContent = list.some(p=>p.live)?'已审核':list.length?'示例资料':'暂无匹配';
+  cards.innerHTML = list.map(card).join('') || '<div class="empty"><p>没有匹配的喂养师</p><button class="secondary" data-clear-all>重置筛选</button>　<a href="#new-request">发布照护需求 →</a></div>';
 }
 
 function openPanel(title, html) {
@@ -200,9 +259,11 @@ function showProfile(p) {
     ${kinds(p).map(k => `<h3>${services[k].name} · ¥${p[k]} / 次</h3><p>${services[k].plan}</p>`).join('')}
     ${p.live ? `<p>可服务时间 · ${html(p.days.join('、'))} · ${html(p.times.join('、'))}</p>
       ${p.tags?.length ? `<p class="credit-line">常见评价 · ${p.tags.map(html).join('、')}</p>` : ''}` : ''}
+    ${p.live?'<div id="sitter-reviews"></div>':''}
     <p class="tips">${p.live?'每次约 30 分钟。实际档期以接单确认为准，发布的需求对同城匹配的喂养师可见。':'这是示例资料，可预览服务流程。'}</p>
     <div class="panel-actions"><button class="secondary" data-fav="${p.id}" aria-pressed="${favorites.has(p.id)}">${favorites.has(p.id) ? '已收藏' : '收藏'}</button>
     ${p.live?'<a class="primary" href="#requests">发布照护需求</a>':`<button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button>`}</div>`);
+  if(p.live)window.neighborhood?.reviews($('#sitter-reviews'),p.target);
 }
 
 function dateField(date) {
@@ -278,7 +339,7 @@ function guide() {
     <h3>上门遛狗</h3><p>${services.dog.plan}</p>
     <h3>如何预约</h3>
     <p>在「照护需求」里选择宠物，发布日期、区域和预算。确认喂养师后，在订单详情里沟通上门安排、查看照护照片，并在服务结束后确认完成。</p>
-    <p class="tips">服务提醒在站内查看。示例资料仅供预览，本站暂不支持在线支付。</p>
+    <p class="tips">到消息中心查看聊天、订单和审核结果。示例资料仅供预览，本站暂不支持在线支付。</p>
     <button class="primary" data-browse>去找喂养师</button>`);
 }
 
@@ -305,14 +366,20 @@ document.addEventListener('click', event => {
   if (!btn) return;
   const data = btn.dataset;
   if (data.kind) {
+    if(btn.closest('.hero'))keyphrase=searchField.value='';
     state.kind = data.kind;
     render();
     if (btn.closest('.hero')) $('#sitters').scrollIntoView();
   } else if (data.city) {
     state.city = data.city;
+    try{localStorage.setItem(cityKey,state.city);}catch{}
+    keyphrase=searchField.value='';
     panel.close();
     render();
     toast(`已切换至${state.city}`);
+  } else if ('clearAll' in data){
+    keyphrase=searchField.value=state.date='';
+    state.kind='all';render();
   } else if ('reset' in data) {
     state.date = '';
     if (panel.open) panel.close();
@@ -342,3 +409,4 @@ document.addEventListener('click', event => {
 render();
 updateLikes();
 loadApprovedSitters();
+loadHomes();

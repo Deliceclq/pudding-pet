@@ -35,3 +35,11 @@
   Cache-Control: no-cache
 /homes.css
   Cache-Control: no-cache
+/neighborhood.js
+  Cache-Control: no-cache
+/neighborhood.css
+  Cache-Control: no-cache
+/front.css
+  Cache-Control: no-cache
+/images/logo.svg
+  Cache-Control: no-cache

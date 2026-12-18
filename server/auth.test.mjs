@@ -18,6 +18,8 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0009_credit_reviews.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0010_homes.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0011_safety.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0012_public_reviews.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0013_inbox.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -756,4 +758,77 @@ test('安全事件仅限预约双方提交、本人查看、无关管理员处�
   await as(admin,'admin/safety',{...response,action:'resolved',feedback:'已核实并反馈',version:2});
   assert.equal((await as(b,'safety')).incidents[0].status,'resolved');
   assert(!JSON.stringify(await call('homes?id='+id,null,200)).includes(event.body));
+});
+
+test('公开评价需要本人同意和独立审核，支持撤回、防止旧审批和隐藏后重新展示',async t=>{
+  const {db,a,b,call,as,apply,confirm,id,detail}=await orderFixture(t);
+  const admin=await call('register',{username:'评价审核员',password:randomBytes(22).toString('hex')},201);
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1),(?,1)').run(admin.user.id,a.user.id);
+  await confirm(await apply()); await as(b,'requests/start',{id}); await as(a,'requests/complete',{id});
+  const review=(await as(a,'reviews',{requestId:id,rating:4,tags:['按时到达'],body:'很准时'},201)).review;
+  const share={source:'care',id:review.id,action:'share',consent:true};
+  const feed=async()=> (await call('public-reviews',null,200)).items;
+  await as(b,'review-share',share,409);
+  await as(a,'review-share',{...share,consent:false},400);
+  assert.deepEqual(await feed(),[]);
+  await as(a,'review-share',share);
+  await as(a,'review-share',share,409);
+  const item=(await as(admin,'admin/shares')).items[0];
+  const decision={id:item.id,status:'approved'};
+  await as(a,'admin/share-review',decision,409);
+  await as(b,'admin/share-review',decision,403);
+  assert.deepEqual(await feed(),[]);
+  await as(admin,'admin/share-review',decision);
+  assert.equal((await as(a,detail)).order.reviews[0].shareStatus,'approved');
+  assert.equal((await as(b,detail)).order.reviews[0].shareStatus,null);
+  const [row]=await feed();
+  assert.deepEqual(Object.keys(row).sort(),['body','id','kind','rating','tags','title']);
+  assert.equal(row.body,'很准时');
+  await as(a,'review-share',{...share,action:'withdraw'});
+  assert.deepEqual(await feed(),[]);
+  await as(a,'review-share',share);
+  await as(admin,'admin/share-review',decision,409);
+  await as(admin,'admin/share-review',{...decision,id:(await as(admin,'admin/shares')).items[0].id});
+  await as(admin,'admin/review-moderate',{id:review.id,hidden:true,reason:'核实中'});
+  assert.deepEqual(await feed(),[]);
+});
+
+test('家庭聊天、预约和审核进入同一收件箱，跨账号和延迟回复不误清，公开评价可下架',async t=>{
+  const {a,b,admin,as,db,call,spec,publish,reserve}=await family(t);
+  const home=await publish(spec);
+  const {id}=await as(b,'homes/book',{...reserve,id:home},201);
+  const send=()=>as(b,'homes/chat',{id,message:'周末见'},201);
+  await send();
+  const old=(await as(a,'homes/chat?id='+id)).noticeId;
+  await send();
+  const chat=(await as(a,'notifications?category=chat')).items;
+  assert.equal(chat.length,1);
+  assert.equal(chat[0].destination,'homes#chat/'+id);
+  await as(b,'notifications/read',{id:chat[0].id});
+  await as(a,'notifications/read',{id:old});
+  assert.equal((await as(a,'notifications?category=chat')).items[0].readAt,null);
+  assert((await as(a,'notifications?category=orders')).items.some(n=>n.kind==='reservation'));
+  assert((await as(a,'notifications?category=system')).items.some(n=>n.kind==='home_review'));
+  await as(a,'homes/respond',{action:'confirm',id});
+  db.prepare('UPDATE home_bookings SET arrival=? WHERE id=?').run(dayFromNow(-1),id);
+  await as(b,'homes/respond',{action:'finish',id});
+  await as(b,'homes/respond',{action:'rate',id,rating:5,comment:'很愉快'});
+  await as(b,'review-share',{source:'home',id,action:'share',consent:true});
+  const item=(await as(admin,'admin/shares')).items[0];
+  await as(admin,'admin/share-review',{id:item.id,status:'approved'});
+  const feed=async()=> (await call('public-reviews?target='+home,null,200)).items;
+  assert.equal((await feed())[0].body,'很愉快');
+  assert.deepEqual((await call('public-reviews?target='+id,null,200)).items,[]);
+  await as(admin,'admin/share-review',{id:item.id,status:'rejected',reason:'含敏感信息'});
+  assert.deepEqual(await feed(),[]);
+  assert.equal((await as(b,'homes/mine')).bookings[0].shareReason,'含敏感信息');
+  assert.equal((await as(a,'homes/mine')).bookings[0].shareReason,null);
+});
+
+test('喂养师退出时通知主人，避免误报主人取消',async t=>{
+  const {a,b,as,id,apply,confirm}=await orderFixture(t);
+  await confirm(await apply());
+  await as(b,'requests/withdraw-service',{id,reason:'无法按时服务'});
+  assert((await as(a,'notifications')).items.some(n=>n.kind==='sitter_exit'&&n.destination==='#order/'+id));
+  assert(!(await as(b,'notifications')).items.some(n=>n.kind==='cancelled'));
 });

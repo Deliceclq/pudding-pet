@@ -115,11 +115,13 @@ async function mine(db,uid,reply) {
   const [homes,bookings]=await db.batch([
     db.prepare('SELECT id,kind,details,status,version,feedback,EXISTS(SELECT 1 FROM reviewed_homes r WHERE r.id=homes.id) AS reviewed FROM homes WHERE host=? ORDER BY updated DESC').bind(uid),
     db.prepare(`SELECT b.id,b.home_id AS homeId,b.arrival,b.departure,b.slot,b.status,b.total,b.details,b.rating,b.comment,
+      CASE WHEN b.guest=? THEN (SELECT status FROM review_shares WHERE booking_id=b.id) END AS shareStatus,
+      CASE WHEN b.guest=? THEN (SELECT reason FROM review_shares WHERE booking_id=b.id) END AS shareReason,
       EXISTS(SELECT 1 FROM identity_checks i WHERE i.member=b.guest AND i.status='approved') AS visitorVerified,
       h.host=? AS hosting,CASE WHEN b.guest=? AND b.status='confirmed' AND b.departure>=? THEN h.address END AS address,
       (SELECT MAX(id) FROM home_messages m WHERE m.booking_id=b.id) AS lastMessage
       FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE b.guest=? OR h.host=?
-      ORDER BY b.status IN ('pending','confirmed') DESC,b.updated DESC`).bind(uid,uid,today(),uid,uid)
+      ORDER BY b.status IN ('pending','confirmed') DESC,b.updated DESC`).bind(uid,uid,uid,uid,today(),uid,uid)
   ]);
   const unpack=r=>({...r,details:JSON.parse(r.details)});
   return reply({accountId:uid,homes:homes.results.map(unpack),bookings:bookings.results.map(unpack)});
@@ -207,9 +209,12 @@ async function chat(db,uid,id,body,reply) {
     check(sent,'当前无法发送消息。',409);
     return reply(sent,201);
   }
-  const {results}=await db.prepare(`SELECT id,author=? AS own,body,created FROM home_messages
-    WHERE booking_id IN (${participants}) ORDER BY id DESC LIMIT 100`).bind(uid,id,uid,uid).all();
-  return reply({accountId:uid,items:results.reverse()});
+  const [messages,receipts]=await db.batch([
+    db.prepare(`SELECT id,author=? AS own,body,created FROM home_messages
+      WHERE booking_id IN (${participants}) ORDER BY id DESC LIMIT 100`).bind(uid,id,uid,uid),
+    db.prepare("SELECT id FROM member_inbox WHERE account_id=? AND booking=? AND kind='home_message' AND read_at IS NULL").bind(uid,id)
+  ]);
+  return reply({accountId:uid,items:messages.results.reverse(),noticeId:receipts.results[0]?.id});
 }
 
 async function moderate(db,user,b,reply) {

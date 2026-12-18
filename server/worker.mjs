@@ -1,3 +1,4 @@
+import { publicReviews, shareReview, moderateShare } from './public-reviews.mjs';
 // Cloudflare Workers + D1. 只接受同源请求，不向网页脚本返回会话令牌。
 import { safetyRoute } from './safety.mjs';
 import { directory, homeCover, homeRoute } from './homes.mjs';
@@ -84,13 +85,14 @@ async function route(request, env) {
   if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
     return error('请从本站发起请求。', 403);
   }
+  if (path==='/api/public-reviews') return request.method==='GET'?publicReviews(url,DB,reply):error('请求方法错误。',405);
   if (path==='/api/homes' || path==='/api/homes/cover') {
     if (request.method!=='GET') return error('请求方法错误。',405);
     return path==='/api/homes' ? directory(url,DB,reply) : homeCover(url,DB,reply);
   }
   const homes = path.startsWith('/api/homes/');
   const safety=path==='/api/safety'||path==='/api/safety/action';
-  const member = safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
+  const member = path==='/api/review-share' || safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
   const orders = ['/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
     '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
@@ -116,7 +118,7 @@ async function route(request, env) {
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? ['/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety'].includes(path) :
+    const write = admin ? ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety'].includes(path) :
       !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/earnings' || path === '/api/credit' ||
         (path === '/api/requests' && request.method === 'GET') ||
@@ -127,6 +129,7 @@ async function route(request, env) {
     }
     if (admin) {
       if (write && !(await env.USER_LIMIT.limit({key:'admin:' + user.id})).success) return limited();
+      if (path==='/api/admin/share-review') return moderateShare(DB,user,await readBody(request),reply);
       if (path==='/api/admin/safety') return safetyRoute(path,env,user,await readBody(request),reply);
       if (path==='/api/admin/home-review') return homeRoute(url,DB,user,await readBody(request),reply);
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
@@ -134,6 +137,7 @@ async function route(request, env) {
     const bucket = path === '/api/messages' ? 'chat:' : path === '/api/service-records' ? 'record:' :
       path === '/api/reviews' ? 'review:' : path === '/api/reports' ? 'report:' : path === '/api/notifications/read' ? 'read:' : 'member:';
     if (write && !(await env.USER_LIMIT.limit({key:bucket + user.id})).success) return limited();
+    if (path==='/api/review-share') return shareReview(DB,user.id,await readBody(request),reply);
     if (safety) return safetyRoute(path,env,user,write?await readBody(request):null,reply);
     if (homes) {
       const body=write ? await readBody(request,path==='/api/homes/publish'?145000:12000) : null;

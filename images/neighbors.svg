@@ -1,0 +1,64 @@
+<svg viewBox="0 0 600 320" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <g id="block">
+   <rect width="80" height="160" rx="4" fill="#f9c589"/>
+   <path d="M-10 3 40-36 90 3Z" fill="#e78c59"/>
+   <path d="M22 22v20m36-20v20M22 60v20m36-20v20" stroke="#ffefd0" stroke-width="17"/>
+  </g>
+  <g id="bush"><path d="M-88 52Q-118-5-68 1Q-70-45-23-26Q-12-68 27-41Q49-32 45-8Q95-21 82 52Z" fill="currentColor"/>
+   <path d="M-46 20l-9-10m52-18 4-14m28 50 15-9" stroke="#fff6b3" stroke-width="5" opacity=".55" stroke-linecap="round"/></g>
+  <g id="eye"><ellipse rx="8" ry="10" fill="#34302a"/><circle cx="-2" cy="-3.5" r="2.5" fill="#fff"/></g>
+  <g id="foot" stroke-linecap="round">
+   <path d="M-26-1c1-32 56-36 52 2Q25 21 0 19Q-29 20-26-1" fill="#fff9e7" stroke="#5c3e2c" stroke-width="3"/>
+   <path d="M-9 17q-3-8 0-13M8 18q-2-7 1-14" fill="none" stroke="#c68955" stroke-width="2.5"/>
+  </g>
+ </defs>
+ <circle cx="352" cy="178" r="164" fill="#ffcf5c"/>
+ <path d="M4 116h180q-4-29-38-26C136 46 82 53 82 90Q52 79 45 98Q16 95 4 116M394 77h190q-3-23-39-20-20-56-70-27-12 7-15 21-52-8-66 26" fill="#fff9e9"/>
+ <path d="M185 48q10-3 15 7 1-14 16-16m33-11q6 1 9 8 6-10 14-9" stroke="#336257" fill="none" stroke-width="4" stroke-linecap="round"/>
+ <use href="#block" transform="translate(78 210) scale(.82)"/>
+ <use href="#block" transform="translate(532 160) scale(.9)"/>
+ <use href="#block" transform="translate(452 200)"/>
+ <use href="#bush" color="#72ab78" transform="translate(140 254)"/>
+ <use href="#bush" color="#73a86d" transform="translate(551 234)"/>
+ <g stroke-linejoin="round" stroke-linecap="round" stroke-width="4" stroke="#59392b">
+  <path d="M159 275C57 193 194 184 136 143Q106 127 97 160" stroke-width="32" stroke="#ed9146" fill="none"/>
+  <path d="M96 160q4-23 24-21" stroke="#fff6dd" stroke-width="32" fill="none"/>
+  <path fill="#ffac57" d="M185 280q-13-68 43-89l50-2q61 6 46 91"/>
+  <path fill="#fff5d9" d="M329 290q-14-92 78-96t90 96"/>
+  <g transform="translate(408 155) rotate(9)">
+   <path fill="#a45930" d="M-52-56Q-102-82-115-25C-129 48-86 62-70 11M57-46C121-79 126 54 95 51Q62 46 57-46"/>
+   <path fill="#fff9e8" d="M-89-4q5-91 88-91 81 0 88 90C98 94-98 99-89-4Z"/>
+   <path d="M-87-10q6-79 77-83Q4-65-22-26q-20 37-65 16" fill="#cd763a" stroke="none"/>
+   <path d="M-74-60q-14 28-15 53m164-50q13 19 13 47" fill="none"/>
+   <g stroke="none">
+    <use href="#eye" x="-38" y="-15"/><use href="#eye" x="37" y="-15"/>
+    <path d="M-17-1Q0-12 17-1Q16 11 0 13-16 10-17-1" fill="#3b2d25"/>
+    <path d="M-61 7h13M47 7h13" stroke="#ffa08a" stroke-width="9"/>
+   </g>
+   <path d="M-15 27q-3 33 15 33t16-33" fill="#fd8979"/>
+   <path d="M0 14v7m-28-1q8 16 28 1 17 16 29-1" fill="none"/>
+  </g>
+  <path d="M340 218q52 31 128 1l-54 63Z" fill="#298067"/>
+  <path d="M394 247l6 5m23-9 5 4" stroke="#ffcb65" stroke-width="7"/>
+  <g transform="translate(237 183) rotate(-8)">
+   <path d="M-89 3Q-94-37-77-96q8-8 51 29 26-7 53 0Q78-103 81-93L91 0C100 87-97 84-89 3Z" fill="#ffac57"/>
+   <path d="M-78-47l8-30 24 18M43-58l27-18 6 32" fill="#f07854" stroke="none"/>
+   <path d="M-20-61l5 14M0-64v18m20-15-4 14" stroke="#da6d28" stroke-width="8"/>
+   <path fill="#fff6df" stroke="none" d="M-85 19Q-68-1-39 10q18 4 26-10Q0-15 13 0q10 13 26 10 29-9 47 8C72 76-74 76-85 19Z"/>
+   <path d="M-51-5q9-14 20 0M31-5q9-14 20 0M-15 17q5 12 15 0 11 11 16 0M-66 8l-37-11m38 23-42 3M66 7l34-10M67 18l36 5" fill="none"/>
+   <path d="M-7 6H7L0 13Z" fill="#5a362a"/>
+  </g>
+  <path fill="#fd755a" stroke="none" d="M306 83C254 51 291 32 303 52 318 25 355 53 306 83"/>
+ </g>
+ <path fill="#1c6453" d="M108 266h492v54H90Z"/>
+ <path d="M104 263h496v13H104z" fill="#33876e"/>
+ <path d="M170 285v35m55-35v35m55-35v35m55-35v35m55-35v35m55-35v35m55-35v35" stroke="#407d67" stroke-width="9"/>
+ <use href="#foot" x="195" y="264"/><use href="#foot" x="276" y="264"/>
+ <use href="#foot" x="364" y="264"/><use href="#foot" x="451" y="264"/>
+ <use href="#bush" color="#368664" transform="translate(96 299)"/>
+ <use href="#bush" color="#286349" transform="translate(581 295)"/>
+ <g stroke="#fff3ca" stroke-width="11" stroke-dasharray="4 11" fill="#ffb643">
+  <circle cx="114" cy="281" r="12"/><circle cx="68" cy="301" r="10"/><circle cx="532" cy="284" r="11"/>
+ </g>
+</svg>

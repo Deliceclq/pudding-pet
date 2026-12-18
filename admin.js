@@ -12,8 +12,9 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细'};
+  const titles = {shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细'};
   const tips = {
+    shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
     identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
     incidents:'处理家庭预约安全问题。意见仅向提交人显示。紧急情况请优先报警或联系急救。',
     homes:'请核实房主身份、场所用途、接待条件及适用的营业或食品经营资质，确认公开内容不含住址和联系方式。下架会婉拒未确认的预约，已确认预约保留。',
@@ -23,6 +24,7 @@
     reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。'
   };
   const columns = {
+    shares:['服务','评分','评价','申请时间','状态','操作'],
     identities:['申请账号','申请时间','状态','审核人','操作'],
     incidents:['提交账号','家庭','类别','状态','更新时间','操作'],
     homes:['家庭名称','类型','区域','更新时间','状态','操作'],
@@ -110,7 +112,7 @@
       const {user:next}=await request('session');
       if (current!==sessionVersion) return;
       if (!next?.adminSession) {
-        lock(!next ? '请使用已授权的布丁宠物账号登录。' : next.isAdmin ?
+        lock(!next ? '请使用已授权的爪邻里账号登录。' : next.isAdmin ?
           '管理员权限已开通，请重新登录。' : '当前账号没有管理权限，请切换到管理员账号。');
         return;
       }
@@ -176,6 +178,7 @@
   }
   function cells(row,index) {
     const inspect='<button class="inspect" data-index="'+index+'">查看处理</button>';
+    if(view==='shares')return [esc(row.title),row.rating+' 星',esc(row.body),date(row.submittedAt),badge(row.status),inspect];
     if(view==='identities')return [esc(row.username),date(row.created),badge(row.status),esc(row.reviewer||'—'),inspect];
     if(view==='incidents')return [esc(row.username),esc(row.title),esc(row.category),caseLabels[row.status],date(row.updated),inspect];
     if (view==='homes') return [esc(row.details.title)+'<small>'+esc(row.username)+'</small>',
@@ -250,10 +253,10 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
+    get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events';
+    get('filters').hidden=view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events';
     document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',all:'全部'}[b.dataset.status]); b.hidden=view==='homes'&&b.dataset.status==='withdrawn' || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || !['reports','events'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
     if(view==='incidents'){
       document.querySelectorAll('#filters button').forEach(b=>{
@@ -291,6 +294,7 @@
   }
   function show(row) {
     if (!row || sending) return;
+    if(view==='shares')return showShare(row);
     if(view==='identities'||view==='incidents')return showSafety(row);
     if (view==='credits') {
       get('query').value=query=row.username;
@@ -376,6 +380,35 @@
     }
   };
   const caseLabels={pending:'待处理',handling:'处理中',resolved:'已回复'};
+  function showShare(row){
+    active=row;
+    get('detail-title').textContent='匿名公开评价';
+    const pending=row.status==='pending', canAct=row.canReview&&(pending||row.status==='approved');
+    get('content').innerHTML=`<div class="applicant"><strong>${esc(row.title)} · ${row.rating} 星</strong>${badge(row.status)}</div>
+      <p class="note">${esc(row.body)}</p>${row.reason?'<p>处理说明　'+esc(row.reason)+'</p>':''}
+      ${!row.canReview?'<p>不能审核自己参与的订单。</p>':''}
+      ${canAct?`<form id="process-share">
+        <label>驳回或下架原因（作者可见）<textarea name="reason" maxlength="300"></textarea></label>
+        <p role="alert"></p>
+        <button type="submit" value="rejected" class="inspect">${pending?'驳回申请':'停止公开'}</button>
+        ${pending?'<button class="primary" type="submit" value="approved">通过并公开</button>':''}
+      </form>`:''}`;
+    panel.showModal();panel.scrollTop=0;
+    if(!canAct)return;
+    const form=get('process-share');
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(sending||active!==row||!e.submitter)return;
+      const status=e.submitter.value;
+      if(status==='approved'&&!confirm('已核对内容不含隐私，确认公开这条评价？'))return;
+      sending=get('dismiss').disabled=true;
+      try{
+        await request('admin/share-review',{accountId:user.id,id:row.id,status,reason:form.elements.reason.value});
+        if(active===row){clearDetail();toast('评价已处理');load();}
+      }catch(err){form.querySelector('[role=alert]').textContent=err.message;}
+      finally{sending=get('dismiss').disabled=false;}
+    };
+  }
   function showSafety(row){
     active=row;
     const identity=view==='identities',own=row.username===user.username;

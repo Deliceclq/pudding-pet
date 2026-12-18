@@ -104,8 +104,10 @@ async function detail(db, uid, query, reply) {
   const records = (await db.prepare(`SELECT id,body,photo,created_at AS createdAt,author_id AS authorId
     FROM care_service_records WHERE request_id=? ORDER BY id ASC LIMIT 100`).bind(id).all()).results
     .map(({authorId,...record}) => ({...record,own:authorId===uid,author:authorId===row.ownerId?'主人':'喂养师'}));
-  const reviews = (await db.prepare(`SELECT id,rating,tags,body,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId
-    FROM care_reviews WHERE request_id=? AND hidden_at IS NULL ORDER BY id ASC`).bind(id).all()).results
+  const reviews = (await db.prepare(`SELECT id,rating,tags,body,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId,
+    CASE WHEN reviewer_id=? THEN (SELECT status FROM review_shares WHERE care_id=care_reviews.id) END AS shareStatus,
+    CASE WHEN reviewer_id=? THEN (SELECT reason FROM review_shares WHERE care_id=care_reviews.id) END AS shareReason
+    FROM care_reviews WHERE request_id=? AND hidden_at IS NULL ORDER BY id ASC`).bind(uid,uid,id).all()).results
     .map(({reviewerId,revieweeId,tags,...review}) => ({...review,tags:parse(tags),own:reviewerId===uid,role:reviewerId===row.ownerId?'主人':'喂养师',revieweeRole:revieweeId===row.ownerId?'主人':'喂养师'}));
   const participant = uid===row.ownerId || uid===row.sitterId;
   const events = (await db.prepare(`SELECT e.id,e.kind,e.body,e.created_at AS createdAt,e.actor_id AS actorId,
@@ -310,32 +312,42 @@ async function scheduleEvent(db, uid, body, action, reply) {
 const noticeTitles = {
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
   in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息',
-  record:'收到新的服务记录', review:'收到新的订单评价'
+  record:'收到新的服务记录', review:'收到新的订单评价', reservation:'收到新预约', booking_confirmed:'预约已确认',
+  booking_cancelled:'预约已取消', booking_declined:'预约未被接受', booking_completed:'预约已完成', home_upcoming:'预约即将开始',
+  home_message:'收到新的预约消息', home_rating:'收到新的预约评价', home_review:'家庭发布审核结果', identity:'身份核验进度',
+  incident:'安全反馈进度', sitter_review:'喂养师审核结果', report:'举报处理结果', sitter_exit:'喂养师已退出，请重新发布需求', share_review:'公开评价审核结果',
+  reschedule_requested:'收到改期申请', reschedule_accepted:'改期已同意', reschedule_rejected:'改期未通过', no_show:'收到未赴约反馈'
 };
 async function notifications(db, uid, query, body, reply) {
   if (body) {
     if (body.all === true) {
-      await db.prepare(`UPDATE care_notifications SET read_at=unixepoch() WHERE account_id=?
+      await db.prepare(`UPDATE member_inbox SET read_at=unixepoch() WHERE account_id=?
         AND read_at IS NULL AND due_at<=? AND id<=? AND due_at<=unixepoch()`)
         .bind(uid,integer(body.asOf,1,Number.MAX_SAFE_INTEGER,'提醒时间'),integer(body.through,1,Number.MAX_SAFE_INTEGER,'提醒编号')).run();
     } else {
       const ids = body.ids || [body.id];
       if (!Array.isArray(ids) || !ids.length || ids.length>20) throw new Invalid('请检查提醒编号。');
       const params = ids.map(id=>integer(id,1,Number.MAX_SAFE_INTEGER,'提醒编号'));
-      await db.prepare(`UPDATE care_notifications SET read_at=unixepoch() WHERE account_id=?
+      await db.prepare(`UPDATE member_inbox SET read_at=unixepoch() WHERE account_id=?
         AND read_at IS NULL AND due_at<=unixepoch() AND id IN (${params.map(()=>'?').join(',')})`).bind(uid,...params).run();
     }
   }
+  const category=query.get('category') || 'all';
+  if (!['all','chat','orders','system'].includes(category)) throw new Invalid('消息分类无效。');
+  const group=`CASE WHEN n.kind IN ('message','home_message') THEN 'chat'
+    WHEN n.kind IN ('home_review','identity','incident','sitter_review','report','share_review') THEN 'system' ELSE 'orders' END`;
   const before = cursor(query.get('before')), time = cursor(query.get('time'));
   const [stats, rows] = await db.batch([
-    db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM care_notifications
+    db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox
       WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL`).bind(uid),
-    db.prepare(`SELECT n.id,n.request_id AS requestId,n.kind,n.due_at AS createdAt,n.read_at AS readAt,r.details
-      FROM care_notifications n JOIN care_requests r ON r.id=n.request_id
-      WHERE n.account_id=? AND n.due_at<=unixepoch() AND (n.due_at,n.id)<(?,?)
-      ORDER BY n.due_at DESC,n.id DESC LIMIT ?`).bind(uid,time||Number.MAX_SAFE_INTEGER,before||Number.MAX_SAFE_INTEGER,pageSize+1)
+    db.prepare(`SELECT n.id,c.request_id AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
+        n.due_at AS createdAt,n.read_at AS readAt,r.details
+      FROM member_inbox n LEFT JOIN care_notifications c ON c.id=n.care_id LEFT JOIN care_requests r ON r.id=c.request_id
+      WHERE n.account_id=? AND n.due_at<=unixepoch() AND (?='all' OR ${group}=?) AND (n.due_at,n.id)<(?,?)
+      ORDER BY n.due_at DESC,n.id DESC LIMIT ?`).bind(uid,category,category,time||Number.MAX_SAFE_INTEGER,before||Number.MAX_SAFE_INTEGER,pageSize+1)
   ]);
   const items = rows.results.slice(0,pageSize).map(({details,...n})=>{
+    if (!details) return {...n,title:noticeTitles[n.kind] || '服务动态',body:n.summary};
     const d = parse(details);
     return {...n,title:noticeTitles[n.kind],body:[d.petName,d.service==='cat'?'上门喂猫':'上门遛狗',d.date,d.slot].join(' · ')};
   });

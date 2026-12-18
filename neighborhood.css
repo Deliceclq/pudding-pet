@@ -1,0 +1,46 @@
+.paw-dock,[hidden],#create-sheet:not([open]){display:none!important}
+#create-sheet{background:#fffefa;border:none;border-radius:23px;padding:22px;width:min(92%,460px);color:#183e35;max-height:90vh;position:fixed;z-index:15;box-shadow:0 24px 80px #092e2d30;overflow:auto}
+#create-sheet::backdrop{background:#102d2875}
+#create-sheet>div,.review-choice,.paw-quote>div,.quote-controls,.inbox-filters{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#create-sheet h2{font-size:21px;color:#153f35;margin:0}
+#create-sheet button{font-size:23px;color:#355d51;width:38px;height:38px;background:#edf2eb;border-radius:50%}
+#create-sheet a{display:block;position:relative;margin-top:12px;padding:15px 30px 15px 17px;background:#e6f3e9;border-radius:16px;color:#214b3e}
+#create-sheet a:nth-of-type(even){background:#fff0d9;color:#714322}
+#create-sheet a::after{content:"→";position:absolute;right:16px;top:calc(50% - 12px)}
+#create-sheet a:hover{transform:translateX(3px)}
+#create-sheet strong{font-size:17px}
+#create-sheet small{display:block;font-weight:400;font-size:13px;margin-top:3px}
+.review-choice{background:#edf6f1;margin:12px 0;padding:8px 12px;border-radius:12px;color:#426452;font-size:13px;flex-wrap:wrap}
+.review-choice span,.paw-quote,.notice-list strong,.notice-list small{overflow-wrap:anywhere;min-width:0}
+.review-choice button,.quote-more,.quote-controls button{font-size:14px;color:#145544;font-weight:650;min-height:36px}
+.quote-controls{justify-content:flex-end;margin-top:8px;font-size:13px}
+.quote-controls button{border-radius:25px;background:white;min-width:40px;padding:0 11px}
+.paw-quote{border-radius:16px;background:#fffefa;padding:14px 18px;font-size:15px;color:#193e35}
+#visitor-reviews .paw-quote,#sitter-reviews .paw-quote{border:1px solid #e0eade;margin:10px 0}
+.paw-quote b{color:#b15022;letter-spacing:.1em}
+.paw-quote small{color:#5d7464;font-size:13px}
+.paw-quote p,#content .paw-quote p,#page .paw-quote p{margin:6px 0;font-size:15px;color:#1c473b;white-space:pre-line}
+@keyframes paw-in{from{transform:translateY(8px);opacity:.3}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:no-preference){.quote-slide .paw-quote{animation:paw-in .36s ease-out}}
+.inbox-filters{background:#f1f4ef;border-radius:25px;gap:4px;padding:5px;margin:16px 0}
+.inbox-filters button{border-radius:25px;flex:1;min-height:38px;font-weight:600;color:#45665b}
+.inbox-filters button[aria-pressed=true]{background:#165944;color:white}
+@media(max-width:960px){.wide-inbox{display:none}}
+@media(max-width:850px){
+ body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+ html{scroll-padding-bottom:calc(82px + env(safe-area-inset-bottom,0px))}
+ .top #notice-link,.in-inbox .member-layout aside{display:none}
+ .in-inbox .member-layout{grid-template-columns:minmax(0,1fr)}
+ #toast{bottom:calc(94px + env(safe-area-inset-bottom,0px))}
+ .paw-dock{position:fixed;inset:auto 0 0;width:100%;display:grid!important;grid-template-columns:repeat(5,1fr);z-index:8;
+   background:#fffefa;border-top:1px solid #e8e9e0;box-shadow:0 -5px 25px #122c2009;padding:6px 0 calc(6px + env(safe-area-inset-bottom,0px))}
+ .paw-dock a,.paw-dock button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-height:51px;position:relative;color:#657369;font-weight:500;font-size:12px;line-height:18px;text-decoration:none}
+ .paw-dock svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
+ .paw-dock a[aria-current]{color:#115440;font-weight:800}
+ .paw-dock a[aria-current] svg{fill:#ffdf89;stroke-width:2.1}
+ .paw-dock button{color:#164f41;font-weight:700}
+ .paw-dock button svg{width:43px;height:43px;border-radius:16px;background:#165944;color:white;padding:8px;position:absolute;bottom:22px;box-shadow:0 0 0 4px #fffefa}
+ .paw-dock b{background:#d54429;color:white;position:absolute;top:-3px;left:calc(50% + 6px);padding:0 5px;font-size:11px;line-height:17px;border-radius:16px}
+ #create-sheet{margin:auto auto 0;inset:auto 0 0;width:100%;border-radius:23px 23px 0 0;padding:16px 18px calc(20px + env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:380px){.inbox-filters button{font-size:14px}.inbox .member-title h2{font-size:18px}.inbox .member-title button{font-size:13px}}

@@ -78,7 +78,7 @@ export async function adminRoute(url, db, user, body, reply) {
   if (route === 'review') return review(db,user,body,reply);
   if (route === 'report') return handleReport(db,user,body,reply);
   if (route === 'review-moderate') return moderateReview(db,user,body,reply);
-  if (!['applications','users','reviews','reports','events','credits','homes','identities','incidents'].includes(route)) return reply(invalid('接口不存在。'),404);
+  if (!['applications','users','reviews','reports','events','credits','homes','identities','incidents','shares'].includes(route)) return reply(invalid('接口不存在。'),404);
   const q = (url.searchParams.get('q') || '').trim();
   const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : route === 'events' ? 'all' : 'pending');
   const page = Number(url.searchParams.get('page') || 1);
@@ -90,7 +90,14 @@ export async function adminRoute(url, db, user, body, reply) {
   const params = [];
   const where = [];
   let fields, from, order, search;
-  if(route==='identities'||route==='incidents'){
+  if(route==='shares'){
+    fields=`s.id,s.kind,s.title,s.rating,s.body,s.status,s.submitted AS submittedAt,s.reason,
+      s.author<>? AND s.provider<>? AS canReview`;
+    from='shared_reviews s';
+    order='s.id DESC';
+    search=['s.title','s.body'];
+    if(status!=='all'){where.push('s.status=?');params.push(status);}
+  } else if(route==='identities'||route==='incidents'){
     const identity=route==='identities';
     fields=`s.id,s.status,s.version,s.created,s.updated,s.feedback,a.display_name AS username,
       v.display_name AS reviewer,`+(identity?'s.instructions':
@@ -173,7 +180,7 @@ export async function adminRoute(url, db, user, body, reply) {
     params.push(...search.map(()=>q));
   }
   const source = ' FROM ' + from + (where.length ? ' WHERE ' + where.join(' AND ') : '');
-  const fieldParams = route==='events' ? [user.id,user.id] : [];
+  const fieldParams = ['events','shares'].includes(route) ? [user.id,user.id] : [];
   const [stats,count,items] = await db.batch([
     db.prepare(`SELECT (SELECT COUNT(*) FROM accounts) AS users,(SELECT COUNT(*) FROM pets) AS pets,
       (SELECT COUNT(*) FROM sitter_applications WHERE status='pending') AS pending,

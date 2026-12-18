@@ -16,7 +16,7 @@
   const setMode = value => {
     mode = value;
     const register = mode === 'register';
-    title.textContent = register ? '注册布丁宠物' : '登录布丁宠物';
+    title.textContent = register ? '注册爪邻里' : '登录爪邻里';
     submit.textContent = register ? '注册并登录' : '登录';
     confirmWrap.hidden = !register;
     confirm.disabled = !register;
