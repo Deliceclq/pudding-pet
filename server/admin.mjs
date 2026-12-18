@@ -2,6 +2,7 @@
 const size = 12;
 const states = ['pending','approved','rejected','withdrawn','all'];
 const reportStates = ['open','resolved','rejected','all'];
+const eventStates = ['cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show','all'];
 const invalid = message => ({message});
 
 function text(value, max, label, min = 0) {
@@ -58,11 +59,11 @@ export async function adminRoute(url, db, user, body, reply) {
   if (route === 'review') return review(db,user,body,reply);
   if (route === 'report') return handleReport(db,user,body,reply);
   if (route === 'review-moderate') return moderateReview(db,user,body,reply);
-  if (!['applications','users','reviews','reports'].includes(route)) return reply(invalid('接口不存在。'),404);
+  if (!['applications','users','reviews','reports','events'].includes(route)) return reply(invalid('接口不存在。'),404);
   const q = (url.searchParams.get('q') || '').trim();
-  const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : 'pending');
+  const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : route === 'events' ? 'all' : 'pending');
   const page = Number(url.searchParams.get('page') || 1);
-  if ((!reportStates.includes(status) && route === 'reports') || (!states.includes(status) && route !== 'reports') || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
+  if ((route === 'reports' && !reportStates.includes(status)) || (route === 'events' && !eventStates.includes(status)) || (!['reports','events'].includes(route) && !states.includes(status)) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
     return reply(invalid('筛选条件无效。'),400);
   }
   const params = [];
@@ -98,6 +99,14 @@ export async function adminRoute(url, db, user, body, reply) {
       order = 'r.created_at DESC,r.id DESC';
       search = ['reporter.display_name','owner.display_name','r.body','r.category','json_extract(req.details,\'$.petName\')'];
       if (status !== 'all') { where.push('r.status=?'); params.push(status); }
+    } else if (route === 'events') {
+      fields = `e.id,e.request_id AS requestId,e.kind,e.body,e.created_at AS createdAt,
+        actor.display_name AS actor,json_extract(req.details,'$.petName') AS petName,
+        json_extract(req.details,'$.service') AS service,json_extract(req.details,'$.date') AS serviceDate`;
+      from = `care_order_events e JOIN care_requests req ON req.id=e.request_id JOIN accounts actor ON actor.id=e.actor_id`;
+      order = 'e.created_at DESC,e.id DESC';
+      search = ['actor.display_name','e.body','e.kind','json_extract(req.details,\'$.petName\')'];
+      if (status !== 'all') { where.push('e.kind=?'); params.push(status); }
     } else {
     fields = `h.application_id AS id,a.display_name AS username,r.display_name AS reviewer,
       h.reviewed_at AS reviewedAt,h.decision AS status,h.feedback`;

@@ -14,6 +14,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0005_messaging.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0006_records_reviews.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0007_reports_moderation.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0008_schedule_events.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -464,4 +465,25 @@ test('订单举报与管理员处理、评价隐藏和权限隔离', async t => 
   assert.equal((await as(a,detail)).order.reviews.length,0);
   await as(a,'admin/review-moderate',{id:review.id,hidden:false,reason:''});
   assert.equal((await as(a,detail)).order.reviews.length,1);
+});
+
+test('取消、改期和爽约记录权限隔离', async t => {
+  const {db,a,b,as,id,apply,confirm,detail,fields} = await orderFixture(t,1);
+  const offerId=await apply(); await confirm(offerId);
+  const next=new Date(Date.now()+8*3600000); next.setUTCDate(next.getUTCDate()+5); const newDate=next.toISOString().slice(0,10);
+  await as(a,'requests/reschedule',{id,newDate,newSlot:'晚上',note:'临时调整'},201);
+  await as(a,'requests/reschedule',{id,newDate,newSlot:'下午'},409);
+  const pending=(await as(a,detail)).order.reschedule; assert.equal(pending.newDate,newDate);
+  await as(a,'requests/reschedule-respond',{id,rescheduleId:pending.id,response:'accepted'},409);
+  await as(b,'requests/reschedule-respond',{id,rescheduleId:pending.id,response:'accepted'});
+  const changed=(await as(a,detail)).order; assert.equal(changed.details.date,newDate); assert.equal(changed.details.slot,'晚上');
+  await as(a,'requests/no-show',{id,reason:'对方没有按约到达'},201);
+  assert.equal((await as(a,detail)).order.events.some(e=>e.kind==='no_show'),true);
+  await as(a,'requests/no-show',{id,reason:'重复记录'},201);
+  await as(a,'requests/cancel',{id,reason:'行程有变'});
+  await as(b,'requests/cancel',{id,reason:'无法按时服务'},409);
+  const other=await orderFixture(t,2); await other.confirm(await other.apply());
+  await as(a,'requests/cancel',{id:other.id,reason:'越权'},404);
+  await as(a,'requests/no-show',{id:'00000000-0000-0000-0000-000000000000',reason:'越权'},404);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM care_order_events WHERE kind='reschedule_accepted'").get().n,1);
 });

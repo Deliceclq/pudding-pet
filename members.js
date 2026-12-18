@@ -244,6 +244,10 @@ const memberCenter = (() => {
     openEditor('申请接单', `<p class="tips">向宠物家庭介绍你的照护经验，不要填写联系方式或详细住址。</p><p><strong>${esc(request.details.petName)} · ${serviceName[request.details.service]}</strong><br>${esc(request.details.city)} · ${esc(request.details.area)} · ${request.details.date} · ${slotName[request.details.slot]}</p>${area('message','申请留言','','例如你熟悉的宠物类型和照护方式',240,1)}`,
       '提交接单申请','offers', fields => ({requestId:request.id,message:fields.get('message')}));
   }
+  function editSchedule(requestId) {
+    const order=data.order;
+    openEditor('申请改期',`<p>改期需要对方确认，原安排在对方同意前仍然有效。</p><div class="double">${input('newDate','新的服务日期','',`type="date" required min="${requestDate()}" max="${requestDate(90)}"`)}<label>新的时段<select name="newSlot"><option>上午</option><option>下午</option><option>晚上</option></select></label></div>${area('note','改期说明','','可选填写',300)}`,'提交改期申请','requests/reschedule',fields=>({id:requestId,newDate:fields.get('newDate'),newSlot:fields.get('newSlot'),note:fields.get('note')}));
+  }
   const timestamp = seconds => new Date(seconds * 1000).toLocaleString('zh-CN',{
     timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false
   });
@@ -320,7 +324,16 @@ const memberCenter = (() => {
         ${info('照护说明',d.note || '未填写')}${info('订单编号',order.id)}
       </dl>
       ${offerList(order)}
-      ${orderActions(order,owner,true)}`;
+      ${orderActions(order,owner,true)}${scheduleActions(order,owner)}`;
+  }
+  function scheduleActions(order, owner) {
+    const r=order.reschedule;
+    let html='';
+    if (r && order.canRespondReschedule) html+=`<div class="schedule-pending"><strong>待确认改期</strong><p>${r.oldDate} ${r.oldSlot} → ${r.newDate} ${r.newSlot}${r.note?' · '+esc(r.note):''}</p><button class="member-cta" data-action="accept-reschedule" data-request="${order.id}" data-reschedule="${r.id}">同意改期</button><button class="link-edit" data-action="reject-reschedule" data-request="${order.id}" data-reschedule="${r.id}">拒绝</button></div>`;
+    else if (r) html+=`<p class="schedule-note">已有改期提议，等待对方确认。</p>`;
+    if (order.canReschedule) html+=`<div class="request-actions schedule-actions"><button class="link-edit" data-action="reschedule" data-request="${order.id}">申请改期</button><button class="remove" data-action="no-show" data-request="${order.id}">记录爽约</button></div>`;
+    if (!owner && order.status==='matched') html+=`<div class="request-actions"><button class="remove" data-action="withdraw-service" data-request="${order.id}">无法服务，申请退出</button></div>`;
+    return html;
   }
   function messageRows(order, rows) {
     return rows.map(m=>`<div class="message ${m.own?'mine':''}">
@@ -355,7 +368,7 @@ const memberCenter = (() => {
       <p class="chat-note">服务记录仅订单双方可见，请勿填写电话、门牌号、门锁密码等敏感信息。</p><p id="record-error" role="alert"></p>
     </form>` : order.status==='completed' ? '<p class="chat-note">服务已完成，以下记录仅供双方查看。</p>' : '';
     return `<section class="member-box service-records" id="order-records">${title('服务记录','')}
-      <div class="record-list">${recordRows(order) || '<p class="member-empty-text">暂时还没有服务记录。</p>'}</div>${form}</section>`;
+      <div class="record-list">${recordRows(order) || '<p class="member-empty-text">暂时还没有服务记录。</p>'}</div>${form}<div class="event-list">${(order.events||[]).map(e=>`<p><strong>${e.kind==='cancelled'?'取消':e.kind.startsWith('reschedule')?'改期':e.kind==='no_show'?'爽约':'订单事件'}</strong> · ${esc(e.body)} <time>${timestamp(e.createdAt)}</time></p>`).join('')}</div></section>`;
   }
   function reviewRows(order) {
     return (order.reviews || []).map(review => `<article class="review-row">
@@ -476,8 +489,8 @@ const memberCenter = (() => {
       const changed = order.status!==next.status;
       const chatChanged = changed && !(chatOpen(order) && chatOpen(next));
       const summaryChanged = changed || JSON.stringify(order.offers)!==JSON.stringify(next.offers);
-      const recordsChanged = JSON.stringify(order.records)!==JSON.stringify(next.records) || order.canAddRecord!==next.canAddRecord;
-      const reviewsChanged = JSON.stringify(order.reviews)!==JSON.stringify(next.reviews) || order.canReview!==next.canReview;
+      const recordsChanged = JSON.stringify(order.records)!==JSON.stringify(next.records) || JSON.stringify(order.events)!==JSON.stringify(next.events) || order.canAddRecord!==next.canAddRecord;
+      const reviewsChanged = JSON.stringify(order.reviews)!==JSON.stringify(next.reviews) || order.canReview!==next.canReview || JSON.stringify(order.reschedule)!==JSON.stringify(next.reschedule);
       const messages = order.messages;
       const rows = next.messages;
       const nearBottom = log.scrollHeight-log.scrollTop-log.clientHeight<48;
@@ -856,7 +869,12 @@ const memberCenter = (() => {
         <label>举报类型<select name="category"><option value="review">评价内容不实</option><option value="privacy">泄露隐私</option><option value="safety">安全问题</option><option value="other">其他</option></select></label>
         ${area('body','举报说明','','请描述具体情况，避免填写联系方式或门牌号',500,2)}`,'提交举报','reports',fields=>({requestId:btn.dataset.request,reviewId:Number(btn.dataset.review),category:fields.get('category'),body:fields.get('body')}));
       case 'offer': return offerEditor((data.requests.opportunities || []).find(r => r.id === btn.dataset.request));
-      case 'cancel-request': return openEditor('取消照护需求','<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p>','确认取消','requests/cancel',() => ({id:btn.dataset.request}),true);
+      case 'cancel-request': return openEditor('取消照护需求',`<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p><label>取消原因<select name="reason"><option>行程有变</option><option>已找到其他安排</option><option>宠物或家庭情况变化</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',500)}`,'确认取消','requests/cancel',fields => ({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
+      case 'reschedule': return editSchedule(btn.dataset.request);
+      case 'accept-reschedule': return openEditor('确认改期','<p>确认后订单会更新为新的日期和时段。</p>','同意改期','requests/reschedule-respond',() => ({id:btn.dataset.request,rescheduleId:Number(btn.dataset.reschedule),response:'accepted'}));
+      case 'reject-reschedule': return openEditor('拒绝改期','<p>拒绝后订单仍保留原日期和时段。</p>','拒绝改期','requests/reschedule-respond',() => ({id:btn.dataset.request,rescheduleId:Number(btn.dataset.reschedule),response:'rejected'}),true);
+      case 'no-show': return openEditor('记录爽约',`${area('reason','爽约说明','','请描述未按约服务的情况',500,2)}`,'提交记录','requests/no-show',() => ({id:btn.dataset.request,reason:form.elements.reason.value}),true);
+      case 'withdraw-service': return openEditor('申请退出服务',`<p>退出后订单会取消，主人需要重新发布需求。</p><label>退出原因<select name="reason"><option>无法按时服务</option><option>行程有变</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',500)}`,'确认退出','requests/withdraw-service',fields=>({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
       case 'withdraw-offer': return openEditor('撤回接单申请','<p>撤回后可以再次申请这个需求。</p>','确认撤回','offers/withdraw',() => ({id:btn.dataset.request}),true);
       case 'start-request': return openEditor('开始服务','<p>确认你已到达并准备开始本次照护服务吗？</p>','确认开始','requests/start',() => ({id:btn.dataset.request}));
       case 'complete-request': return openEditor('完成服务','<p>确认本次照护已经完成吗？完成后将关闭发送，双方仍可查看聊天记录。</p>','确认完成','requests/complete',() => ({id:btn.dataset.request}));

@@ -12,18 +12,19 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷'};
+  const titles = {applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常'};
   const tips = {
     applications:'审核意见会展示给申请人。通过后暂不公开资料，也不会自动接单。',
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
     reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。',
-    reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。'
+    reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'查看取消、改期和爽约记录，按北京时间显示。'
   };
   const columns = {
     applications:['申请人','服务区域','服务及报价','提交时间','状态','操作'],
     users:['登录账号','昵称','账号类型','宠物数量','喂养师申请','注册时间'],
     reviews:['申请账号','审核结果','审核意见','审核人','审核时间'],
-    reports:['举报人','订单与宠物','举报类型','举报说明','状态','提交时间','操作']
+    reports:['举报人','订单与宠物','举报类型','举报说明','状态','提交时间','操作'],
+    events:['参与者','订单与宠物','事件','说明','发生时间']
   };
   const panel = get('detail');
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pudding-account') : null;
@@ -32,6 +33,7 @@
   let view='applications', status='pending', page=1, query='', items=[];
   const reportLabels={service:'服务纠纷',privacy:'隐私问题',safety:'安全问题',review:'评价举报',other:'其他'};
   const reportStatuses={open:'待处理',resolved:'已处理',rejected:'已驳回',all:'全部'};
+  const eventLabels={cancelled:'取消订单',reschedule_requested:'申请改期',reschedule_accepted:'同意改期',reschedule_rejected:'拒绝改期',no_show:'爽约记录'};
 
   async function request(action, body) {
     const controller = new AbortController();
@@ -160,6 +162,7 @@
       row.pets+' 只',badge(row.status),date(row.createdAt)];
     if (view==='reviews') return [esc(row.username),badge(row.status),esc(row.feedback||'—'),esc(row.reviewer||'历史记录'),date(row.reviewedAt)];
     if (view==='reports') return [esc(row.reporter),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗')),esc(reportLabels[row.category]||row.category),esc(row.body),'<span class="pill '+row.status+'">'+reportStatuses[row.status]+'</span>',date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='events') return [esc(row.actor),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗')),esc(eventLabels[row.kind]||row.kind),esc(row.body),date(row.createdAt)];
     const d=row.details;
     const reviewable=row.status==='pending' && row.username!==user.username;
     return [
@@ -183,7 +186,7 @@
     get('count').textContent='共 '+result.total+' 条';
     get('page').textContent=page+' / '+last;
     if (!items.length) {
-      const msg=query?'没有匹配的结果':view==='reviews'?'还没有审核记录':view==='reports'?'暂无订单纠纷':
+      const msg=query?'没有匹配的结果':view==='reviews'?'还没有审核记录':view==='reports'?'暂无订单纠纷':view==='events'?'暂无订单异常记录':
         view==='applications' && status==='pending'?'暂无待审核申请':'暂无相关记录';
       get('results').innerHTML='<div class="empty"><img src="./images/friends.svg" alt=""><strong>'+msg+'</strong>'+
         (query?'<button class="inspect" id="clear">清空搜索</button>':view==='applications' && status==='pending'?
@@ -218,16 +221,16 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明'}[view];
+    get('query').placeholder={applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view!=='applications' && view!=='reports';
-    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',all:'全部'}[b.dataset.status]); b.hidden=view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view!=='reports'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
+    get('filters').hidden=view!=='applications' && view!=='reports' && view!=='events';
+    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',all:'全部'}[b.dataset.status]); b.hidden=view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || !['reports','events'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
     document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
     document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
     load();
   }
-  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.status); });
+  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.view==='events'?'all':b.dataset.status); });
   document.querySelectorAll('#filters button').forEach(b=>{ b.onclick=()=>navigate(view,b.dataset.status,true); });
   function search() {query=get('query').value.trim();page=1;load();}
   get('search').onsubmit=event=>{event.preventDefault();search();};

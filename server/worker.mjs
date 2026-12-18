@@ -85,6 +85,7 @@ async function route(request, env) {
   const member = ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
   const orders = ['/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
     '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
+    '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
     '/api/service-records','/api/reviews','/api/reports','/api/earnings'].includes(path);
   const admin = path.startsWith('/api/admin/');
   if (path === '/api/sitters') {

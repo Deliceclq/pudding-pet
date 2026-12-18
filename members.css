@@ -159,6 +159,14 @@
 .record-meta time,.review-row time { margin-left:auto; color:var(--muted); font-size:12px; }
 .service-record img { display:block; max-width:min(320px,100%); max-height:260px; border-radius:10px; margin-top:10px; }
 .service-record p,.review-row > p { margin:8px 0 0; white-space:pre-wrap; }
+.event-list { border-top:1px solid var(--line); padding-top:10px; display:grid; gap:5px; }
+.event-list p { margin:0; font-size:12px; color:var(--muted); }
+.event-list time { margin-left:6px; }
+.schedule-pending { margin-top:14px; padding:14px; border-radius:14px; background:#fff5e5; border:1px solid #f5dfb8; }
+.schedule-pending p { margin:5px 0 10px; }
+.schedule-pending .link-edit { margin-left:12px; }
+.schedule-note { margin-top:12px; padding:10px 12px; border-radius:10px; background:#f6f9f9; color:var(--muted); font-size:13px; }
+.schedule-actions { justify-content:flex-start; }
 .record-form textarea,.review-form textarea { display:block; width:100%; margin:0 0 10px; resize:vertical; background:#fff; border:1px solid #cddfde; border-radius:14px; color:var(--ink); font:inherit; font-size:16px; padding:12px 14px; }
 .record-form textarea:focus,.review-form textarea:focus { outline:2px solid #47a9a3; }
 .record-form #record-preview { display:flex; align-items:center; gap:10px; margin:10px 0; }

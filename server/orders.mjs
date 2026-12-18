@@ -4,6 +4,7 @@ const requestStates = {
 const offerStates = { pending: '待确认', accepted: '已确认', rejected: '未选中', withdrawn: '已撤回' };
 const services = ['cat', 'dog'];
 const slots = ['上午', '下午', '晚上'];
+const cancelReasons = ['行程有变','已找到其他安排','无法按时服务','宠物或家庭情况变化','其他'];
 class Invalid extends Error {}
 function checkPrivacy(value) {
   const compact = value.normalize('NFKC').replace(/[\s‐‑–—\-()·\u200b-\u200f]/g,'');
@@ -105,11 +106,20 @@ async function detail(db, uid, query, reply) {
     FROM care_reviews WHERE request_id=? AND hidden_at IS NULL ORDER BY id ASC`).bind(id).all()).results
     .map(({reviewerId,revieweeId,tags,...review}) => ({...review,tags:parse(tags),own:reviewerId===uid,role:reviewerId===row.ownerId?'主人':'喂养师',revieweeRole:revieweeId===row.ownerId?'主人':'喂养师'}));
   const participant = uid===row.ownerId || uid===row.sitterId;
+  const events = (await db.prepare(`SELECT e.id,e.kind,e.body,e.created_at AS createdAt,e.actor_id AS actorId,
+      CASE WHEN e.actor_id=? THEN 1 ELSE 0 END AS own
+    FROM care_order_events e WHERE e.request_id=? ORDER BY e.id ASC LIMIT 100`).bind(uid,id).all()).results
+    .map(({actorId,...event})=>({...event,actor:actorId===row.ownerId?'主人':'喂养师'}));
+  const reschedule = await db.prepare(`SELECT id,proposer_id AS proposerId,old_date AS oldDate,old_slot AS oldSlot,
+      new_date AS newDate,new_slot AS newSlot,note,status,created_at AS createdAt
+    FROM care_reschedules WHERE request_id=? AND status='pending' LIMIT 1`).bind(id).first();
   const myReview = reviews.find(review => review.own);
   const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,
     sitter:row.sitterId ? (row.sitter || '喂养师') : null,
     messages:after ? messages : messages.reverse(), more:results.length>pageSize,
-    records, reviews, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),
+    records, reviews, events, reschedule, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),
+    canReschedule: Boolean(participant && ['matched','in_progress'].includes(row.status) && !reschedule),
+    canRespondReschedule: Boolean(reschedule && reschedule.proposerId!==uid),
     canReview: Boolean(row.status==='completed' && participant && !myReview), revieweeRole: isOwner ? '喂养师' : '主人' };
   return reply({accountId:uid,order});
 }
@@ -212,6 +222,76 @@ async function report(db, uid, body, reply) {
     throw error;
   }
   return result ? reply({accountId:uid,report:result},201) : invalid('订单不存在、你不是参与者，或评价编号不属于该订单。',reply,409);
+}
+
+async function scheduleEvent(db, uid, body, action, reply) {
+  const id = uuid(body.id || body.requestId, '订单编号');
+  const row = await db.prepare(`SELECT r.id,r.owner_id AS ownerId,r.details,r.status,o.sitter_id AS sitterId
+    FROM care_requests r LEFT JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+    WHERE r.id=? AND (r.owner_id=? OR o.sitter_id=?)`).bind(id,uid,uid).first();
+  if (!row) return invalid('订单不存在或你无权操作。',reply,404);
+  const participant = uid===row.ownerId || uid===row.sitterId;
+  if (!participant) return invalid('你不是订单参与者。',reply,403);
+  const note = text(body.note,500,'说明');
+  if (action === 'cancel') {
+    const reason = choice(body.reason || '其他',cancelReasons,'取消原因');
+    if (!['open','matched'].includes(row.status) || (row.status==='matched' && uid!==row.ownerId)) return invalid('当前订单状态不支持取消。',reply,409);
+    const result = await db.prepare(`UPDATE care_requests SET status='cancelled',updated_at=unixepoch()
+      WHERE id=? AND owner_id=? AND status IN ('open','matched') RETURNING id,status`).bind(id,uid).first();
+    if (!result) return invalid('订单状态已变化，请刷新后重试。',reply,409);
+    await db.prepare(`INSERT INTO care_order_events(request_id,actor_id,kind,body) VALUES(?,?,?,?)`).bind(id,uid,'cancelled',reason+(note?'：'+note:'')).run();
+    return reply(result);
+  }
+  if (action === 'withdraw-service') {
+    const reason = choice(body.reason || '其他',cancelReasons,'退出原因');
+    if (row.status!=='matched' || uid!==row.sitterId) return invalid('当前订单状态不支持退出服务。',reply,409);
+    const result = await db.prepare(`UPDATE care_requests SET status='cancelled',updated_at=unixepoch()
+      WHERE id=? AND status='matched' AND EXISTS(SELECT 1 FROM care_offers WHERE request_id=? AND sitter_id=? AND status='accepted')
+      RETURNING id,status`).bind(id,id,uid).first();
+    if (!result) return invalid('订单状态已变化，请刷新后重试。',reply,409);
+    await db.prepare(`INSERT INTO care_order_events(request_id,actor_id,kind,body) VALUES(?,?,?,?)`).bind(id,uid,'cancelled','喂养师申请退出：'+reason+(note?'：'+note:'')).run();
+    return reply(result);
+  }
+  if (action === 'no-show') {
+    if (!['matched','in_progress'].includes(row.status)) return invalid('当前订单状态不支持记录爽约。',reply,409);
+    const reason = text(body.reason,500,'爽约说明',2);
+    const result = await db.prepare(`INSERT INTO care_order_events(request_id,actor_id,kind,body) VALUES(?,?,?,?)
+      RETURNING id,kind,body,created_at AS createdAt`).bind(id,uid,'no_show',reason).first();
+    return reply({event:{...result,own:true,actor:uid===row.ownerId?'主人':'喂养师'}},201);
+  }
+  if (action === 'reschedule') {
+    if (!['matched','in_progress'].includes(row.status)) return invalid('当前订单状态不支持改期。',reply,409);
+    if (!validDate(body.newDate) || !slots.includes(body.newSlot)) return invalid('请选择未来 90 天内的有效日期和时段。',reply);
+    const current=parse(row.details);
+    if (body.newDate===current.date && body.newSlot===current.slot) return invalid('新的日期和时段需要有变化。',reply);
+    let result;
+    try {
+      result = await db.prepare(`INSERT INTO care_reschedules(request_id,proposer_id,old_date,old_slot,new_date,new_slot,note)
+        VALUES(?,?,?,?,?,?,?) RETURNING id,proposer_id AS proposerId,old_date AS oldDate,old_slot AS oldSlot,new_date AS newDate,new_slot AS newSlot,note,status,created_at AS createdAt`).bind(id,uid,current.date,current.slot,body.newDate,body.newSlot,note).first();
+    } catch (error) {
+      if (String(error.message).includes('UNIQUE constraint failed')) return invalid('已有待处理的改期提议，请等待对方响应。',reply,409);
+      throw error;
+    }
+    if (!result) return invalid('已有待处理的改期提议，请等待对方响应。',reply,409);
+    await db.prepare(`INSERT INTO care_order_events(request_id,actor_id,kind,body) VALUES(?,?,?,?)`).bind(id,uid,'reschedule_requested',JSON.stringify({newDate:body.newDate,newSlot:body.newSlot,note})).run();
+    return reply({reschedule:result},201);
+  }
+  if (action === 'reschedule-respond') {
+    const response=choice(body.response,['accepted','rejected'],'改期响应');
+    const pending=await db.prepare(`SELECT * FROM care_reschedules WHERE id=? AND request_id=? AND status='pending' AND proposer_id<>?`).bind(integer(body.rescheduleId,1,Number.MAX_SAFE_INTEGER,'改期编号'),id,uid).first();
+    if (!pending) return invalid('改期提议已变化或你无权响应。',reply,409);
+    const updated=await db.prepare(`UPDATE care_reschedules SET status=?,responded_at=unixepoch(),responder_id=? WHERE id=? AND status='pending' RETURNING id,status`).bind(response,uid,pending.id).first();
+    if (response==='accepted') {
+      const d=parse(row.details); d.date=pending.new_date; d.slot=pending.new_slot;
+      await db.prepare(`UPDATE care_requests SET details=?,updated_at=unixepoch() WHERE id=? AND status IN ('matched','in_progress')`).bind(JSON.stringify(d),id).run();
+      await db.prepare(`DELETE FROM care_notifications WHERE request_id=? AND kind='upcoming'`).bind(id).run();
+      await db.prepare(`INSERT INTO care_notifications(account_id,request_id,kind,due_at)
+        SELECT account_id,request_id,'upcoming',due_at FROM care_upcoming WHERE request_id=?`).bind(id).run();
+    }
+    await db.prepare(`INSERT INTO care_order_events(request_id,actor_id,kind,body) VALUES(?,?,?,?)`).bind(id,uid,'reschedule_'+response,JSON.stringify({newDate:pending.new_date,newSlot:pending.new_slot})).run();
+    return reply({reschedule:updated});
+  }
+  return invalid('接口不存在。',reply,404);
 }
 
 const noticeTitles = {
@@ -348,6 +428,8 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (path === '/api/service-records') return await addRecord(db,uid,body,reply);
     if (path === '/api/reviews') return await addReview(db,uid,body,reply);
     if (path === '/api/reports') return await report(db,uid,body,reply);
+    if (['/api/requests/cancel','/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service'].includes(path))
+      return await scheduleEvent(db,uid,body,path.split('/').pop(),reply);
     if (path === '/api/earnings') return await earnings(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
     if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply);

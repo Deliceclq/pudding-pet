@@ -46,6 +46,7 @@
         <button data-view="users"><svg><use href="#users"/></svg>用户列表</button>
         <button data-view="reviews"><svg><use href="#history"/></svg>审核记录</button>
         <button data-view="reports"><svg><use href="#shield"/></svg>订单纠纷<b id="report-badge" hidden></b></button>
+        <button data-view="events"><svg><use href="#clock"/></svg>订单异常</button>
       </nav>
       <a class="return" href="./#me"><svg><use href="#back"/></svg>个人中心</a>
     </aside>
@@ -64,9 +65,11 @@
       <section id="list">
         <div class="tools">
           <div id="filters" role="group" aria-label="申请状态">
-            <button data-status="open">待处理</button><button data-status="pending">待审核</button><button data-status="approved">已通过</button>
+            <button data-status="open">待处理</button><button data-status="resolved">已处理</button><button data-status="pending">待审核</button><button data-status="approved">已通过</button>
             <button data-status="rejected">已驳回</button><button data-status="withdrawn">已撤回</button>
-            <button data-status="all">全部</button>
+            <button data-status="cancelled">取消订单</button><button data-status="reschedule_requested">申请改期</button>
+            <button data-status="reschedule_accepted">同意改期</button><button data-status="reschedule_rejected">拒绝改期</button>
+            <button data-status="no_show">爽约记录</button><button data-status="all">全部</button>
           </div>
           <form id="search" role="search">
             <input type="search" maxlength="60" id="query" placeholder="账号、称呼或服务区域" aria-label="搜索内容">
