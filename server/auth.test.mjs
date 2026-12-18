@@ -13,6 +13,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0004_orders.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0005_messaging.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0006_records_reviews.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0007_reports_moderation.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -437,4 +438,30 @@ test('服务记录、双方评价和喂养师收益统计', async t => {
   assert.equal((await as(a,'earnings')).completedCount,0);
   await as(a,'reviews',{requestId:id,rating:1,tags:['未知'],body:''},400);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM care_reviews').get().n,2);
+});
+
+test('订单举报与管理员处理、评价隐藏和权限隔离', async t => {
+  const {db,a,b,as,id,apply,confirm,detail} = await orderFixture(t,1);
+  const offerId = await apply();
+  await confirm(offerId);
+  await as(b,'requests/start',{id});
+  await as(a,'requests/complete',{id});
+  const review=(await as(a,'reviews',{requestId:id,rating:2,tags:['沟通顺畅'],body:'需要核实'},201)).review;
+  await as(a,'reports',{requestId:id,reviewId:review.id,category:'review',body:'评价内容需要核实'},201);
+  await as(a,'reports',{requestId:id,reviewId:review.id,category:'review',body:'重复举报'},409);
+  await as(b,'reports',{requestId:id,category:'service',body:'服务过程需要核实'},201);
+  await as(b,'reports',{requestId:'00000000-0000-0000-0000-000000000000',category:'service',body:'越权'},409);
+  const admin=await as(a,'session');
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1)').run(a.user.id);
+  db.exec('UPDATE sessions SET started_at=2');
+  const reports=await as(a,'admin/reports?status=open');
+  assert.equal(reports.total,2);
+  const reportId=reports.items[0].id;
+  await as(b,'admin/report',{id:reportId,status:'resolved',note:'越权'},403);
+  await as(a,'admin/report',{id:reportId,status:'resolved',note:'已联系双方核实'});
+  await as(a,'admin/report',{id:reportId,status:'rejected',note:'重复处理'},409);
+  await as(a,'admin/review-moderate',{id:review.id,hidden:true,reason:'评价内容需要核实'});
+  assert.equal((await as(a,detail)).order.reviews.length,0);
+  await as(a,'admin/review-moderate',{id:review.id,hidden:false,reason:''});
+  assert.equal((await as(a,detail)).order.reviews.length,1);
 });

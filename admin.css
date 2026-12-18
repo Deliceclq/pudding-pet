@@ -89,6 +89,8 @@ tbody tr:hover { background:#fbfdfd; }
 .pending { background:#fff3db; color:#96580a; }
 .approved { background:var(--light); color:#006f65; }
 .rejected { background:#ffecf0; color:#ad2a4b; }
+.open { background:#fff3db; color:#96580a; }
+.resolved { background:var(--light); color:#006f65; }
 .inspect { color:var(--teal); white-space:nowrap; margin-left:auto; }
 .inspect:hover { text-decoration:underline; }
 .empty { padding:54px 18px 70px; min-height:265px; display:flex; flex-direction:column; gap:6px; align-items:center; justify-content:center; color:var(--muted); }

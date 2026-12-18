@@ -1,7 +1,37 @@
 // 除了 Worker 的会话校验，写入时再核对一次权限和申请版本。
 const size = 12;
 const states = ['pending','approved','rejected','withdrawn','all'];
+const reportStates = ['open','resolved','rejected','all'];
 const invalid = message => ({message});
+
+function text(value, max, label, min = 0) {
+  const result = typeof value === 'string' ? value.trim() : '';
+  if (result.length < min || result.length > max || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(result)) return null;
+  return result;
+}
+
+async function handleReport(db, user, body, reply) {
+  if (!Number.isSafeInteger(body?.id) || !reportStates.includes(body.status) || body.status === 'all') return reply(invalid('请检查举报编号和处理结果。'),400);
+  const note = text(body.note,500,'处理备注');
+  if (note === null) return reply(invalid('请检查处理备注。'),400);
+  if (body.accountId !== user.id) return reply(invalid('登录账号已变化，请刷新页面。'),409);
+  const result = await db.prepare(`UPDATE care_reports SET status=?,admin_note=?,handled_by=?,handled_at=unixepoch()
+    WHERE id=? AND status='open' AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+    RETURNING id,status,admin_note AS note,handled_at AS handledAt`).bind(body.status,note,user.id,body.id,user.id,user.startedAt).first();
+  return result ? reply({accountId:user.id,report:result}) : reply(invalid('举报已处理或你无权处理，请刷新后查看。'),409);
+}
+
+async function moderateReview(db, user, body, reply) {
+  if (!Number.isSafeInteger(body?.id) || typeof body.hidden !== 'boolean') return reply(invalid('请检查评价编号和处理结果。'),400);
+  const reason = text(body.reason,300,'隐藏原因',body.hidden ? 2 : 0);
+  if (reason === null) return reply(invalid('请填写隐藏原因，最多 300 字。'),400);
+  if (body.accountId !== user.id) return reply(invalid('登录账号已变化，请刷新页面。'),409);
+  const result = await db.prepare(`UPDATE care_reviews SET hidden_at=CASE WHEN ?=1 THEN unixepoch() ELSE NULL END,
+      hidden_by=CASE WHEN ?=1 THEN ? ELSE NULL END,hide_reason=CASE WHEN ?=1 THEN ? ELSE '' END
+    WHERE id=? AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+    RETURNING id,hidden_at AS hiddenAt,hide_reason AS reason`).bind(body.hidden?1:0,body.hidden?1:0,user.id,body.hidden?1:0,reason,body.id,user.id,user.startedAt).first();
+  return result ? reply({accountId:user.id,review:result}) : reply(invalid('评价不存在或你无权处理。'),409);
+}
 
 async function review(db, user, body, reply) {
   if (typeof body?.id !== 'string' || !/^[0-9a-f-]{36}$/.test(body.id) ||
@@ -26,11 +56,13 @@ async function review(db, user, body, reply) {
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
   if (route === 'review') return review(db,user,body,reply);
-  if (!['applications','users','reviews'].includes(route)) return reply(invalid('接口不存在。'),404);
+  if (route === 'report') return handleReport(db,user,body,reply);
+  if (route === 'review-moderate') return moderateReview(db,user,body,reply);
+  if (!['applications','users','reviews','reports'].includes(route)) return reply(invalid('接口不存在。'),404);
   const q = (url.searchParams.get('q') || '').trim();
-  const status = url.searchParams.get('status') || 'pending';
+  const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : 'pending');
   const page = Number(url.searchParams.get('page') || 1);
-  if (!states.includes(status) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
+  if ((!reportStates.includes(status) && route === 'reports') || (!states.includes(status) && route !== 'reports') || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
     return reply(invalid('筛选条件无效。'),400);
   }
   const params = [];
@@ -53,11 +85,26 @@ export async function adminRoute(url, db, user, body, reply) {
     order = 'a.created_at DESC,a.id';
     search = ['a.username','p.nickname'];
   } else {
+    if (route === 'reports') {
+      fields = `r.id,r.request_id AS requestId,r.review_id AS reviewId,r.category,r.body,r.status,
+        r.admin_note AS adminNote,r.created_at AS createdAt,r.handled_at AS handledAt,
+        reporter.display_name AS reporter,owner.display_name AS owner,
+        json_extract(req.details,'$.petName') AS petName,json_extract(req.details,'$.service') AS service,
+        json_extract(req.details,'$.date') AS serviceDate,v.rating AS reviewRating,v.body AS reviewBody,
+        v.hidden_at AS reviewHiddenAt,v.hide_reason AS reviewHideReason`;
+      from = `care_reports r JOIN care_requests req ON req.id=r.request_id
+        JOIN accounts reporter ON reporter.id=r.reporter_id JOIN accounts owner ON owner.id=req.owner_id
+        LEFT JOIN care_reviews v ON v.id=r.review_id`;
+      order = 'r.created_at DESC,r.id DESC';
+      search = ['reporter.display_name','owner.display_name','r.body','r.category','json_extract(req.details,\'$.petName\')'];
+      if (status !== 'all') { where.push('r.status=?'); params.push(status); }
+    } else {
     fields = `h.application_id AS id,a.display_name AS username,r.display_name AS reviewer,
       h.reviewed_at AS reviewedAt,h.decision AS status,h.feedback`;
     from = `admin_reviews h JOIN accounts a ON h.applicant_id=a.id LEFT JOIN accounts r ON h.reviewer_id=r.id`;
     order = 'h.reviewed_at DESC,h.application_id';
     search = ['a.username','r.username'];
+    }
   }
   if (q) {
     where.push('(' + search.map(col => 'instr(lower('+col+'),lower(?))>0').join(' OR ') + ')');

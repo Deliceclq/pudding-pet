@@ -85,7 +85,7 @@ async function route(request, env) {
   const member = ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
   const orders = ['/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
     '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
-    '/api/service-records','/api/reviews','/api/earnings'].includes(path);
+    '/api/service-records','/api/reviews','/api/reports','/api/earnings'].includes(path);
   const admin = path.startsWith('/api/admin/');
   if (path === '/api/sitters') {
     if (request.method !== 'GET') return error('请求方法错误。',405);
@@ -107,7 +107,7 @@ async function route(request, env) {
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? path === '/api/admin/review' :
+    const write = admin ? ['/api/admin/review','/api/admin/report','/api/admin/review-moderate'].includes(path) :
       !(path === '/api/me' || path === '/api/request-detail' || path === '/api/earnings' ||
         (path === '/api/requests' && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
@@ -120,7 +120,7 @@ async function route(request, env) {
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
     const bucket = path === '/api/messages' ? 'chat:' : path === '/api/service-records' ? 'record:' :
-      path === '/api/reviews' ? 'review:' : path === '/api/notifications/read' ? 'read:' : 'member:';
+      path === '/api/reviews' ? 'review:' : path === '/api/reports' ? 'report:' : path === '/api/notifications/read' ? 'read:' : 'member:';
     if (write && !(await env.USER_LIMIT.limit({key:bucket + user.id})).success) return limited();
     if (orders) {
       const body = write ? await readBody(request,path === '/api/messages' || path === '/api/service-records' ? 65536 : 12000) : null;

@@ -361,7 +361,7 @@ const memberCenter = (() => {
     return (order.reviews || []).map(review => `<article class="review-row">
       <div><strong>${review.own?'我的评价':review.role+'的评价'}</strong><span class="review-stars">${'★'.repeat(review.rating)}${'☆'.repeat(5-review.rating)}</span><time>${timestamp(review.createdAt)}</time></div>
       ${review.tags && review.tags.length ? `<p class="review-tags">${review.tags.map(tag=>`<span>${esc(tag)}</span>`).join('')}</p>` : ''}
-      ${review.body ? `<p>${esc(review.body)}</p>` : ''}</article>`).join('');
+      ${review.body ? `<p>${esc(review.body)}</p>` : ''}<button class="link-edit report-link" data-action="report-review" data-review="${review.id}" data-request="${order.id}">举报评价</button></article>`).join('');
   }
   function reviewsSection(order) {
     const tags = ['认真负责','沟通顺畅','按时到达','照护细致','宠物友好','信息完整','配合顺畅'];
@@ -852,6 +852,9 @@ const memberCenter = (() => {
       case 'older-notices': return noticeAction(btn);
       case 'refresh-order': return refreshOrder('manual');
       case 'older': return refreshOrder('older');
+      case 'report-review': return openEditor('举报评价',`<p>请选择举报原因。举报会提交给管理员处理。</p>
+        <label>举报类型<select name="category"><option value="review">评价内容不实</option><option value="privacy">泄露隐私</option><option value="safety">安全问题</option><option value="other">其他</option></select></label>
+        ${area('body','举报说明','','请描述具体情况，避免填写联系方式或门牌号',500,2)}`,'提交举报','reports',fields=>({requestId:btn.dataset.request,reviewId:Number(btn.dataset.review),category:fields.get('category'),body:fields.get('body')}));
       case 'offer': return offerEditor((data.requests.opportunities || []).find(r => r.id === btn.dataset.request));
       case 'cancel-request': return openEditor('取消照护需求','<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p>','确认取消','requests/cancel',() => ({id:btn.dataset.request}),true);
       case 'withdraw-offer': return openEditor('撤回接单申请','<p>撤回后可以再次申请这个需求。</p>','确认撤回','offers/withdraw',() => ({id:btn.dataset.request}),true);

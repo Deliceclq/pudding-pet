@@ -102,7 +102,7 @@ async function detail(db, uid, query, reply) {
     FROM care_service_records WHERE request_id=? ORDER BY id ASC LIMIT 100`).bind(id).all()).results
     .map(({authorId,...record}) => ({...record,own:authorId===uid,author:authorId===row.ownerId?'主人':'喂养师'}));
   const reviews = (await db.prepare(`SELECT id,rating,tags,body,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId
-    FROM care_reviews WHERE request_id=? ORDER BY id ASC`).bind(id).all()).results
+    FROM care_reviews WHERE request_id=? AND hidden_at IS NULL ORDER BY id ASC`).bind(id).all()).results
     .map(({reviewerId,revieweeId,tags,...review}) => ({...review,tags:parse(tags),own:reviewerId===uid,role:reviewerId===row.ownerId?'主人':'喂养师',revieweeRole:revieweeId===row.ownerId?'主人':'喂养师'}));
   const participant = uid===row.ownerId || uid===row.sitterId;
   const myReview = reviews.find(review => review.own);
@@ -189,6 +189,29 @@ async function earnings(db, uid, reply) {
   return reply({accountId:uid,isSitter:items.length>0,completedCount:completed.length,
     estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
     monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0)});
+}
+
+const reportCategories = ['service','privacy','safety','review','other'];
+async function report(db, uid, body, reply) {
+  const requestId = uuid(body.requestId, '订单编号');
+  const category = choice(body.category, reportCategories, '举报类型');
+  const message = text(body.body, 500, '举报说明', 2);
+  checkPrivacy(message);
+  const reviewId = body.reviewId == null || body.reviewId === '' ? null : integer(body.reviewId,1,Number.MAX_SAFE_INTEGER,'评价编号');
+  let result;
+  try {
+    result = await db.prepare(`INSERT INTO care_reports(request_id,reporter_id,review_id,category,body)
+      SELECT r.id,?,?,?,? FROM care_requests r
+      LEFT JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+      WHERE r.id=? AND (r.owner_id=? OR o.sitter_id=?)
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM care_reviews v WHERE v.id=? AND v.request_id=r.id))
+      RETURNING id,request_id AS requestId,review_id AS reviewId,category,body,status,created_at AS createdAt`).bind(
+        uid,reviewId,category,message,requestId,uid,uid,reviewId,reviewId).first();
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) return invalid('你已经提交过相同类型的举报。',reply,409);
+    throw error;
+  }
+  return result ? reply({accountId:uid,report:result},201) : invalid('订单不存在、你不是参与者，或评价编号不属于该订单。',reply,409);
 }
 
 const noticeTitles = {
@@ -324,6 +347,7 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (path === '/api/messages') return await sendMessage(db,uid,body,reply);
     if (path === '/api/service-records') return await addRecord(db,uid,body,reply);
     if (path === '/api/reviews') return await addReview(db,uid,body,reply);
+    if (path === '/api/reports') return await report(db,uid,body,reply);
     if (path === '/api/earnings') return await earnings(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
     if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply);
