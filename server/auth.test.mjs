@@ -12,6 +12,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0003_admin.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0004_orders.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0005_messaging.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0006_records_reviews.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -404,4 +405,36 @@ test('消息分页与增量刷新，不漏掉同秒内的新消息',async t=>{
   assert.deepEqual(older.messages.map(m=>m.body),['1','2']);
   assert.equal(older.more,false);
   assert.deepEqual((await as(a,detail+'&after='+latest.messages.at(-2).id)).order.messages.map(m=>m.body),['22']);
+});
+
+test('服务记录、双方评价和喂养师收益统计', async t => {
+  const {db,a,b,as,id,apply,confirm,detail} = await orderFixture(t,1);
+  const outsider = await as(a,'pets',{...pet,name:'另一只'},201);
+  const offerId = await apply();
+  await confirm(offerId);
+  const before = await as(a,detail);
+  assert.equal(before.order.records.length,0);
+  assert.equal(before.order.canAddRecord,false);
+  await as(a,'service-records',{requestId:id,body:'越权记录'},409);
+  await as(b,'service-records',{requestId:id,body:'已到达，先添水。'},201);
+  await as(b,'service-records',{requestId:id,body:'重复记录'},201);
+  assert.equal((await as(a,detail)).order.records.length,2);
+  await as(b,'requests/start',{id});
+  await as(a,'requests/complete',{id});
+  await as(b,'service-records',{requestId:id,body:'完成后不可新增'},409);
+  await as(a,'requests/complete',{id},409);
+  await as(a,'reviews',{requestId:id,rating:5,tags:['沟通顺畅','照护细致'],body:'照护很细致。'},201);
+  await as(a,'reviews',{requestId:id,rating:4},409);
+  await as(b,'reviews',{requestId:id,rating:4,tags:['信息完整'],body:'沟通顺利。'},201);
+  await as(b,'reviews',{requestId:id,rating:3},409);
+  const order = (await as(a,detail)).order;
+  assert.equal(order.reviews.length,2);
+  assert.equal(order.canReview,false);
+  const earnings = await as(b,'earnings');
+  assert.equal(earnings.completedCount,1);
+  assert.equal(earnings.estimatedIncome,50);
+  assert.equal(earnings.pendingCount,0);
+  assert.equal((await as(a,'earnings')).completedCount,0);
+  await as(a,'reviews',{requestId:id,rating:1,tags:['未知'],body:''},400);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM care_reviews').get().n,2);
 });

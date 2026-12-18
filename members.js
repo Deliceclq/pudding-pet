@@ -64,6 +64,7 @@ const memberCenter = (() => {
   function overview() {
     const p = profile();
     const status = statuses[data.application && data.application.status] || '未申请';
+    const earnings = data.earnings || {};
     const previews = data.pets.slice(0,3).map(pet => `
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
     return `<section class="member-box">
@@ -86,6 +87,14 @@ const memberCenter = (() => {
         <a href="#sitter" class="member-cta">${data.application ? '查看申请' : '申请成为喂养师'} ${icon('arrow')}</a>
       </section>
     </div>
+    ${data.application && data.application.status === 'approved' ? `<section class="member-box earnings-card">
+      ${title('喂养师收益统计','<span class="member-status">预计收入</span>')}
+      <div class="earnings-grid"><div><strong>¥${Number(earnings.estimatedIncome || 0)}</strong><span>累计服务预算</span></div>
+        <div><strong>${Number(earnings.completedCount || 0)}</strong><span>已完成订单</span></div>
+        <div><strong>¥${Number(earnings.monthEstimatedIncome || 0)}</strong><span>本月预计收入</span></div>
+        <div><strong>${Number(earnings.pendingCount || 0)}</strong><span>待完成服务</span></div></div>
+      <p class="auth-hint">金额按订单预算统计，当前未接入支付、提现或平台结算。</p>
+    </section>` : ''}
     <section class="member-box account-foot">
       <button data-action="favorites">${icon('heart')}我的收藏 ${favorites.size} ${icon('arrow')}</button>
       <p>收藏仅保存在当前浏览器。登录有效期至 ${date(user.expiresAt)}。</p>
@@ -331,6 +340,41 @@ const memberCenter = (() => {
       <p class="chat-note">仅订单双方可见。请勿发送电话、门牌号、门锁密码等敏感信息，照片也请注意遮挡。</p>
     </form>`;
   }
+  function recordRows(order) {
+    return (order.records || []).map(record => `<article class="service-record ${record.own?'mine':''}">
+      <div class="record-meta"><strong>${record.own?'我':esc(record.author)}</strong><time>${timestamp(record.createdAt)}</time></div>
+      ${record.photo ? `<img src="${esc(record.photo)}" alt="服务记录照片" loading="lazy">` : ''}
+      ${record.body ? `<p>${esc(record.body)}</p>` : ''}</article>`).join('');
+  }
+  function recordsSection(order) {
+    const form = order.canAddRecord ? `<form id="record-form" class="record-form">
+      <textarea aria-label="服务记录" maxlength="500" rows="2" placeholder="记录喂食、饮水、遛狗情况或毛孩子状态…"></textarea>
+      <div id="record-preview" hidden><img alt="待发送记录照片"><button type="button" class="remove">移除照片</button></div>
+      <div class="chat-controls"><label class="picker">${icon('plus')}添加照片<input type="file" accept="image/jpeg,image/png,image/webp"></label>
+        <button class="member-cta" type="submit">添加记录</button></div>
+      <p class="chat-note">服务记录仅订单双方可见，请勿填写电话、门牌号、门锁密码等敏感信息。</p><p id="record-error" role="alert"></p>
+    </form>` : order.status==='completed' ? '<p class="chat-note">服务已完成，以下记录仅供双方查看。</p>' : '';
+    return `<section class="member-box service-records" id="order-records">${title('服务记录','')}
+      <div class="record-list">${recordRows(order) || '<p class="member-empty-text">暂时还没有服务记录。</p>'}</div>${form}</section>`;
+  }
+  function reviewRows(order) {
+    return (order.reviews || []).map(review => `<article class="review-row">
+      <div><strong>${review.own?'我的评价':review.role+'的评价'}</strong><span class="review-stars">${'★'.repeat(review.rating)}${'☆'.repeat(5-review.rating)}</span><time>${timestamp(review.createdAt)}</time></div>
+      ${review.tags && review.tags.length ? `<p class="review-tags">${review.tags.map(tag=>`<span>${esc(tag)}</span>`).join('')}</p>` : ''}
+      ${review.body ? `<p>${esc(review.body)}</p>` : ''}</article>`).join('');
+  }
+  function reviewsSection(order) {
+    const tags = ['认真负责','沟通顺畅','按时到达','照护细致','宠物友好','信息完整','配合顺畅'];
+    const form = order.canReview ? `<form id="review-form" class="review-form">
+      <h3>评价${esc(order.revieweeRole || '本次服务')}</h3>
+      <fieldset><legend>服务评分</legend><div class="rating-pick">${[1,2,3,4,5].map(n=>`<label><input type="radio" name="rating" value="${n}" ${n===5?'checked':''}><span>${n} 星</span></label>`).join('')}</div></fieldset>
+      <fieldset><legend>选择标签（最多 3 个）</legend><div class="tag-pick">${tags.map(tag=>`<label><input type="checkbox" name="tags" value="${esc(tag)}"><span>${esc(tag)}</span></label>`).join('')}</div></fieldset>
+      <textarea name="body" maxlength="500" rows="3" placeholder="说说这次服务的感受（可选）"></textarea>
+      <button class="member-cta" type="submit">提交评价</button><p id="review-error" role="alert"></p>
+    </form>` : order.status==='completed' ? '<p class="chat-note">你已完成本订单评价，评价提交后暂不支持删除。</p>' : '<p class="chat-note">订单完成后，双方都可以评价本次服务。</p>';
+    return `<section class="member-box reviews" id="order-reviews">${title('双方评价','')}
+      <div class="review-list">${reviewRows(order) || '<p class="member-empty-text">还没有评价。</p>'}</div>${form}</section>`;
+  }
   function orderPage(order) {
     return `<section class="member-box" id="order-summary">${summary(order)}</section>
       <section class="member-box chat">
@@ -342,7 +386,7 @@ const memberCenter = (() => {
           ${messageRows(order,order.messages)}
         </div>
         <div id="composer">${composer(order)}</div>
-      </section>`;
+      </section>${recordsSection(order)}${reviewsSection(order)}`;
   }
   function connectChat() {
     const order = data.order;
@@ -391,6 +435,25 @@ const memberCenter = (() => {
       }
     };
   }
+  function connectRecordsReviews() {
+    const order = data && data.order;
+    if (!order) return;
+    const record = $('#record-form');
+    if (record) {
+      const picker = record.querySelector('input'), field = record.querySelector('textarea'), send = record.querySelector('[type=submit]');
+      const preview = $('#record-preview'), alert = $('#record-error');
+      let jpg = '', running = false;
+      const select = value => { jpg=value; preview.hidden=!value; if(value) preview.querySelector('img').src=value; else preview.querySelector('img').removeAttribute('src'); picker.value=''; };
+      preview.querySelector('button').onclick=()=>select('');
+      picker.onchange=async()=>{ if(!picker.files[0]) return; send.disabled=picker.disabled=true; try{select(await thumbnail(picker.files[0],true));}catch(error){alert.textContent=error.message;}finally{send.disabled=picker.disabled=false;} };
+      record.onsubmit=async event=>{ event.preventDefault(); const value=field.value.trim(); if(running||(!value&&!jpg)) {if(!value&&!jpg) alert.textContent='请输入文字或选择一张照片。'; return;} running=send.disabled=picker.disabled=field.disabled=true; alert.textContent='';
+        try{await request('service-records',{requestId:order.id,body:value,photo:jpg}); await refreshOrder('sent');}catch(error){alert.textContent=error.message;}finally{running=send.disabled=picker.disabled=field.disabled=false;} };
+    }
+    const review = $('#review-form');
+    if (review) review.onsubmit = async event => { event.preventDefault(); const button=review.querySelector('[type=submit]'), alert=$('#review-error'); button.disabled=true; alert.textContent='';
+      const fields=new FormData(review); try { await request('reviews',{requestId:order.id,rating:Number(fields.get('rating')),tags:fields.getAll('tags'),body:fields.get('body')||''}); await refreshOrder('manual'); } catch(error) { alert.textContent=error.message; } finally { button.disabled=false; }
+    };
+  }
   async function refreshOrder(mode) {
     const order = data && data.order;
     if (!order || order.id!==orderId()) return;
@@ -413,6 +476,8 @@ const memberCenter = (() => {
       const changed = order.status!==next.status;
       const chatChanged = changed && !(chatOpen(order) && chatOpen(next));
       const summaryChanged = changed || JSON.stringify(order.offers)!==JSON.stringify(next.offers);
+      const recordsChanged = JSON.stringify(order.records)!==JSON.stringify(next.records) || order.canAddRecord!==next.canAddRecord;
+      const reviewsChanged = JSON.stringify(order.reviews)!==JSON.stringify(next.reviews) || order.canReview!==next.canReview;
       const messages = order.messages;
       const rows = next.messages;
       const nearBottom = log.scrollHeight-log.scrollTop-log.clientHeight<48;
@@ -421,7 +486,11 @@ const memberCenter = (() => {
       else messages.push(...rows);
       Object.assign(order,next,{messages,more:older||!last?next.more:order.more});
       if (summaryChanged) $('#order-summary').innerHTML=summary(order);
+      if (recordsChanged || reviewsChanged) {
+        $('#order-records').outerHTML=recordsSection(next); $('#order-reviews').outerHTML=reviewsSection(next);
+      }
       if (chatChanged) { $('#composer').innerHTML=composer(order); connectChat(); }
+      connectRecordsReviews();
       if (rows.length) {
         $('#no-messages').hidden = true;
         if (older) $('#no-messages').insertAdjacentHTML('afterend',messageRows(order,rows));
@@ -468,6 +537,7 @@ const memberCenter = (() => {
       const log = $('.messages');
       log.scrollTop = log.scrollHeight;
       connectChat();
+      connectRecordsReviews();
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (location.hash==='#notifications') body.innerHTML = noticePage();
     else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
@@ -483,11 +553,13 @@ const memberCenter = (() => {
     try {
       const id = orderId();
       const notices = inbox;
-      const [model,extra] = await Promise.all([
+      const [model,extra,earnings] = await Promise.all([
         request('me'),
         id ? request('request-detail?id='+id) : location.hash==='#requests' ? request('requests') : null,
+        request('earnings').catch(() => null),
         location.hash==='#notifications' ? syncInbox() : null
       ]);
+      model.earnings = earnings;
       if (id) {
         model.order = extra.order;
         model.notices = notices;

@@ -98,9 +98,19 @@ async function detail(db, uid, query, reply) {
     FROM care_messages WHERE request_id=? AND id ${after ? '> ? ORDER BY id ASC' : '< ? ORDER BY id DESC'} LIMIT ?`)
     .bind(id,after || before || Number.MAX_SAFE_INTEGER,pageSize+1).all();
   const messages = results.slice(0,pageSize).map(({senderId,...m}) => ({...m,own:senderId===uid}));
+  const records = (await db.prepare(`SELECT id,body,photo,created_at AS createdAt,author_id AS authorId
+    FROM care_service_records WHERE request_id=? ORDER BY id ASC LIMIT 100`).bind(id).all()).results
+    .map(({authorId,...record}) => ({...record,own:authorId===uid,author:authorId===row.ownerId?'主人':'喂养师'}));
+  const reviews = (await db.prepare(`SELECT id,rating,tags,body,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId
+    FROM care_reviews WHERE request_id=? ORDER BY id ASC`).bind(id).all()).results
+    .map(({reviewerId,revieweeId,tags,...review}) => ({...review,tags:parse(tags),own:reviewerId===uid,role:reviewerId===row.ownerId?'主人':'喂养师',revieweeRole:revieweeId===row.ownerId?'主人':'喂养师'}));
+  const participant = uid===row.ownerId || uid===row.sitterId;
+  const myReview = reviews.find(review => review.own);
   const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,
     sitter:row.sitterId ? (row.sitter || '喂养师') : null,
-    messages:after ? messages : messages.reverse(), more:results.length>pageSize };
+    messages:after ? messages : messages.reverse(), more:results.length>pageSize,
+    records, reviews, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),
+    canReview: Boolean(row.status==='completed' && participant && !myReview), revieweeRole: isOwner ? '喂养师' : '主人' };
   return reply({accountId:uid,order});
 }
 
@@ -127,9 +137,64 @@ async function sendMessage(db, uid, body, reply) {
   return reply({accountId:uid,message:{...result,body:message,photo,own:true}},201);
 }
 
+async function addRecord(db, uid, body, reply) {
+  const id = uuid(body.requestId, '订单编号');
+  const photo = validatePhoto(body.photo);
+  const message = text(body.body, 500, '服务记录', photo ? 0 : 1);
+  checkPrivacy(message);
+  const result = await db.prepare(`INSERT INTO care_service_records(request_id,author_id,body,photo)
+    SELECT r.id,?,?,? FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+    WHERE r.id=? AND o.sitter_id=? AND r.status IN ('matched','in_progress')
+    RETURNING id,body,photo,created_at AS createdAt`).bind(uid,message,photo,id,uid).first();
+  return result ? reply({accountId:uid,record:{...result,own:true,author:'喂养师'}},201) :
+    invalid('仅已确认的喂养师可在服务进行中添加记录。',reply,409);
+}
+
+const reviewTags = ['认真负责','沟通顺畅','按时到达','照护细致','宠物友好','信息完整','配合顺畅'];
+async function addReview(db, uid, body, reply) {
+  const id = uuid(body.requestId, '订单编号');
+  const rating = integer(body.rating,1,5,'评分');
+  const tags = Array.isArray(body.tags) ? [...new Set(body.tags)] : [];
+  if (tags.length > 3 || tags.some(tag => !reviewTags.includes(tag))) throw new Invalid('请检查评价标签。');
+  const message = text(body.body,500,'评价内容');
+  checkPrivacy(message);
+  const existing = await db.prepare('SELECT 1 FROM care_reviews WHERE request_id=? AND reviewer_id=?').bind(id,uid).first();
+  if (existing) return invalid('你已经评价过这个订单。',reply,409);
+  let result;
+  try {
+    result = await db.prepare(`INSERT INTO care_reviews(request_id,reviewer_id,reviewee_id,rating,tags,body)
+      SELECT r.id,?,CASE WHEN r.owner_id=? THEN o.sitter_id ELSE r.owner_id END,?,?,?
+      FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+      WHERE r.id=? AND r.status='completed' AND (r.owner_id=? OR o.sitter_id=?)
+      RETURNING id,rating,tags,body,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId`).bind(uid,uid,rating,JSON.stringify(tags),message,id,uid,uid).first();
+  } catch (error) {
+    if (String(error.message).includes('UNIQUE constraint failed')) return invalid('你已经评价过这个订单。',reply,409);
+    throw error;
+  }
+  if (!result) return invalid('订单未完成、你不是参与者，或已经提交过评价。',reply,409);
+  const {reviewerId,revieweeId,...review} = result;
+  return reply({accountId:uid,review:{...review,tags,own:true,role:reviewerId===uid?'评价方':'',revieweeRole:revieweeId===uid?'我':''}},201);
+}
+
+async function earnings(db, uid, reply) {
+  const rows = await db.prepare(`SELECT r.status,r.updated_at AS updatedAt,
+      CAST(json_extract(r.details,'$.budget') AS INTEGER) AS budget
+    FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.sitter_id=? AND o.status='accepted'
+    ORDER BY r.updated_at DESC`).bind(uid).all();
+  const items = rows.results;
+  const now = new Date(Date.now()+8*3600000), month = now.toISOString().slice(0,7);
+  const completed = items.filter(item=>item.status==='completed');
+  const pending = items.filter(item=>['matched','in_progress'].includes(item.status));
+  const monthCompleted = completed.filter(item=>new Date(item.updatedAt*1000+8*3600000).toISOString().slice(0,7)===month);
+  return reply({accountId:uid,isSitter:items.length>0,completedCount:completed.length,
+    estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
+    monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0)});
+}
+
 const noticeTitles = {
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
-  in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息'
+  in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息',
+  record:'收到新的服务记录', review:'收到新的订单评价'
 };
 async function notifications(db, uid, query, body, reply) {
   if (body) {
@@ -257,6 +322,9 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (body && body.accountId !== uid) return invalid('当前账号已切换，请刷新页面。',reply,409);
     if (path === '/api/request-detail') return await detail(db,uid,url.searchParams,reply);
     if (path === '/api/messages') return await sendMessage(db,uid,body,reply);
+    if (path === '/api/service-records') return await addRecord(db,uid,body,reply);
+    if (path === '/api/reviews') return await addReview(db,uid,body,reply);
+    if (path === '/api/earnings') return await earnings(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
     if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply);
     if (path === '/api/offers') return await offer(db,uid,body,reply);

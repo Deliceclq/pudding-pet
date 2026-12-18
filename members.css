@@ -59,6 +59,11 @@
 .mini-pet .pet-portrait { width:54px; height:54px; border-radius:18px; }
 .account-foot button { font-weight:600; color:var(--dark); }
 .account-foot p { margin-top:8px; font-size:13px; }
+.earnings-card { background:linear-gradient(135deg,#fff 10%,#eefaf6); }
+.earnings-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.earnings-grid div { padding:14px 10px; border-radius:14px; background:#fff; border:1px solid #dcefe9; }
+.earnings-grid strong { display:block; color:#08716c; font-size:23px; }
+.earnings-grid span { display:block; color:var(--muted); font-size:12px; margin-top:5px; }
 .member-empty { text-align:center; margin:30px auto 8px; }
 .member-empty img { display:block; margin:auto; max-width:100%; }
 .member-empty h3 { margin:16px 0 6px; }
@@ -145,6 +150,33 @@
 .chat-controls .picker { position:relative; cursor:pointer; display:inline-flex; align-items:center; gap:5px; padding:9px 14px; background:var(--mint); color:var(--dark); border-radius:22px; font-size:14px; font-weight:600; }
 .chat-controls input { margin:0; padding:0; height:100%; min-height:0; cursor:pointer; position:absolute; inset:0; width:100%; opacity:0; }
 .chat p.chat-note { margin:12px 0 0; font-size:13px; }
+.service-records,.reviews { display:grid; gap:14px; }
+.service-records .member-title,.reviews .member-title { margin-bottom:0; }
+.record-list,.review-list { display:grid; gap:10px; }
+.service-record { padding:13px 15px; border:1px solid var(--line); border-radius:14px; background:#fbfdfd; }
+.service-record.mine { background:#effaf7; border-color:#d3eee7; }
+.record-meta,.review-row > div:first-child { display:flex; align-items:center; gap:10px; }
+.record-meta time,.review-row time { margin-left:auto; color:var(--muted); font-size:12px; }
+.service-record img { display:block; max-width:min(320px,100%); max-height:260px; border-radius:10px; margin-top:10px; }
+.service-record p,.review-row > p { margin:8px 0 0; white-space:pre-wrap; }
+.record-form textarea,.review-form textarea { display:block; width:100%; margin:0 0 10px; resize:vertical; background:#fff; border:1px solid #cddfde; border-radius:14px; color:var(--ink); font:inherit; font-size:16px; padding:12px 14px; }
+.record-form textarea:focus,.review-form textarea:focus { outline:2px solid #47a9a3; }
+.record-form #record-preview { display:flex; align-items:center; gap:10px; margin:10px 0; }
+.record-form #record-preview img { max-width:100px; max-height:110px; border-radius:10px; }
+.review-row { padding:14px 15px; border:1px solid var(--line); border-radius:14px; background:#fbfdfd; }
+.review-stars { color:#e5a72e; letter-spacing:1px; }
+.review-tags { display:flex; gap:6px; flex-wrap:wrap; }
+.review-tags span { padding:3px 8px; border-radius:12px; background:#e8f7f3; color:#08716c; font-size:12px; }
+.review-form { border-top:1px solid var(--line); padding-top:16px; display:grid; gap:12px; }
+.review-form h3 { margin:0; font-size:16px; }
+.review-form fieldset { border:0; padding:0; margin:0; }
+.review-form legend { font-size:13px; font-weight:700; margin-bottom:7px; }
+.rating-pick,.tag-pick { display:flex; flex-wrap:wrap; gap:7px; }
+.rating-pick label,.tag-pick label { position:relative; }
+.rating-pick input,.tag-pick input { position:absolute; opacity:0; }
+.rating-pick span,.tag-pick span { display:block; padding:7px 11px; border:1px solid #dae6e5; border-radius:12px; font-size:13px; cursor:pointer; }
+.rating-pick input:checked+span,.tag-pick input:checked+span { background:var(--mint); border-color:#24b4a8; color:#056f69; font-weight:700; }
+#record-error:not(:empty),#review-error:not(:empty) { color:#a22d44; margin:0; }
 #chat-error:not(:empty),#chat-sync:not(:empty) { margin:8px 0; color:#a22d44; }
 #editor select { margin-top:7px; width:100%; min-height:46px; padding:10px 12px; border:1px solid #dae6e5; border-radius:12px; background:#fbfdfd; font:inherit; }
 #editor { width:min(560px,calc(100% - 26px)); padding:0 25px; }
@@ -212,6 +244,7 @@
   .member-tabs a:last-child { font-size:12px; }
   .member-tabs .notice-count { top:-3px; right:-2px; font-size:11px; min-width:16px; height:16px; }
   .member-split { grid-template-columns:1fr; }
+  .earnings-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .member-links { justify-content:space-between; gap:8px; font-size:13px; margin-top:10px; }
   .member-links + section .section-head { margin-top:18px; }
   .member-cta { padding:8px 14px; }

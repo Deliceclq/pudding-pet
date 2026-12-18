@@ -84,7 +84,8 @@ async function route(request, env) {
   }
   const member = ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
   const orders = ['/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
-    '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw'].includes(path);
+    '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
+    '/api/service-records','/api/reviews','/api/earnings'].includes(path);
   const admin = path.startsWith('/api/admin/');
   if (path === '/api/sitters') {
     if (request.method !== 'GET') return error('请求方法错误。',405);
@@ -107,7 +108,8 @@ async function route(request, env) {
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
     const write = admin ? path === '/api/admin/review' :
-      !(path === '/api/me' || path === '/api/request-detail' || (path === '/api/requests' && request.method === 'GET') ||
+      !(path === '/api/me' || path === '/api/request-detail' || path === '/api/earnings' ||
+        (path === '/api/requests' && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
     if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);
     if (write && (origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))) {
@@ -117,10 +119,11 @@ async function route(request, env) {
       if (write && !(await env.USER_LIMIT.limit({key:'admin:' + user.id})).success) return limited();
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
-    const bucket = path === '/api/messages' ? 'chat:' : path === '/api/notifications/read' ? 'read:' : 'member:';
+    const bucket = path === '/api/messages' ? 'chat:' : path === '/api/service-records' ? 'record:' :
+      path === '/api/reviews' ? 'review:' : path === '/api/notifications/read' ? 'read:' : 'member:';
     if (write && !(await env.USER_LIMIT.limit({key:bucket + user.id})).success) return limited();
     if (orders) {
-      const body = write ? await readBody(request,path === '/api/messages' ? 65536 : 12000) : null;
+      const body = write ? await readBody(request,path === '/api/messages' || path === '/api/service-records' ? 65536 : 12000) : null;
       if (write && (!body || typeof body !== 'object' || Array.isArray(body))) return error('请求内容无效或过大。',400);
       return orderRoute(url, DB, user.id, body, reply);
     }
