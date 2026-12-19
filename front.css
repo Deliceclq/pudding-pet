@@ -179,3 +179,21 @@
 @media(max-width:1000px){.about-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.about-paw{padding:18px 16px 20px}.about-paw-head{display:block}.about-feature-grid{gap:10px;margin-top:22px;padding-top:19px}.about-feature{grid-template-columns:42px minmax(0,1fr);gap:8px;padding:12px 10px;border-radius:14px}.about-feature .feature-icon{width:42px;height:42px;border-radius:12px}.about-feature .feature-icon .icon{width:38px;height:38px}.about-feature h3{font-size:16px}.about-feature>div>p:not(.feature-kicker){font-size:11px;line-height:1.55}.feature-tags{margin-top:7px}.feature-tags span{font-size:9px;padding:2px 6px}}
 @media(max-width:480px){.about-feature-grid{grid-template-columns:1fr}.about-feature{grid-template-columns:48px minmax(0,1fr);padding:13px}.about-feature .feature-icon{width:48px;height:48px}.about-feature .feature-icon .icon{width:43px;height:43px}}
+
+/* Referral campaign card */
+.promoter-lane{position:relative;isolation:isolate;grid-template-columns:72px minmax(250px,1.18fr) minmax(300px,1fr) auto;gap:20px;margin-top:22px;padding:22px 24px;border:0;border-radius:26px;overflow:hidden;background:linear-gradient(112deg,#104e45 0%,#17675a 60%,#237d6b 100%);box-shadow:0 16px 30px #1a5a4a24}
+.promoter-lane:before{content:"";position:absolute;z-index:-1;right:-42px;top:-90px;width:240px;height:240px;border:1px solid #b9ead34d;border-radius:50%;box-shadow:0 0 0 24px #b9ead31c,0 0 0 48px #b9ead30d}
+.promoter-lane:after{content:"";position:absolute;z-index:-1;left:34%;bottom:-92px;width:190px;height:190px;border-radius:50%;background:#f3c76612}
+.promoter-badge{width:68px;height:68px;border:1px solid #f7d88280;border-radius:22px;color:#fff5cf;background:linear-gradient(145deg,#f7ce6c,#eaa94f);box-shadow:0 8px 16px #063b3324;font-size:10px;letter-spacing:.04em}
+.promoter-badge .icon{width:30px;height:30px;fill:#fff6d6;color:#fff6d6}
+.promoter-copy .eyebrow{color:#f5d37a;font-size:11px;letter-spacing:.14em}
+.promoter-copy h2{margin:4px 0 6px;color:#fffdf1;font-size:21px;letter-spacing:.01em}
+.promoter-copy>p:last-child{color:#d5eee6;font-size:12px;line-height:1.65}
+.promoter-benefits{gap:0;border-left:1px solid #b7e4d433}
+.promoter-benefits span{gap:4px;padding:0 16px;border-right:1px solid #b7e4d433}
+.promoter-benefits b{color:#ffe08a;font-size:13px}
+.promoter-benefits small{color:#c7e5dc;font-size:11px;line-height:1.45}
+.promoter-cta{padding:13px 18px;border-radius:25px;color:#174d45;background:#ffd36f;box-shadow:0 7px 0 #d49b3c;font-size:14px}
+.promoter-cta:hover{color:#174d45;background:#ffe29c;box-shadow:0 4px 0 #d49b3c;transform:translateY(2px)}
+@media(max-width:900px){.promoter-lane{grid-template-columns:64px minmax(0,1fr) auto;gap:14px;padding:19px}.promoter-benefits{grid-column:2/-1;border-left:0}.promoter-benefits span{padding:0 12px}.promoter-cta{grid-column:3;grid-row:1/3}}
+@media(max-width:700px){.promoter-lane{grid-template-columns:54px minmax(0,1fr);gap:11px;margin-top:16px;padding:16px;border-radius:21px}.promoter-lane:before{right:-75px;top:-100px}.promoter-badge{width:54px;height:54px;border-radius:17px}.promoter-badge .icon{width:24px;height:24px}.promoter-copy h2{font-size:18px;line-height:1.35}.promoter-copy>p:last-child{font-size:11px}.promoter-benefits{grid-column:1/-1;gap:0;margin-top:5px;padding-left:0}.promoter-benefits span{flex:1;padding:0 8px}.promoter-benefits span:first-child{padding-left:0}.promoter-benefits b{font-size:12px}.promoter-benefits small{font-size:10px}.promoter-cta{grid-column:1/-1;grid-row:auto;justify-content:center;width:100%;padding:11px;font-size:13px}}
