@@ -557,7 +557,7 @@ async function listRequests(db, uid, reply, query) {
       AND (?='' OR EXISTS(SELECT 1 FROM care_visits v WHERE v.request_id=r.id AND v.day=?))
       AND (? IS NULL OR CAST(json_extract(r.details,'$.budget') AS INTEGER)<=?)
       AND json_extract(r.details,'$.date')>=date('now','+8 hours')
-      ORDER BY json_extract(r.details,'$.date'),r.created_at DESC,r.id LIMIT 100`).bind(
+      ORDER BY json_extract(r.details,'$.date'),r.created_at DESC,r.id`).bind(
       uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,
       dateFilter,dateFilter,budget,budget).all();
     matches = open.results[0]?.matches || 0;
