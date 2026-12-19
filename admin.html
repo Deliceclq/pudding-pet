@@ -52,6 +52,7 @@
         <button data-view="reviews"><svg><use href="#history"/></svg>审核记录</button>
         <button data-view="reports"><svg><use href="#shield"/></svg>订单纠纷<b id="report-badge" hidden></b></button>
         <button data-view="events"><svg><use href="#clock"/></svg>订单异常</button>
+        <button data-view="exceptions"><svg><use href="#shield"/></svg>异常订单中心</button>
         <button data-view="credits"><svg><use href="#shield"/></svg>信用明细</button>
         <button data-view="referral-promoters"><svg><use href="#users"/></svg>推荐官审核</button>
         <button data-view="referral-rewards"><svg><use href="#history"/></svg>推广奖励</button>
@@ -82,7 +83,7 @@
         <div class="dashboard-columns">
           <article class="dashboard-card"><h3>订单状态</h3><div class="metric-list"><p><span>待接单</span><b data-dashboard="openOrders">—</b></p><p><span>进行中</span><b data-dashboard="activeOrders">—</b></p><p><span>待处理家庭预约</span><b data-dashboard="pendingBookings">—</b></p><p><span>已取消</span><b data-dashboard="cancelledOrders">—</b></p></div></article>
           <article class="dashboard-card"><h3>服务结构</h3><div class="metric-list"><p><span>上门喂猫</span><b data-dashboard="catOrders">—</b></p><p><span>上门遛狗</span><b data-dashboard="dogOrders">—</b></p><p><span>已审核公开评价</span><b data-dashboard="approvedReviews">—</b></p><p><span>平均评价</span><b data-dashboard="averageRating">—</b></p></div></article>
-          <article class="dashboard-card"><h3>异常待处理</h3><div class="metric-list"><p><span>逾期未打卡</span><b data-dashboard="overdueCheckins">—</b></p><p><span>待处理举报</span><b data-dashboard="openReports">—</b></p><p><span>待响应改期</span><b data-dashboard="pendingReschedules">—</b></p><p><span>爽约记录</span><b data-dashboard="noShowEvents">—</b></p></div></article>
+          <article class="dashboard-card"><h3>异常待处理</h3><div class="metric-list"><p><button class="dashboard-link" data-exception="overdue_checkin"><span>逾期未打卡</span><b data-dashboard="overdueCheckins">—</b></button></p><p><button class="dashboard-link" data-exception="report"><span>待处理举报</span><b data-dashboard="openReports">—</b></button></p><p><button class="dashboard-link" data-exception="reschedule"><span>待响应改期</span><b data-dashboard="pendingReschedules">—</b></button></p><p><button class="dashboard-link" data-exception="no_show"><span>爽约记录</span><b data-dashboard="noShowEvents">—</b></button></p></div></article>
           <article class="dashboard-card"><h3>订单较多的城市</h3><div id="dashboard-cities" class="city-list"><p>正在读取…</p></div></article>
         </div>
         <p class="dashboard-note">看板只展示聚合数据，详细订单、用户资料和审核操作仍在对应菜单中处理。</p>
@@ -94,7 +95,7 @@
             <button data-status="rejected">已驳回</button><button data-status="withdrawn">已撤回</button>
             <button data-status="cancelled">取消订单</button><button data-status="reschedule_requested">申请改期</button>
             <button data-status="reschedule_accepted">同意改期</button><button data-status="reschedule_rejected">拒绝改期</button>
-            <button data-status="no_show">爽约记录</button><button data-status="paid">已发放</button><button data-status="all">全部</button>
+            <button data-status="no_show">爽约记录</button><button data-status="overdue_checkin">逾期未打卡</button><button data-status="report">待处理举报</button><button data-status="reschedule">待响应改期</button><button data-status="paid">已发放</button><button data-status="all">全部</button>
           </div>
           <form id="search" role="search">
             <input type="search" maxlength="60" id="query" placeholder="账号、称呼或服务区域" aria-label="搜索内容">

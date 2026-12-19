@@ -12,7 +12,7 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
+  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
   const tips = {
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
     identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
@@ -21,7 +21,7 @@
     applications:'审核意见会展示给申请人。通过后将公开喂养师服务资料，接单仍需本人申请。',
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
     reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。',
-    reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。',
+    reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',exceptions:'集中查看逾期打卡、举报、改期和爽约。处理前请核对订单沟通与服务记录，结果会保留在原订单中。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。',
     'referral-promoters':'审核推荐官申请。通过后才会公开推荐码，推荐关系只允许一层。','referral-rewards':'审核好友完成首单产生的奖励。审核通过后人工发放，再标记为已发放。',support:'查看用户提交的客服留言。回复会保留在工单中，安全反馈仍建议同时走安全保障中心。'
   };
   const columns = {
@@ -33,6 +33,7 @@
     users:['登录账号','昵称','账号类型','宠物数量','喂养师申请','注册时间'],
     reviews:['申请账号','审核结果','审核意见','审核人','审核时间'],
     reports:['举报人','订单与宠物','举报类型','举报说明','状态','提交时间','操作'],
+    exceptions:['异常类型','订单与宠物','参与人','服务时段','异常说明','状态','操作'],
     events:['提交人','订单与宠物','事件','说明','发生时间','信用处理'],
     credits:['喂养师','信用分','完成','评价','平均评分','退出','爽约','改期','操作'],
     'referral-promoters':['账号','推荐码','状态','提交时间','审核意见','操作'],
@@ -191,6 +192,11 @@
       row.pets+' 只',badge(row.status),date(row.createdAt)];
     if (view==='reviews') return [esc(row.username),badge(row.status),esc(row.feedback||'—'),esc(row.reviewer||'历史记录'),date(row.reviewedAt)];
     if (view==='reports') return [esc(row.reporter),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗')),esc(reportLabels[row.category]||row.category),esc(row.body),'<span class="pill '+row.status+'">'+reportStatuses[row.status]+'</span>',date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='exceptions') {
+      const kind={overdue_checkin:'逾期未打卡',report:'待处理举报',reschedule:'待响应改期',no_show:'爽约记录'}[row.anomalyType]||row.anomalyType;
+      const status=row.anomalyType==='report'?(reportStatuses[row.status]||row.status):row.anomalyType==='reschedule'?'等待对方响应':row.anomalyType==='overdue_checkin'?'待核实':'待核实';
+      return [esc(kind),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗'))+'<small>'+esc(row.requestId)+'</small>',esc([row.owner,row.sitter].filter(Boolean).join(' / ')),esc((row.serviceDate||'')+' '+(row.slot||'')),esc(row.body||row.extra||'—'),'<span class="pill open">'+esc(status)+'</span>','<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    }
     if (view==='events') return [esc(row.actor),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗'))+
       '<small>喂养师 '+esc(row.sitter||'未确认')+'</small>',esc(eventLabels[row.kind]||row.kind),esc(row.body),date(row.createdAt),
       row.creditEvent ? '<button class="inspect" data-index="'+index+'">'+creditStatus(row)+' · '+(row.canReviewCredit?'处理':'查看')+'</button>' : '不计分'];
@@ -225,7 +231,7 @@
     get('count').textContent='共 '+result.total+' 条';
     get('page').textContent=page+' / '+last;
     if (!items.length) {
-      const msg=query?'没有匹配的结果':view==='reviews'?'还没有审核记录':view==='reports'?'暂无订单纠纷':view==='events'?'暂无订单异常记录':view==='credits'?'暂无信用明细':
+    const msg=query?'没有匹配的结果':view==='reviews'?'还没有审核记录':view==='reports'?'暂无订单纠纷':view==='events'?'暂无订单异常记录':view==='exceptions'?'暂无待处理异常':view==='credits'?'暂无信用明细':
         view==='applications' && status==='pending'?'暂无待审核申请':'暂无相关记录';
       get('results').innerHTML='<div class="empty"><img src="./images/friends.svg" alt=""><strong>'+msg+'</strong>'+
         (query?'<button class="inspect" id="clear">清空搜索</button>':view==='applications' && status==='pending'?
@@ -248,6 +254,7 @@
     const box=get('dashboard-cities');
     box.innerHTML=(result.cities||[]).length?(result.cities.map(row=>'<p><span>'+esc(row.city)+'</span><b>'+Number(row.total||0)+'</b></p>').join('')):'<p>暂时还没有订单数据</p>';
   }
+  document.querySelectorAll('[data-exception]').forEach(button=>button.onclick=()=>navigate('exceptions',button.dataset.exception));
 
   async function load() {
     if (!user) return;
@@ -256,8 +263,8 @@
     get('pages').hidden=true;
     get('results').innerHTML='<p class="empty">正在读取…</p>';
     try {
-      const params=new URLSearchParams({status,page,q:query});
-      const result=await request('admin/'+view+'?'+params);
+      const params=new URLSearchParams(view==='exceptions'?{type:status,page,q:query}:{status,page,q:query});
+      const result=await request('admin/'+(view==='exceptions'?'order-exceptions':view)+'?'+params);
       if (current!==listVersion) return;
       if (result.accountId!==user?.id) return session(true);
       draw(result);
@@ -278,13 +285,13 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
+    get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',exceptions:'订单、宠物或参与人',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='support' && !view.startsWith('referral-'));
+    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='support' && !view.startsWith('referral-'));
     get('list').hidden=view==='dashboard';
     get('dashboard').hidden=view!=='dashboard';
-    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]); b.hidden=view==='dashboard'||(view==='homes'&&b.dataset.status==='withdrawn') || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status) || view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status) || view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status) || !['reports','events','support','referral-promoters','referral-rewards'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
+    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):view==='exceptions'?({all:'全部',overdue_checkin:'逾期未打卡',report:'待处理举报',reschedule:'待响应改期',no_show:'爽约记录'}[b.dataset.status]||''):view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]); b.hidden=view==='dashboard'||(view==='homes'&&b.dataset.status==='withdrawn') || view==='exceptions'&&!['all','overdue_checkin','report','reschedule','no_show'].includes(b.dataset.status) || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status) || view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status) || view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status) || !['reports','events','exceptions','support','referral-promoters','referral-rewards'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
     if(view==='incidents'){
       document.querySelectorAll('#filters button').forEach(b=>{
         const options={...caseLabels,all:'全部'};
@@ -296,7 +303,7 @@
     document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
     load();
   }
-  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.view==='events'?'all':b.dataset.status); });
+  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.view==='events'||b.dataset.view==='exceptions'?'all':b.dataset.status); });
   document.querySelectorAll('#filters button').forEach(b=>{ b.onclick=()=>navigate(view,b.dataset.status,true); });
   function search() {query=get('query').value.trim();page=1;load();}
   get('search').onsubmit=event=>{event.preventDefault();search();};
@@ -324,6 +331,7 @@
     if (!row || sending) return;
     if(view==='shares')return showShare(row);
     if(view==='identities'||view==='incidents')return showSafety(row);
+    if(view==='exceptions')return showException(row);
     if (view==='credits') {
       get('query').value=query=row.username;
       return navigate('events','all',true);
@@ -353,6 +361,16 @@
     confirmDecision(null);
     panel.showModal();
     panel.scrollTop=0;
+  }
+  function showException(row) {
+    active=row;
+    if (row.anomalyType==='report') return showReport({...row,reporter:row.actor,category:row.category,adminNote:row.adminNote});
+    if (row.anomalyType==='no_show') return showCredit({...row,kind:'no_show'});
+    const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value||'—')+'</dd>';
+    const kind={overdue_checkin:'逾期未打卡',reschedule:'待响应改期'}[row.anomalyType]||'异常订单';
+    get('detail-title').textContent=kind;
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.petName||'订单')+'</strong><span class="pill open">待处理</span></div><dl>'+field('订单编号',row.requestId)+field('主人',row.owner)+field('喂养师',row.sitter)+field('服务日期',(row.serviceDate||'')+' '+(row.slot||''))+field('异常说明',row.body||row.extra)+field('记录时间',date(row.createdAt))+'</dl>'+ (row.anomalyType==='overdue_checkin'?'<p class="note">请先联系订单双方确认是否已完成服务。确认后可在订单详情补录服务打卡，异常订单中心会在打卡后自动消失。</p>':'<p class="note">请在订单详情查看双方沟通和改期安排，处理结果会写入订单事件。</p>');
+    get('review').hidden=true; get('report-review').hidden=true; get('credit-review').hidden=true; panel.showModal();panel.scrollTop=0;
   }
   function showReferralPromoter(row) {
     active=row; get('detail-title').textContent='推荐官申请';

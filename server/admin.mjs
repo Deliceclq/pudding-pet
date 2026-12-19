@@ -4,6 +4,7 @@ const size = 12;
 const states = ['pending','approved','rejected','withdrawn','all'];
 const reportStates = ['open','resolved','rejected','all'];
 const eventStates = ['cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show','all'];
+const exceptionTypes = ['overdue_checkin','report','reschedule','no_show','all'];
 const invalid = message => ({message});
 
 function text(value, max, label, min = 0) {
@@ -124,6 +125,75 @@ export async function adminRoute(url, db, user, body, reply) {
       overdueCheckins:Number(overdueCheckins.results[0]?.total||0), openReports:Number(openReports.results[0]?.total||0),
       pendingReschedules:Number(pendingReschedules.results[0]?.total||0), noShowEvents:Number(noShowEvents.results[0]?.total||0)
     },cities:cities.results||[]});
+  }
+  if (route === 'order-exceptions') {
+    const type = url.searchParams.get('type') || 'all';
+    const q = (url.searchParams.get('q') || '').trim();
+    const page = Number(url.searchParams.get('page') || 1);
+    if (!exceptionTypes.includes(type) || !Number.isSafeInteger(page) || page<1 || page>1000000 || q.length>60) {
+      return reply(invalid('筛选条件无效。'),400);
+    }
+    const queries=[];
+    if (type==='all'||type==='overdue_checkin') queries.push(db.prepare(`
+      SELECT 'overdue_checkin' AS anomalyType,NULL AS id,v.request_id AS requestId,
+        json_extract(r.details,'$.petName') AS petName,json_extract(r.details,'$.service') AS service,
+        v.day AS serviceDate,v.slot,owner.display_name AS owner,sitter.display_name AS sitter,
+        '' AS actor,'该服务时段尚未完成打卡' AS body,v.day||' · '||v.slot AS extra,
+        unixepoch(v.day) AS createdAt,'open' AS status,'' AS category,'' AS adminNote,
+        NULL AS creditEvent,NULL AS decision,0 AS version,'' AS creditNote,NULL AS reviewedAt,'' AS reviewer,0 AS canReviewCredit
+      FROM care_visits v JOIN care_requests r ON r.id=v.request_id
+        JOIN accounts owner ON owner.id=r.owner_id
+        JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+        JOIN accounts sitter ON sitter.id=o.sitter_id
+        LEFT JOIN care_checkins c ON c.request_id=v.request_id AND c.day=v.day AND c.slot=v.slot
+      WHERE r.status IN ('matched','in_progress') AND v.day<date('now','+8 hours') AND c.id IS NULL
+      ORDER BY v.day ASC,v.slot LIMIT 300`));
+    if (type==='all'||type==='report') queries.push(db.prepare(`
+      SELECT 'report' AS anomalyType,r.id,r.request_id AS requestId,
+        json_extract(req.details,'$.petName') AS petName,json_extract(req.details,'$.service') AS service,
+        json_extract(req.details,'$.date') AS serviceDate,json_extract(req.details,'$.slot') AS slot,
+        owner.display_name AS owner,sitter.display_name AS sitter,reporter.display_name AS actor,
+        r.body,r.category AS extra,r.created_at AS createdAt,r.status,r.category,r.admin_note AS adminNote,
+        NULL AS creditEvent,NULL AS decision,0 AS version,'' AS creditNote,NULL AS reviewedAt,'' AS reviewer,0 AS canReviewCredit
+      FROM care_reports r JOIN care_requests req ON req.id=r.request_id
+        JOIN accounts owner ON owner.id=req.owner_id JOIN accounts reporter ON reporter.id=r.reporter_id
+        LEFT JOIN care_offers o ON o.request_id=req.id AND o.status='accepted'
+        LEFT JOIN accounts sitter ON sitter.id=o.sitter_id
+      WHERE r.status='open' ORDER BY r.created_at DESC,r.id DESC LIMIT 300`));
+    if (type==='all'||type==='reschedule') queries.push(db.prepare(`
+      SELECT 'reschedule' AS anomalyType,s.id,s.request_id AS requestId,
+        json_extract(req.details,'$.petName') AS petName,json_extract(req.details,'$.service') AS service,
+        s.old_date AS serviceDate,s.old_slot AS slot,owner.display_name AS owner,sitter.display_name AS sitter,
+        proposer.display_name AS actor,s.note AS body,s.new_date||' · '||s.new_slot AS extra,
+        s.created_at AS createdAt,s.status,'' AS category,'' AS adminNote,
+        NULL AS creditEvent,NULL AS decision,0 AS version,'' AS creditNote,NULL AS reviewedAt,'' AS reviewer,0 AS canReviewCredit
+      FROM care_reschedules s JOIN care_requests req ON req.id=s.request_id
+        JOIN accounts owner ON owner.id=req.owner_id JOIN accounts proposer ON proposer.id=s.proposer_id
+        LEFT JOIN care_offers o ON o.request_id=req.id AND o.status='accepted'
+        LEFT JOIN accounts sitter ON sitter.id=o.sitter_id
+      WHERE s.status='pending' ORDER BY s.created_at DESC,s.id DESC LIMIT 300`));
+    if (type==='all'||type==='no_show') queries.push(db.prepare(`
+      SELECT 'no_show' AS anomalyType,e.id,e.request_id AS requestId,
+        json_extract(req.details,'$.petName') AS petName,json_extract(req.details,'$.service') AS service,
+        json_extract(req.details,'$.date') AS serviceDate,json_extract(req.details,'$.slot') AS slot,
+        owner.display_name AS owner,sitter.display_name AS sitter,actor.display_name AS actor,e.body,
+        '' AS extra,e.created_at AS createdAt,'open' AS status,'' AS category,'' AS adminNote,
+        c.event_id AS creditEvent,c.decision,COALESCE(c.review_id,0) AS version,c.note AS creditNote,
+        c.reviewed_at AS reviewedAt,reviewer.display_name AS reviewer,
+        CASE WHEN c.event_id IS NOT NULL AND c.sitter_id<>? AND c.owner_id<>? THEN 1 ELSE 0 END AS canReviewCredit
+      FROM care_order_events e JOIN care_requests req ON req.id=e.request_id
+        JOIN accounts owner ON owner.id=req.owner_id JOIN accounts actor ON actor.id=e.actor_id
+        LEFT JOIN care_offers o ON o.request_id=req.id AND o.status='accepted'
+        LEFT JOIN accounts sitter ON sitter.id=o.sitter_id
+        LEFT JOIN care_credit_cases c ON c.event_id=e.id
+        LEFT JOIN accounts reviewer ON reviewer.id=c.reviewed_by
+      WHERE e.kind='no_show' ORDER BY e.created_at DESC,e.id DESC LIMIT 300`).bind(user.id,user.id));
+    const batches=await db.batch(queries);
+    let all=batches.flatMap(batch=>batch.results||[]);
+    if(q){const needle=q.toLowerCase();all=all.filter(row=>[row.requestId,row.petName,row.owner,row.sitter,row.actor,row.body,row.extra,row.category].some(value=>String(value||'').toLowerCase().includes(needle)));}
+    all.sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0)||String(b.id||'').localeCompare(String(a.id||'')));
+    const size=12, total=all.length;
+    return reply({accountId:user.id,stats:{pending:0,approved:0,users:0,pets:0},total,page,size,items:all.slice((page-1)*size,page*size)});
   }
   if (route === 'credit-review') return reviewCredit(db,user,body,reply);
   if (route === 'review') return review(db,user,body,reply);

@@ -197,3 +197,5 @@ aside { overflow-y:auto }
 #proof-fields label,#qualification label { display:block;margin:10px 0;line-height:1.7 }
 #qualification { background:var(--light);border-radius:12px;margin-top:12px;padding:8px 14px }
 @media(max-width:980px){nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.dashboard-link{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;border:0;background:none;color:inherit;padding:0;text-align:left;font:inherit;cursor:pointer}.dashboard-link:hover{color:var(--teal)}
