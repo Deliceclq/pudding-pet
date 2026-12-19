@@ -151,6 +151,7 @@ test('真实资料入口、咨询快捷问题、刷新保留草稿、未读和�
       }
     } else if(path.startsWith('/api/inquiries?')) {
       const q=new URL(path,w.location.href).searchParams;
+      if (q.has('list')) return {ok:true,status:200,json:async()=>({items:[]})};
       assert.ok(q.get('thread')===thread || q.get('target')===target);
       result={peer:'小橘姐姐',customer:true,messages:messages.filter(m=>m.id>Number(q.get('after'))),
         paused,available:!paused,thread:messages.length?thread:null,noticeId};
@@ -172,13 +173,13 @@ test('真实资料入口、咨询快捷问题、刷新保留草稿、未读和�
   $('.consult-link').click();
   await wait(()=>$('.inquiry'));
   assert.ok(!$('#panel').open);
-  assert.ok($('.paw-dock a[href="#notifications"][aria-current]'));
+  assert.ok($('.paw-dock a[href="#chat"][aria-current]'));
   const field=$('#chat-form textarea');
   $('[data-prompt="1"]').click();
   assert.match(field.value,/费用|收费/);
   assert.equal(writes.length,0);
   $('#chat-form [type=submit]').click();
-  await wait(()=>$('.message.mine') && w.location.hash==='#conversation/'+thread);
+  await wait(()=>$('.message.mine') && w.location.hash==='#chat/'+thread);
   assert.equal(writes[0].target,target);
   field.value='草稿';
   messages.push({id:2,body:'可以 <img src=x>',own:false,createdAt:1100});
@@ -260,4 +261,66 @@ test('多宠连续上门和跳选日期、查看日历设置上限及服务打�
   assert.match($('.visit-row.done').textContent,/喂食完成/);
   assert.equal($('.visit-progress progress').value,1);
   assert.equal(all('[data-action=checkin]').length,1);
+});
+
+test('我的订单优先展示下一次服务、打卡次数、金额与取消筛选',async t=>{
+  const {w,$,all}=setup(t);
+  await wait(()=>$('#board-filters'));
+  const base=w.fetch;
+  const visits=[{date,slot:'上午'},{date,slot:'晚上'}];
+  const active={...dog,status:'in_progress',role:'sitter',owner:'宠物主人',details:{...dog.details,visits},checkinCount:1,nextVisit:visits[1]};
+  w.fetch=async(path,opts)=>path==='/api/order-center'?{ok:true,json:async()=>({
+    stats:{active:1,reviewable:0},published:[{...cat,status:'cancelled',role:'owner'}],services:[active],completed:[]
+  })}:base(path,opts);
+  w.location.hash='#history';
+  await wait(()=>$('.care-identity'));
+  assert.equal($('.care-identity h3').textContent,'小白');
+  assert.match($('.care-face').src,/order-dog\.svg/);
+  assert.match($('.care-content').textContent,/晚上/);
+  assert.match($('.care-content').textContent,/1\/2 次/);
+  assert.equal($('.care-person').textContent,'宠物主人');
+  assert.match($('.care-foot').textContent,/¥160/);
+  assert.equal($('.care-foot a').hash,'#order/'+dog.id);
+  $('.history-filters [data-history=cancelled]').click();
+  assert.equal(all('.order-center-row').length,1);
+  assert.match($('.care-state').textContent,/已取消/);
+  assert.ok($('.care-links [href="./homes.html#mine"]'));
+});
+
+test('寄宿双方的接回、交接和照护记录权限，日期切换回填与版本提交',async t=>{
+  const w=new JSDOM(read('homes.html'),{url:'https://example.test/homes.html#mine',runScripts:'outside-only'}).window;
+  t.after(()=>w.close());
+  w.scrollTo=()=>{};
+  const $=q=>w.document.querySelector(q);
+  const day=n=>new Date(Date.now()+28800000+n*86400000).toISOString().slice(0,10);
+  const booking={id:'a'.repeat(36),hosting:1,arrival:day(-2),departure:day(0),slot:'',status:'confirmed',total:6000,
+    checkinAt:1,stayUpdates:[{day:day(-2),id:2,body:'吃了罐头',version:3,hasPhoto:1}],
+    details:{kind:'stay',name:'晴天',plan:{name:'独立房间'},count:1,animals:[{name:'雪球',species:'cat'}],title:'小院'}};
+  let saved;
+  w.fetch=async(path,opts)=>{
+    if(path==='/api/homes/stay') saved=JSON.parse(opts.body);
+    const data=path==='/api/session'?{user}:{homes:[],bookings:[booking]};
+    return {ok:true,json:async()=>data};
+  };
+  w.eval(read('homes.js'));
+  await wait(()=>$('.stay-update-form'));
+  assert.ok($('[data-act=handover]'));
+  assert.equal($('[data-act=cancel]'),null);
+  assert.equal($('[data-act=checkout]'),null);
+  assert.match($('.stay-update-photo').src,/stay-photo\?id=2&v=3/);
+  const field=$('.stay-update-form [name=day]');
+  assert.equal(field.max,day(-1));
+  field.value=day(-2);
+  field.dispatchEvent(new w.Event('change'));
+  assert.equal($('.stay-update-form textarea').value,'吃了罐头');
+  $('.stay-update-form [type=submit]').click();
+  await wait(()=>saved && $('.booking'));
+  assert.equal(saved.version,3);
+  assert.equal(saved.day,day(-2));
+  booking.hosting=0;
+  $('#refresh').click();
+  await wait(()=>$('[data-act=checkout]'));
+  assert.equal($('.stay-update-form'),null);
+  assert.equal($('[data-act=handover]'),null);
+  assert.equal($('[data-act=cancel]'),null);
 });

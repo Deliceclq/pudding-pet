@@ -608,3 +608,87 @@
 .dispute-center-row { display:grid; gap:8px; }
 .dispute-center-row .member-title h3 { font-size:17px; }
 .dispute-center-row > a { justify-self:start; }
+
+/* My orders */
+.care-banner.member-box { display:flex; align-items:center; position:relative; padding:24px 30px; isolation:isolate; background:linear-gradient(108deg,#d4f4e6,#fff4d9); border:0; }
+.care-banner h2 { font-size:30px; margin:0 0 12px; color:#174f40; letter-spacing:1px; }
+.care-banner>img { position:absolute; z-index:-1; right:0; bottom:0; width:min(51%,242px); }
+.care-links,.care-links a,.care-foot,.care-foot a,.care-person,.care-schedule>div,.care-empty a { display:flex; align-items:center; gap:7px; }
+.care-links { gap:16px; }
+.care-links a { font-size:14px; font-weight:700; gap:3px; color:#206450; }
+.care-links svg,.care-foot svg { width:15px; height:15px; }
+.history-filters { display:flex; justify-content:space-between; padding:0 6px; border-bottom:1px solid #dce7df; }
+.history-filters button { display:flex; align-items:center; justify-content:center; gap:4px; position:relative; padding:0 4px 10px; min-height:42px; font-size:15px; color:#566c65; white-space:nowrap; }
+.history-filters b { background:#ffe4d5; color:#ab411f; font-size:12px; padding:0 5px; border-radius:20px; line-height:18px; }
+.history-filters [aria-pressed=true] { font-weight:800; color:#114e3f; }
+.history-filters [aria-pressed=true]:after { content:''; position:absolute; bottom:-1px; height:4px; width:27px; border-radius:5px; background:#17977b; }
+.care-list { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(100%,344px),1fr)); }
+.order-center-row { display:flex; flex-direction:column; }
+.order-center-row .care-content { flex:1; align-content:start; }
+.order-center-row,.care-summary { padding:21px 24px; border:1px solid #e8e9e1; background:#fff; border-radius:22px; box-shadow:0 5px 18px #33574709; position:relative; min-width:0; color:#193d35; }
+.care-identity { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:13px; align-items:center; }
+.care-face { width:58px; height:58px; border-radius:19px; object-fit:cover; }
+.care-identity h3 { margin:0 0 3px; font-size:21px; line-height:1.3; color:#163c33; }
+.care-identity span,.care-foot { color:#607670; font-size:13px; }
+.care-state { font-size:14px; display:flex; align-items:center; gap:6px; border-radius:22px; padding:6px 12px; background:#fff0d8; color:#9d4b0b; }
+.care-state:before { content:''; width:6px; height:6px; border-radius:100%; background:currentColor; }
+.care-state[data-state=in_progress],.care-state[data-state=completed] { background:#def6ea; color:#13644d; }
+.care-state[data-state=cancelled] { background:#eff1f0; color:#646f6d; }
+.care-content,.care-summary>.care-schedule { background:#f5f9f5; border-radius:15px; padding:14px 16px; margin-top:16px; }
+.care-content,.care-schedule { display:grid; gap:8px; font-size:14px; color:#49625c; }
+.care-schedule b { color:#1e4036; font-size:16px; font-variant-numeric:tabular-nums; }
+.care-schedule em { font-style:normal; color:#b64822; margin-right:6px; }
+.care-schedule .icon,.care-person .icon { width:17px; height:17px; flex:none; color:#478476; }
+.care-progress { font-size:13px; }
+.care-progress progress { height:8px; width:42%; accent-color:#188565; border:0; appearance:none; border-radius:8px; overflow:hidden; }
+.care-progress progress::-webkit-progress-bar { background:#dce9e0; }
+.care-progress progress::-webkit-progress-value { background:#238867; border-radius:8px; }
+.care-foot { justify-content:space-between; margin-top:15px; }
+.care-foot b { font-size:24px; color:#c74e26; margin-left:3px; font-variant-numeric:tabular-nums; vertical-align:middle; }
+.care-foot a { min-height:42px; padding:9px 18px; background:#155e4b; color:white; font-size:14px; border-radius:24px; font-weight:700; }
+.care-foot a:after { content:''; position:absolute; inset:0; border-radius:22px; }
+.order-center-row:hover { border-color:#adcfc0; }
+.care-foot a:hover { background:#0c4939; }
+.care-empty { display:grid; justify-items:center; padding:32px 12px; }
+.care-empty img { width:72px; transform:rotate(-7deg); }
+.care-summary { margin-top:15px; box-shadow:none; background:linear-gradient(130deg,#fff7e5,#edf9f3); border:0; }
+.care-summary>.care-schedule { background:#ffffffce; }
+.in-visit .order-timeline li small { font-size:12px; }
+.in-visit .order-timeline li.current .timeline-dot { background:#155e4b; color:white; border-color:#155e4b; }
+@media(max-width:850px) {
+  :is(.in-history,.in-visit) .member-top { padding:4px 0; min-height:43px; }
+  :is(.in-history,.in-visit) #sign-out { display:none; }
+  :is(.in-history,.in-visit) #support-fab { position:absolute; top:68px; right:16px; bottom:auto; padding:4px 10px; background:#e6f2e9; color:#185541; box-shadow:none; }
+  :is(.in-history,.in-visit) #support-fab span { border-color:#27896d; width:17px; height:17px; font-size:12px; }
+  :is(.in-history,.in-visit) #admin-link { margin-right:105px; }
+}
+@media(max-width:550px) {
+  .care-banner.member-box { padding:18px; min-height:110px; }
+  .care-banner h2 { font-size:25px; margin-bottom:10px; }
+  .care-banner>img { width:min(51%,211px); }
+  .care-links { gap:10px; }
+  .care-links a { font-size:13px; }
+  .history-filters { padding:0; }
+  .history-filters button { font-size:14px; padding:0 1px 7px; gap:2px; }
+  .care-list { gap:13px; }
+  .order-center-row,.care-summary { padding:16px; border-radius:19px; }
+  .care-identity { gap:10px; }
+  .care-face { width:51px; height:51px; border-radius:16px; }
+  .care-state { padding:5px 10px; font-size:13px; }
+  .care-content,.care-summary>.care-schedule { padding:12px; margin-top:13px; }
+  .care-foot { margin-top:13px; }
+  .care-foot a { padding:8px 15px; }
+  .care-summary .care-schedule b { font-size:14px; }
+}
+@media(max-width:380px) {
+  .care-banner.member-box { padding:14px; min-height:96px; }
+  .care-banner>img { width:45%; }
+  .care-links a { font-size:12px; }
+  .history-filters button { font-size:13px; }
+  .history-filters b { font-size:10px; padding:0 3px; }
+  .care-face { width:44px; height:44px; }
+  .care-identity span { font-size:12px; }
+  .care-identity h3 { font-size:18px; }
+  .care-summary { padding:12px; }
+  .care-foot a { padding-inline:12px; }
+}

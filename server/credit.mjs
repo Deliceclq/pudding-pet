@@ -5,7 +5,7 @@ const scoreLabels = [
   [0, '风险较高']
 ];
 
-function creditSummary(row = {}) {
+export function creditSummary(row = {}) {
   const {completedCount=0, serviceCount=0, reviewCount=0, avgRating=null, cancelledCount=0, noShowCount=0, rescheduleCount=0} = row;
   const ratingBonus = reviewCount ? (avgRating - 3) * Math.min(reviewCount, 5) : 0;
   const score = 80 + Math.min(completedCount,10) + ratingBonus - cancelledCount*8 - noShowCount*15;

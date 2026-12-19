@@ -1,4 +1,12 @@
+import { creditSummary } from './credit.mjs';
+
 const day = 86400000;
+const stayPolicy='房主确认入住前可取消，入住后如有变动，请通过站内沟通或异常反馈处理。取消不会自动退款。已在线付款的预约可在订单中申请退款，金额及到账时间以审核和支付渠道结果为准。';
+function plannedTime(value) {
+  if (value==null || value==='') return '';
+  check(typeof value==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value),'请检查预计入住与离店时间。');
+  return value;
+}
 const localNow = () => new Date(Date.now()+8*3600000).toISOString();
 const today = () => localNow().slice(0,10);
 const shift = (d,n) => new Date(Date.parse(d)+n*day).toISOString().slice(0,10);
@@ -65,7 +73,8 @@ async function publish(db,uid,b,reply) {
     household:cafe?'':str(b.household||'',30,0),otherPets:cafe?'':str(b.otherPets||'',30,0),
     facilities:cafe?[]:[...new Set(each(b.facilities||[],10,0).map(s=>str(s,30)))],
     preferences:cafe?[]:[...new Set(each(b.preferences||[],10,0).map(s=>str(s,30)))],
-    emergency:cafe?'':str(b.emergency||'',300,0)};
+    emergency:cafe?'':str(b.emergency||'',300,0),
+    handoff:cafe?'':str(b.handoff||'',240,0)};
   check(!JSON.stringify(details).includes(address),'公开信息中不能包含详细住址。');
   const q=b.qualification;
   check(q && ['商铺','商务公寓','办公','住宅','其他'].includes(q.use) &&
@@ -101,7 +110,10 @@ export async function directory(url,db,reply) {
       db.prepare('SELECT COUNT(rating) AS reviews,ROUND(AVG(rating),2) AS score FROM home_bookings WHERE home_id=?').bind(id),
       db.prepare('SELECT day FROM home_closures WHERE home_id=? AND day>=date(\'now\',\'+8 hours\') ORDER BY day').bind(id)
     ]);
-    return reply({...row,details:JSON.parse(row.details),places:places.results,closedDays:closures.results.map(r=>r.day),...ratings.results[0]});
+    const details=JSON.parse(row.details);
+    if (row.kind==='stay') details.policy=stayPolicy;
+    const hostCredit=row.kind==='stay'?await stayCredit(db,'h.host=(SELECT host FROM homes WHERE id=?)',id):null;
+    return reply({...row,details,hostCredit,places:places.results,closedDays:closures.results.map(r=>r.day),...ratings.results[0]});
   }
   const kind=q.get('kind')==='stay'?'stay':'cafe';
   const {results}=await db.prepare(`SELECT id,kind,details,version,length(cover)>0 AS photo,
@@ -118,6 +130,14 @@ export async function homeCover(url,db,reply) {
     {headers:{'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
 }
 
+async function stayCredit(db,condition,value) {
+  const stats=await db.prepare(`SELECT COUNT(*) AS completedCount,COUNT(b.rating) AS reviewCount,AVG(b.rating) AS avgRating
+    FROM home_bookings b JOIN homes h ON b.home_id=h.id
+    WHERE h.kind='stay' AND b.status='completed' AND ${condition}`).bind(value).first();
+  const {creditScore,creditLabel,completedCount,avgRating,reviewCount}=creditSummary(stats);
+  return {creditScore,creditLabel,completedCount,avgRating,reviewCount};
+}
+
 async function mine(db,uid,reply) {
   const [homes,bookings]=await db.batch([
     db.prepare(`SELECT id,kind,details,status,version,feedback,
@@ -125,6 +145,10 @@ async function mine(db,uid,reply) {
       EXISTS(SELECT 1 FROM reviewed_homes r WHERE r.id=homes.id) AS reviewed
       FROM homes WHERE host=? ORDER BY updated DESC`).bind(uid),
     db.prepare(`SELECT b.id,b.home_id AS homeId,b.arrival,b.departure,b.slot,b.status,b.total,b.details,b.rating,b.comment,
+      b.updated AS updatedAt,b.confirmed_at AS confirmedAt,b.checkin_at AS checkinAt,b.handover_at AS handoverAt,
+      b.checkout_at AS checkoutAt,b.cancelled_by AS cancelledBy,b.host_rating AS hostRating,b.host_comment AS hostComment,
+      COALESCE((SELECT json_group_array(json_object('id',x.id,'day',x.day,'body',x.body,'hasPhoto',x.hasPhoto,'version',x.version,'createdAt',x.created_at,'updatedAt',x.updated_at))
+        FROM (SELECT id,day,body,length(photo)>0 AS hasPhoto,created_at,updated_at,version FROM home_stay_updates WHERE booking_id=b.id ORDER BY day,id) x),'[]') AS stayUpdates,
       CASE WHEN b.guest=? THEN (SELECT status FROM review_shares WHERE booking_id=b.id) END AS shareStatus,
       CASE WHEN b.guest=? THEN (SELECT reason FROM review_shares WHERE booking_id=b.id) END AS shareReason,
       EXISTS(SELECT 1 FROM identity_checks i WHERE i.member=b.guest AND i.status='approved') AS visitorVerified,
@@ -132,12 +156,14 @@ async function mine(db,uid,reply) {
       (SELECT MAX(id) FROM home_messages m WHERE m.booking_id=b.id) AS lastMessage,
       (SELECT p.id FROM payment_orders p WHERE p.order_type='home' AND p.order_id=b.id) AS paymentId,
       (SELECT p.status FROM payment_orders p WHERE p.order_type='home' AND p.order_id=b.id) AS paymentStatus,
-      (SELECT p.amount_cents FROM payment_orders p WHERE p.order_type='home' AND p.order_id=b.id) AS paymentAmountCents
+      (SELECT p.amount_cents-COALESCE((SELECT SUM(amount_cents) FROM payment_refunds WHERE payment_id=p.id
+        AND status IN ('pending','approved','processed')),0) FROM payment_orders p WHERE p.order_type='home' AND p.order_id=b.id) AS paymentAmountCents
       FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE b.guest=? OR h.host=?
       ORDER BY b.status IN ('pending','confirmed') DESC,b.updated DESC`).bind(uid,uid,uid,uid,today(),uid,uid)
   ]);
-  const unpack=r=>({...r,details:JSON.parse(r.details),closedDays:JSON.parse(r.closedDays||'[]')});
-  return reply({accountId:uid,homes:homes.results.map(unpack),bookings:bookings.results.map(unpack)});
+  const unpack=r=>({...r,details:JSON.parse(r.details),closedDays:JSON.parse(r.closedDays||'[]'),stayUpdates:JSON.parse(r.stayUpdates||'[]')});
+  const hostCredit=homes.results.some(r=>r.kind==='stay')?await stayCredit(db,'h.host=?',uid):null;
+  return reply({accountId:uid,hostCredit,homes:homes.results.map(unpack),bookings:bookings.results.map(unpack)});
 }
 
 // Every occupied night or café session must fit. Check the same predicate again in the confirmation write.
@@ -181,7 +207,9 @@ async function reserve(db,uid,b,reply) {
   const total=plan.cents*(plan.exclusive?1:count)*periods(start,end).length;
   const details={kind:home.kind,title:d.title,city:d.city,area:d.area,plan,count,animals,
     name:str(b.name,24),note:str(b.note,300,cafe?0:3),rules:d.rules,care:d.care,
-    stayConditions:cafe?null:{space:d.space||'',presence:d.presence||'',household:d.household||'',otherPets:d.otherPets||'',
+    ...(cafe?{}:{requestedAt:Math.floor(Date.now()/1000),arrivalTime:plannedTime(b.arrivalTime),departureTime:plannedTime(b.departureTime)}),
+    stayConditions:cafe?null:{handoff:d.handoff||'',policy:stayPolicy,services:d.services,capacity:d.capacity,accepted:d.accepted,residents:d.animals,
+      space:d.space||'',presence:d.presence||'',household:d.household||'',otherPets:d.otherPets||'',
       facilities:Array.isArray(d.facilities)?d.facilities.slice(0,10):[],preferences:Array.isArray(d.preferences)?d.preferences.slice(0,10):[],emergency:d.emergency||''}};
   const row=await db.prepare(`INSERT INTO home_bookings(id,home_id,guest,arrival,departure,slot,units,total,details)
     SELECT ?,id,?,?,?,?,?,?,? FROM reviewed_homes WHERE id=? AND status='approved' AND version=? AND ${room}
@@ -200,27 +228,104 @@ async function respond(db,uid,b,reply) {
       b.home_id AS homeId,b.arrival,b.departure,b.slot,b.units FROM home_bookings b JOIN homes h ON h.id=b.home_id
       WHERE b.id=? AND h.host=? AND b.status='pending' AND h.status='approved'`).bind(b.id,uid).first();
     check(r && (r.slot?r.arrival+'T'+r.slot.slice(0,5)>localNow().slice(0,16):r.arrival>=today()),'已过期或预约状态变化。',409);
-    row=await db.prepare(`UPDATE home_bookings SET status='confirmed',updated=unixepoch()
+    row=await db.prepare(`UPDATE home_bookings SET status='confirmed',confirmed_at=unixepoch(),updated=unixepoch()
       WHERE id=? AND status='pending' AND home_id IN (SELECT id FROM reviewed_homes WHERE host=? AND status='approved')
       AND ${room} RETURNING id`).bind(b.id,uid,...capacity(r,r.arrival,r.departure,r.slot,r.units)).first();
   } else if (b.action==='decline') {
     row=await db.prepare(`UPDATE home_bookings SET status='declined',updated=unixepoch() WHERE id=? AND status='pending'
       AND home_id IN (SELECT id FROM homes WHERE host=?) RETURNING id`).bind(b.id,uid).first();
   } else if (b.action==='cancel') {
-    row=await db.prepare(`UPDATE home_bookings SET status='cancelled',updated=unixepoch() WHERE id=?
-      AND (status='pending' OR (status='confirmed' AND arrival||'T'||COALESCE(NULLIF(substr(slot,1,5),''),'23:59')>?))
-      AND (guest=? OR home_id IN (SELECT id FROM homes WHERE host=?)) RETURNING id`).bind(b.id,localNow().slice(0,16),uid,uid).first();
+    row=await db.prepare(`UPDATE home_bookings SET status='cancelled',updated=unixepoch(),
+      cancelled_by=CASE WHEN guest=? THEN 'guest' ELSE 'host' END
+      WHERE id=? AND checkin_at IS NULL AND (status='pending' OR
+        (status='confirmed' AND (slot='' OR arrival||'T'||substr(slot,1,5)>?)))
+      AND (guest=? OR home_id IN (SELECT id FROM homes WHERE host=?)) RETURNING id`)
+      .bind(uid,b.id,localNow().slice(0,16),uid,uid).first();
   } else if (b.action==='finish') {
     row=await db.prepare(`UPDATE home_bookings SET status='completed',updated=unixepoch()
-      WHERE id=? AND status='confirmed' AND (guest=? OR home_id IN (SELECT id FROM homes WHERE host=?))
-      AND CASE WHEN slot='' THEN departure<=? ELSE arrival||'T'||substr(slot,7)<=? END RETURNING id`)
-      .bind(b.id,uid,uid,today(),localNow().slice(0,16)).first();
+      WHERE id=? AND status='confirmed' AND slot<>''
+      AND (guest=? OR home_id IN (SELECT id FROM homes WHERE host=?))
+      AND arrival||'T'||substr(slot,7)<=? RETURNING id`)
+      .bind(b.id,uid,uid,localNow().slice(0,16)).first();
+  } else if (b.action==='rate-guest') {
+    row=await db.prepare(`UPDATE home_bookings SET host_rating=?,host_comment=? WHERE id=? AND slot=''
+      AND home_id IN (SELECT id FROM homes WHERE host=?) AND status='completed' AND host_rating IS NULL RETURNING id`)
+      .bind(integer(b.rating,1,5),str(b.comment,300,0),b.id,uid).first();
+    check(row,'仅房主能在寄宿完成后评价预约人一次。',409);
   } else if (b.action==='rate') {
     row=await db.prepare(`UPDATE home_bookings SET rating=?,comment=? WHERE id=? AND guest=? AND status='completed'
       AND rating IS NULL RETURNING id`).bind(integer(b.rating,1,5),str(b.comment,300,0),b.id,uid).first();
   }
   check(row,'请核对预约状态、时间和剩余名额，同一家庭的寄宿和猫咖不能同时接待。',409);
   return reply(row);
+}
+
+async function stayPhoto(db,uid,id,reply) {
+  const row=await db.prepare(`SELECT x.photo FROM home_stay_updates x JOIN home_bookings b ON b.id=x.booking_id
+    JOIN homes h ON h.id=b.home_id WHERE x.id=? AND x.photo<>'' AND (b.guest=? OR h.host=?)`).bind(id,uid,uid).first();
+  check(row,'照护照片不存在。',404);
+  return new Response(Uint8Array.from(atob(row.photo.slice(23)),c=>c.charCodeAt(0)),{headers:{
+    'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store','Cross-Origin-Resource-Policy':'same-origin'
+  }});
+}
+
+function carePhoto(value='') {
+  if (value==='') return '';
+  if (typeof value==='string' && value.length<=120000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value)) {
+    try {
+      const bytes=atob(value.slice(23));
+      if (bytes.length>100 && bytes.endsWith('\xff\xd9')) return value;
+    } catch { /* invalid base64 */ }
+  }
+  throw new Problem('照片格式或大小不符合要求，请重新选择。',400);
+}
+
+async function stay(db,uid,b,reply) {
+  const booking=await db.prepare(`SELECT b.guest,h.host FROM home_bookings b JOIN homes h ON h.id=b.home_id
+    WHERE b.id=? AND h.kind='stay' AND (b.guest=? OR h.host=?)`).bind(b.id,uid,uid).first();
+  check(booking,'找不到这条家庭寄宿预约。',404);
+  const current=today();
+  if (b.action==='checkout') {
+    check(booking.guest===uid,'只有预约人可以确认接回宠物。',403);
+    const row=await db.prepare(`UPDATE home_bookings SET checkout_at=unixepoch(),status='completed',updated=unixepoch()
+      WHERE id=? AND guest=? AND status='confirmed' AND checkin_at IS NOT NULL AND checkout_at IS NULL
+      AND departure<=? RETURNING id,checkout_at AS checkoutAt,status`).bind(b.id,uid,current).first();
+    check(row,'请在房主确认入住后，于离店日或之后确认接回，请勿重复提交。',409);
+    return reply(row);
+  }
+  check(booking.host===uid,'只有房主可登记入住、离店和每日照护。',403);
+  if (b.action==='checkin') {
+    // Late confirmations keep the actual submission timestamp, including pre-migration bookings.
+    const row=await db.prepare(`UPDATE home_bookings SET checkin_at=unixepoch(),updated=unixepoch()
+      WHERE id=? AND status='confirmed' AND checkin_at IS NULL AND arrival<=? RETURNING id,checkin_at AS checkinAt`)
+      .bind(b.id,current).first();
+    check(row,'仅已确认的寄宿可从入住日起登记一次入住。',409);
+    return reply(row);
+  }
+  if (b.action==='handover') {
+    const row=await db.prepare(`UPDATE home_bookings SET handover_at=unixepoch(),updated=unixepoch()
+      WHERE id=? AND status='confirmed' AND checkin_at IS NOT NULL AND handover_at IS NULL AND departure<=?
+      RETURNING id,handover_at AS handoverAt`).bind(b.id,current).first();
+    check(row,'请在离店日或之后登记已交接，请勿重复提交。',409);
+    return reply(row);
+  }
+  if (b.action==='update') {
+    check(typeof b.day==='string' && /^\d{4}-\d\d-\d\d$/.test(b.day) && Number.isFinite(Date.parse(b.day)) &&
+      shift(b.day,0)===b.day && b.day<=current,'照护日期无效或尚未到来。');
+    const body=str(b.body,500),photo=carePhoto(b.photo),version=integer(b.version??0,0,1e9);
+    // A competing checkout or a stale editor must not overwrite a report.
+    const row=await db.prepare(`INSERT INTO home_stay_updates(booking_id,author,day,body,photo)
+      SELECT id,?,?,?,? FROM home_bookings WHERE id=? AND status='confirmed' AND checkin_at IS NOT NULL
+        AND handover_at IS NULL AND arrival<=? AND departure>?
+        AND COALESCE((SELECT version FROM home_stay_updates WHERE booking_id=home_bookings.id AND day=?),0)=?
+      ON CONFLICT(booking_id,day) DO UPDATE SET body=excluded.body,
+        photo=CASE WHEN excluded.photo='' THEN home_stay_updates.photo ELSE excluded.photo END,
+        updated_at=unixepoch(),version=version+1
+      RETURNING id,day,version,updated_at AS updatedAt`).bind(uid,b.day,body,photo,b.id,b.day,b.day,b.day,version).first();
+    check(row,'请在入住后、交接前填写寄宿期间的记录。如已修改，请刷新重试。',409);
+    return reply(row,version?200:201);
+  }
+  throw new Problem('寄宿操作无效。',400);
 }
 
 async function closures(db,uid,url,body,reply) {
@@ -308,6 +413,8 @@ export async function homeRoute(url,db,user,body,reply) {
     if (path==='/api/homes/mine') return await mine(db,uid,reply);
     if (path==='/api/homes/closures') return await closures(db,uid,url,body,reply);
     if (path==='/api/homes/chat') return await chat(db,uid,body?.id||url.searchParams.get('id')||'',body,reply);
+    if (path==='/api/homes/stay-photo') return await stayPhoto(db,uid,url.searchParams.get('id')||'',reply);
+    if (path==='/api/homes/stay') return await stay(db,uid,body,reply);
     if (path==='/api/homes/edit') {
       const row=await db.prepare('SELECT id,kind,details,version,cover,address,qualification FROM homes WHERE id=? AND host=?')
         .bind(url.searchParams.get('id')||'',uid).first();

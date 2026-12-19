@@ -1,5 +1,5 @@
 const adminCheck='EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)';
-const categories=['抓咬与人身安全','宠物健康或走失','环境与食品卫生','隐私与骚扰','资质或收费争议','其他'];
+const categories=['交接迟到','未按时接回','宠物不适','抓咬与人身安全','宠物健康或走失','环境与食品卫生','隐私与骚扰','资质或收费争议','其他'];
 const clean=(s,min,max)=>typeof s==='string' && s.trim().length>=min && s.trim().length<=max &&
   !/[\0-\x08\x0b\x0c\x0e-\x1f]|\d{11}/.test(s.normalize('NFKC').replace(/[\s-]/g,''));
 async function digest(id,code,pepper) {

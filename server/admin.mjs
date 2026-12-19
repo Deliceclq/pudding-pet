@@ -76,26 +76,28 @@ async function review(db, user, body, reply) {
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
   if (route === 'settlements') {
-    try {
-      if (body) {
-        if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['approved','held','paid','cancelled'].includes(body.decision)) return reply(invalid('请检查结算处理参数。'),400);
-        const note=text(body.note,300,'处理说明') ?? '';
-        const result=await db.prepare(`UPDATE care_settlements SET status=?,note=?,reviewed_by=?,reviewed_at=unixepoch(),paid_at=CASE WHEN ?='paid' THEN unixepoch() ELSE paid_at END
-          WHERE id=? AND status IN ('pending','approved','held') AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
-          RETURNING id,status,platform_fee_cents AS platformFeeCents,sitter_cents AS sitterCents`).bind(body.decision,note,user.id,body.decision,body.id,user.id,user.startedAt).first();
-        return result ? reply({accountId:user.id,settlement:result}) : reply(invalid('结算记录已变化或无权处理。'),409);
-      }
-      const status=url.searchParams.get('status')||'all';
-      if (!['all','pending','approved','held','paid','cancelled'].includes(status)) return reply(invalid('状态筛选无效。'),400);
-      const rows=await db.prepare(`SELECT s.id,s.request_id AS requestId,s.gross_cents AS grossCents,s.platform_fee_cents AS platformFeeCents,
-        s.sitter_cents AS sitterCents,s.status,s.created_at AS createdAt,s.reviewed_at AS reviewedAt,s.paid_at AS paidAt,s.note,
-        owner.display_name AS owner,sitter.display_name AS sitter,json_extract(r.details,'$.petName') AS petName,
-        json_extract(r.details,'$.service') AS service,json_extract(r.details,'$.date') AS serviceDate
-        FROM care_settlements s JOIN care_requests r ON r.id=s.request_id JOIN accounts owner ON owner.id=r.owner_id
-        JOIN care_offers o ON o.request_id=r.id AND o.status='accepted' JOIN accounts sitter ON sitter.id=o.sitter_id
-        ${status==='all'?'':'WHERE s.status=?'} ORDER BY s.created_at DESC LIMIT 200`).bind(...(status==='all'?[]:[status])).all();
-      return reply({accountId:user.id,items:rows.results,total:rows.results.length});
-    } catch (error) { if (String(error.message).includes('no such table')) return reply({accountId:user.id,items:[],total:0}); throw error; }
+    if (body) {
+      if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['care','home'].includes(body.kind) ||
+          !['approved','held'].includes(body.decision)) return reply(invalid('请检查结算处理参数。'),400);
+      const table=body.kind==='home'?'stay_settlements':'care_settlements';
+      const result=await db.prepare(`UPDATE ${table} SET status=?,note=?,reviewed_by=?,reviewed_at=unixepoch()
+        WHERE id=? AND status IN ('pending','held') AND status<>?
+          AND EXISTS(SELECT 1 FROM service_ledger s WHERE s.kind=? AND s.id=${table}.id
+            AND s.status IN ('pending','held') AND s.gross_cents>0 AND ? NOT IN (s.earner,s.payer))
+          AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+        RETURNING id,status`).bind(body.decision,text(body.note,300,'处理说明')??'',user.id,body.id,
+          body.decision,body.kind,user.id,user.id,user.startedAt).first();
+      return result ? reply({accountId:user.id,settlement:result}) : reply(invalid('请核对支付及退款状态，参与人不能自审。'),409);
+    }
+    const status=url.searchParams.get('status')||'all';
+    if (!['all','pending','approved','held','paid','cancelled','refunding','unpaid'].includes(status)) return reply(invalid('状态筛选无效。'),400);
+    const rows=await db.prepare(`SELECT s.id,s.kind,s.request_id AS requestId,s.gross_cents AS grossCents,
+      s.platform_fee_cents AS platformFeeCents,s.sitter_cents AS sitterCents,s.status,s.created_at AS createdAt,
+      s.reviewed_at AS reviewedAt,s.paid_at AS paidAt,s.note,owner.display_name AS owner,sitter.display_name AS sitter,
+      s.pet_name AS petName,s.service_label AS service,s.service_date AS serviceDate,? IN (s.earner,s.payer) AS participant
+      FROM service_ledger s JOIN accounts owner ON owner.id=s.payer JOIN accounts sitter ON sitter.id=s.earner
+      WHERE ?='all' OR s.status=? ORDER BY s.created_at DESC,s.id DESC LIMIT 200`).bind(user.id,status,status).all();
+    return reply({accountId:user.id,items:rows.results,total:rows.results.length});
   }
   if (route === 'withdrawals') {
     try {
@@ -103,8 +105,12 @@ export async function adminRoute(url, db, user, body, reply) {
         if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['approved','rejected','paid','cancelled'].includes(body.decision)) return reply(invalid('请检查提现处理参数。'),400);
         const note=text(body.note,300,'处理说明') ?? '';
         const result=await db.prepare(`UPDATE sitter_withdrawals SET status=?,note=?,reviewed_by=?,reviewed_at=unixepoch(),paid_at=CASE WHEN ?='paid' THEN unixepoch() ELSE paid_at END
-          WHERE id=? AND status IN ('pending','approved') AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
-          RETURNING id,status,amount_cents AS amountCents`).bind(body.decision,note,user.id,body.decision,body.id,user.id,user.startedAt).first();
+          WHERE id=? AND account_id<>? AND status IN ('pending','approved')
+          AND (? IN ('rejected','cancelled') OR (status=? AND EXISTS(
+            SELECT 1 FROM service_balances b WHERE b.account_id=sitter_withdrawals.account_id AND b.available>=0)))
+          AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+          RETURNING id,status,amount_cents AS amountCents`).bind(body.decision,note,user.id,body.decision,body.id,user.id,
+            body.decision,body.decision==='paid'?'approved':'pending',user.id,user.startedAt).first();
         return result ? reply({accountId:user.id,withdrawal:result}) : reply(invalid('提现申请已变化或无权处理。'),409);
       }
       const status=url.searchParams.get('status')||'pending';

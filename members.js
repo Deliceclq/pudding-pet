@@ -11,7 +11,7 @@ const memberCenter = (() => {
   titles['#requests'] = '照护需求';
   titles['#orders'] = '接单大厅';
   titles['#calendar'] = '接单日历';
-  titles['#history'] = '订单记录';
+  titles['#history'] = '我的订单';
   titles['#notifications'] = '消息中心';
   titles['#chat'] = '聊天';
   titles['#referral'] = '爪邻推荐官';
@@ -63,7 +63,7 @@ const memberCenter = (() => {
   let photo = '';
   let photoVersion = 0;
   let boardFilters = {};
-  let historyFilter = 'all';
+  let historyFilter = 'all', jumpReview = '';
 
   async function request(path, payload) {
     const owner = user.id;
@@ -111,7 +111,7 @@ const memberCenter = (() => {
   }
   function earningsPage() {
     const e = data.earnings || {};
-    const settlementStatus = {pending:'待结算',held:'平台托管中',approved:'待发放',paid:'已发放',cancelled:'已取消'};
+    const settlementStatus = {pending:'待结算',held:'暂缓结算',refunding:'退款处理中',unpaid:'待确认收款',approved:'审核通过',paid:'已发放',cancelled:'已取消'};
     const settlements = (e.settlements || []).map(row => `<div class="settlement-row">
       <div><strong>${esc(row.petName || '照护服务')} · ${esc(row.serviceLabel || '宠物照护')}</strong><small>${esc(row.serviceDate || '服务完成后入账')} · ${timestamp(row.createdAt)}</small></div>
       <div><b>¥${(Number(row.sitterCents || 0)/100).toFixed(2)}</b><span class="member-status">${settlementStatus[row.status] || row.status}</span></div>
@@ -122,9 +122,9 @@ const memberCenter = (() => {
     </div>`).join('');
     return `<section class="member-box earnings-page">
       ${title('结算与提现中心','<a href="#me" class="link-edit">返回个人中心</a>')}
-      <div class="earnings-hero"><div><p class="eyebrow">喂养师收益</p><strong>¥${(Number(e.availableWithdrawalCents || 0)/100).toFixed(2)}</strong><span>当前可提现</span></div><button class="member-cta" data-action="withdraw-earnings" ${Number(e.availableWithdrawalCents || 0) < 100 ? 'disabled' : ''}>申请提现</button></div>
+      <div class="earnings-hero"><div><p class="eyebrow">服务收益</p><strong>¥${(Number(e.availableWithdrawalCents || 0)/100).toFixed(2)}</strong><span>当前可提现</span></div><button class="member-cta" data-action="withdraw-earnings" ${Number(e.availableWithdrawalCents || 0) < 100 ? 'disabled' : ''}>申请提现</button></div>
       ${earningsSummary(e, true)}
-      <p class="auth-hint">结算金额按订单完成后的内部台账计算，平台服务费当前按 10% 记录。提现由管理员审核并人工打款，页面状态不代表自动支付已完成。</p>
+      <p class="auth-hint">上门服务与家庭寄宿按已确认收款的净额计入收益，服务费为 10%。未收款及退款中的订单暂不计入。提现由管理员审核并人工打款，页面状态不代表自动支付已完成。</p>
       <section class="settlement-section"><div class="member-title"><h3>结算记录</h3><span class="auth-hint">${settlements.length} 条</span></div>${settlements || '<p class="member-empty-text">完成服务后，结算记录会显示在这里。</p>'}</section>
       <section class="settlement-section"><div class="member-title"><h3>提现记录</h3><span class="auth-hint">${withdrawals.length} 条</span></div>${withdrawals || '<p class="member-empty-text">还没有提现申请。</p>'}</section>
     </section>`;
@@ -138,9 +138,10 @@ const memberCenter = (() => {
     const previews = data.pets.slice(0,3).map(pet => `
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
     const approved = data.application && data.application.status === 'approved';
+    const showIncome = approved || earnings.isHost || earnings.isSitter;
     const earningsBlock = `<section class="member-box earnings-card earnings-top">
-      ${title('喂养师收益统计', approved ? '<span class="member-status">收益优先查看</span>' : '<span class="member-status">待开启</span>')}
-      ${approved ? earningsSummary(earnings) : '<p>成为审核通过的喂养师后，这里会显示累计收益、可提现余额和结算记录。</p><a href="#sitter" class="member-cta">申请成为喂养师 '+icon('arrow')+'</a>'}
+      ${title('服务收益统计', showIncome ? '<span class="member-status">收益优先查看</span>' : '<span class="member-status">待开启</span>')}
+      ${showIncome ? earningsSummary(earnings) : '<p>成为审核通过的喂养师后，这里会显示累计收益、可提现余额和结算记录。</p><a href="#sitter" class="member-cta">申请成为喂养师 '+icon('arrow')+'</a>'}
     </section>`;
     return `${earningsBlock}
     <section class="member-box profile-box">
@@ -290,7 +291,7 @@ const memberCenter = (() => {
       actions.push(`<button class="link-edit" data-action="report-order" data-request="${order.id}">申请售后/纠纷</button>`);
     }
     if (owner && ['open','matched'].includes(order.status)) button('remove','cancel-request','取消需求');
-    if (owner && order.status==='matched' && !order.payment) button('member-cta','pay-order','在线支付');
+    if (owner && order.status==='matched' && (!order.payment || ['failed','pending'].includes(order.payment.status))) button('member-cta','pay-order','在线支付');
     if (owner && order.payment && ['paid','held','released','partially_refunded'].includes(order.payment.status)) button('link-edit','request-refund','申请退款');
     if (owner && order.status==='in_progress' && (!order.details.visits || (detail && !remainingVisits(order).length))) button('member-cta','complete-request','确认全部完成');
     if (!owner && order.status==='matched' && !order.details.visits) button('member-cta','start-request','开始服务');
@@ -375,7 +376,7 @@ const memberCenter = (() => {
     const stats = data.orderCenter.stats;
     const f = boardFilters;
     const hero = `<section class="member-box order-center-hero">
-      <div class="member-title"><h2>接单大厅</h2><a href="#history">我的订单记录 ${icon('arrow')}</a></div>
+      <div class="member-title"><h2>接单大厅</h2><a href="#history">我的订单 ${icon('arrow')}</a></div>
       ${board.isSitter?'<a class="cal-link" href="#calendar">'+icon('calendar')+' 接单日历 · 查看安排与设置档期 '+icon('arrow')+'</a>':''}
       <p id="board-summary">${boardSummary(board)}</p>
       <div class="order-stat-grid">
@@ -450,47 +451,71 @@ const memberCenter = (() => {
       ${review.body ? `<p>${esc(review.body)}</p>` : ''}</div>`;
   }
 
+  const needsRating = row=>row.status==='completed' && !row.reviewed && !row.myReview;
+  const activeOrder = row=>['matched','in_progress'].includes(row.status);
+  const historyLabels = {all:'全部',active:'进行中',reviewable:'待评价',completed:'已完成',cancelled:'已取消'};
+  function orderIdentity(row,owner) {
+    const d=row.details, pet=owner && d.petId && data.pets?.find(p=>p.id===d.petId);
+    const face=pet?.photo || './images/order-'+((d.petSpecies||d.service)==='dog'?'dog':'cat')+'.svg';
+    const state=needsRating(row) && row.canReview!==false ? '待评价' :
+      row.status==='open' && owner && (row.pendingOffers||row.offers?.length) ? '待选人' : requestStates[row.status];
+    return `<div class="care-identity">
+      <img class="care-face" src="${esc(face)}" alt="">
+      <div><h3>${esc(d.petName)}</h3><span>${serviceName[d.service]} · ${owner?'我发布的':'我接的单'}</span></div>
+      <strong class="care-state" data-state="${esc(row.status)}">${esc(state)}</strong>
+    </div>`;
+  }
+  function orderSchedule(row) {
+    const d=row.details, visits=visitList(d), done=row.checkinCount ?? row.checkins?.length ?? 0;
+    const next=row.nextVisit || (row.checkins && row.checkinCount==null ? remainingVisits(row)[0] : visits[done]);
+    const primary=activeOrder(row) && next ? next : visits[0];
+    const when=primary.date===requestDate()?'今天':primary.date===requestDate(1)?'明天':'';
+    const range=visits.length>1 && (!activeOrder(row) || !next);
+    return `<div class="care-schedule">
+      <div>${icon('calendar')}<b>${range?planLabel(d):`${when?`<em>${when}</em>`:''}${esc(primary.date)} · ${esc(primary.slot)}`}</b></div>
+      <div>${icon('pin')}${esc(d.city)} · ${esc(d.area)}</div>
+      ${activeOrder(row) && (visits.length>1 || done) ? `<div class="care-progress"><progress max="${visits.length}" value="${done}"></progress>已打卡 ${done}/${visits.length} 次</div>` : ''}
+    </div>`;
+  }
   function historyCard(row) {
-    const d = row.details;
-    const owner = row.role==='owner';
-    const counterpart = owner ? row.sitter : row.owner;
-    const reviewable = row.status==='completed' && !row.reviewed && !row.myReview;
-    const action = reviewable ? '去评价这次服务' : owner && row.pendingOffers && row.status==='open' ?
-      `查看 ${row.pendingOffers} 位喂养师的申请` : '查看订单详情';
+    const owner=row.role==='owner', person=owner?row.sitter:row.owner;
+    const done=Number(row.checkinCount||0)===visitList(row.details).length;
+    const label=owner?'喂养师':'宠物主人';
+    const action=needsRating(row)?'去评价':row.status==='open' && row.pendingOffers?`查看申请 (${row.pendingOffers})`:
+      activeOrder(row)?(done && owner?'核对服务':owner?'查看安排':done?'查看记录':'服务详情'):'订单详情';
     return `<article class="order-center-row">
-      <div class="request-heading"><div><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
-        <p>${esc(d.city)} · ${esc(d.area)} · ${planLabel(d)} · 总预算 ¥${totalBudget(d)}</p></div>
-        ${statusPill(row.status)}</div>
-      <p class="order-center-role">${owner?'我发布的需求':'我提供的服务'}${counterpart?' · '+esc(counterpart):''}</p>
+      ${orderIdentity(row,owner)}
+      <div class="care-content">${orderSchedule(row)}
+        ${person?`<div class="care-person">${icon('person')}${label}${person===label?'':' · '+esc(person)}</div>`:''}
+      </div>
       ${reviewText('收到的评价',row.receivedReview)}${reviewText('我的评价',row.myReview)}
-      <div class="request-actions"><a class="link-edit" href="#order/${row.id}">${action} ${icon('arrow')}</a></div>
+      <div class="care-foot"><div>总预算 <b>¥${totalBudget(row.details)}</b></div>
+        <a href="#order/${esc(row.id)}" ${needsRating(row)?'data-jump-review':''} aria-label="${esc(row.details.petName)} · ${action}">${action} ${icon('arrow')}</a>
+      </div>
     </article>`;
   }
-
-  const historyLabels = {all:'全部',active:'进行中',completed:'已完成',reviewable:'待评价'};
   function historyPage() {
-    const center = data.orderCenter;
-    const section = (name,rows)=>rows.length ? `<section class="member-box request-section">
-      ${title(name)}${rows.map(historyCard).join('')}</section>` : '';
-    const active = row=>['matched','in_progress'].includes(row.status);
-    const include = row=>historyFilter==='all' ? row.status!=='completed' : active(row);
-    const sections = [];
-    if (['all','active'].includes(historyFilter)) {
-      sections.push(section('我发布的需求',center.published.filter(include)));
-      sections.push(section('我已接的服务',center.services.filter(include)));
-    }
-    if (historyFilter!=='active') {
-      const pending = historyFilter==='reviewable';
-      sections.push(section(pending?'待评价':'已完成与评价',
-        center.completed.filter(row=>!pending || (!row.reviewed && !row.myReview))));
-    }
-    const empty = {all:'还没有订单记录。',active:'目前没有进行中的服务。',completed:'还没有已完成的订单。',reviewable:'目前没有待评价的订单。'};
-    return `<section class="member-box order-center-hero">
-      ${title('订单记录','<a href="#orders">去接单大厅 '+icon('arrow')+'</a>')}
-      <div class="inbox-filters history-filters" role="group" aria-label="订单状态">
-        ${Object.entries(historyLabels).map(([id,label])=>`<button data-action="filter-history" data-history="${id}" aria-pressed="${id===historyFilter}">${label}</button>`).join('')}
-      </div></section>${sections.join('') || `<section class="member-box"><p>${empty[historyFilter]}</p>
-        <a class="link-edit" href="#new-request">发布照护需求 ${icon('arrow')}</a></section>`}
+    const center=data.orderCenter;
+    const rows=[...center.published,...center.services].filter(row=>row.status!=='completed').concat(center.completed);
+    const filters={all:()=>true,active:activeOrder,reviewable:needsRating,completed:r=>r.status==='completed',cancelled:r=>r.status==='cancelled'};
+    const rank=r=>activeOrder(r)?0:r.status==='open'?1:needsRating(r)?2:r.status==='completed'?3:4;
+    const items=rows.filter(filters[historyFilter]).sort((a,b)=>rank(a)-rank(b) ||
+      (activeOrder(a) ? (a.nextVisit?.date||a.details.date).localeCompare(b.nextVisit?.date||b.details.date) : b.updatedAt-a.updatedAt));
+    const empty={all:'还没有上门照护订单',active:'暂时没有进行中的服务',completed:'还没有已完成的订单',reviewable:'没有待评价的订单啦',cancelled:'没有已取消的订单'};
+    return `<section class="member-box order-center-hero care-banner">
+        <div><h2>我的订单</h2><div class="care-links"><a href="#orders">接单大厅 ${icon('arrow')}</a>
+          <a href="./homes.html#mine">家庭预约 ${icon('arrow')}</a></div></div>
+        <img src="./images/friends.svg" alt="">
+      </section>
+      <div class="history-filters" role="group" aria-label="订单状态">
+        ${Object.entries(historyLabels).map(([id,label])=>{
+          const count=['active','reviewable'].includes(id)?Number(center.stats[id]):0;
+          return `<button data-action="filter-history" data-history="${id}" aria-pressed="${id===historyFilter}">${label}${count?`<b>${count>99?'99+':count}</b>`:''}</button>`;
+        }).join('')}
+      </div>
+      ${items.length?`<section class="care-list" aria-label="上门照护订单">${items.map(historyCard).join('')}</section>`:
+        `<section class="member-box care-empty"><img src="./images/order-cat.svg" alt=""><h3>${center.more?'当前页没有符合条件的订单':empty[historyFilter]}</h3>
+          <a class="link-edit" href="#new-request">发布照护需求 ${icon('arrow')}</a></section>`}
       ${center.more ? '<button class="link-edit more" data-action="older-history">加载更早的订单</button>' : ''}`;
   }
 
@@ -938,15 +963,15 @@ const memberCenter = (() => {
   function summary(order) {
     const d = order.details;
     const owner = order.isOwner;
-    return `<div class="order-heading"><a href="#history" class="link-edit">${icon('arrow')}订单记录</a>
-        ${statusPill(order.status)}</div>
+    return `<div class="order-heading"><a href="#history" class="link-edit">${icon('arrow')}我的订单</a></div>
+      <div class="care-summary">${orderIdentity(order,owner)}${orderSchedule(order)}
+        <div class="care-foot"><div>总预算 <b>¥${totalBudget(d)}</b></div><span>${visitList(d).length} 次 · 每次 ¥${Number(d.budget)}</span></div>
+      </div>
       ${orderTimeline(order)}
       ${nextStep(order,owner)}
-      <div class="order-hero"><span>${art(d.petSpecies)}</span><div>
-        <h2>${esc(d.petName)} · ${serviceName[d.service]}</h2>
-        <p>${planLabel(d)} · ${esc(d.city)} ${esc(d.area)} · 每次 ¥${Number(d.budget)}</p></div><b>¥${totalBudget(d)}<small> 总预算</small></b></div>
       <dl class="member-details">
-        ${info('宠物主人',order.owner + (owner?'（我）':''))}
+        ${order.payment?info('支付状态',({pending:'待支付',paid:'已支付',held:'托管中',released:'已释放托管',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'已取消'})[order.payment.status]||'待确认'):''}
+        ${info('宠物主人',owner?'我':order.owner==='宠物主人'?'未设置昵称':order.owner)}
         ${info('喂养师',order.sitter ? order.sitter + (owner?'':'（我）') : '尚未确认')}
         ${info('照护说明',d.note || '未填写')}${info('订单编号',order.id)}
       </dl>
@@ -955,7 +980,7 @@ const memberCenter = (() => {
       ${orderActions(order,owner,true)}${scheduleActions(order,owner)}`;
   }
   function orderTimeline(order) {
-    const stages=[['open','发布需求'],['matched','确认喂养师'],['in_progress','服务进行中'],['completed','完成评价']];
+    const stages=[['open','发布需求'],['matched','已接单'],['in_progress','服务进行中'],['completed','服务完成']];
     const current=order.status==='cancelled' ? -1 : stages.findIndex(([key])=>key===order.status);
     if (current<0) return `<div class="order-timeline cancelled"><span class="timeline-dot">!</span><strong>订单已取消</strong><small>本订单不再安排服务</small></div>`;
     return `<ol class="order-timeline" aria-label="订单进度">${stages.map(([key,label],i)=>`<li class="${i<current?'done ':''}${i===current?'current':''}"><span class="timeline-dot">${i<current?'✓':i+1}</span><small>${label}</small></li>`).join('')}</ol>`;
@@ -1278,7 +1303,7 @@ const memberCenter = (() => {
       if (order!==(data && data.order) || serial!==revision) return;
       const changed = order.status!==next.status;
       const chatChanged = changed && !(chatOpen(order) && chatOpen(next));
-      const summaryChanged = changed || order.today!==next.today || JSON.stringify(order.checkins)!==JSON.stringify(next.checkins) || JSON.stringify(order.offers)!==JSON.stringify(next.offers) ||
+      const summaryChanged = changed || order.canReview!==next.canReview || order.payment?.status!==next.payment?.status || order.today!==next.today || JSON.stringify(order.checkins)!==JSON.stringify(next.checkins) || JSON.stringify(order.offers)!==JSON.stringify(next.offers) ||
         JSON.stringify(order.reschedule)!==JSON.stringify(next.reschedule) || order.events.length!==next.events.length;
       const recordsChanged = JSON.stringify(order.records)!==JSON.stringify(next.records) || JSON.stringify(order.events)!==JSON.stringify(next.events) || order.canAddRecord!==next.canAddRecord;
       const reviewsChanged = JSON.stringify(order.reviews)!==JSON.stringify(next.reviews) || order.canReview!==next.canReview || changed;
@@ -1345,6 +1370,10 @@ const memberCenter = (() => {
       log.scrollTop = log.scrollHeight;
       connectChat();
       connectRecordsReviews();
+      if(jumpReview===location.hash) {
+        jumpReview='';
+        $('#review-form')?.scrollIntoView({block:'center'});
+      }
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (data.supportTicket) body.innerHTML=supportPage(data.supportTicket);
     else if (location.hash==='#notifications') body.innerHTML = noticePage();
@@ -1379,7 +1408,7 @@ const memberCenter = (() => {
           page==='#disputes' ? request('reports') :
           page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : page==='#referral' ? request('referral') : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
-        page==='#me' ? request('earnings').catch(() => null) : null,
+        page==='#earnings' ? request('earnings') : page==='#me' ? request('earnings').catch(() => null) : null,
         page==='#me' ? request('credit').catch(() => null) : null
       ]);
       model.earnings = earnings;
@@ -1435,7 +1464,7 @@ const memberCenter = (() => {
       return;
     }
     document.querySelectorAll('.member-tabs a').forEach(a => {
-      if (a.hash === (orderId() ? '#history' : inquiryRoute() ? (location.hash.startsWith('#chat/') ? '#chat' : '#notifications') : location.hash)) a.setAttribute('aria-current','page');
+      if (a.hash === (orderId() ? '#history' : inquiryRoute() ? '#chat' : location.hash)) a.setAttribute('aria-current','page');
       else a.removeAttribute('aria-current');
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1707,7 +1736,9 @@ const memberCenter = (() => {
   });
   body.addEventListener('click', event => {
     const link = event.target.closest('a[href="#history"]');
-    if (link) historyFilter = link.dataset.history || 'all';
+    if (link && !orderId()) historyFilter = link.dataset.history || 'all';
+    const ratingLink=event.target.closest('[data-jump-review]');
+    if(ratingLink && !event.ctrlKey && !event.metaKey) jumpReview=ratingLink.hash;
     const share=event.target.closest('[data-share]');
     if (share) return window.neighborhood.submitShare(share,request,()=>refreshOrder('manual'),toast);
     const btn = event.target.closest('[data-action]');
@@ -1755,6 +1786,7 @@ const memberCenter = (() => {
       case 'filter-history':
         historyFilter = btn.dataset.history;
         body.innerHTML = historyPage();
+        body.querySelector('[data-history="'+historyFilter+'"]')?.focus({preventScroll:true});
         body.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
         return;
       case 'filter-notices':

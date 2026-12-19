@@ -5,7 +5,7 @@ import { directory, homeCover, homeRoute } from './homes.mjs';
 import { memberRoute } from './members.mjs';
 import { adminRoute } from './admin.mjs';
 import { orderRoute, sitterRoute } from './orders.mjs';
-import { createTicket, myTickets, ticketDetail, addTicketMessage, adminSupport } from './support.mjs';
+import * as support from './support.mjs';
 import { publicStats } from './public-stats.mjs';
 import { paymentRoute, adminPaymentRoute, wechatNotify } from './payments.mjs';
 const COOKIE = '__Host-pudding';
@@ -96,8 +96,8 @@ async function route(request, env) {
       const key = await sessionKey(request);
       const accountId = key && (await DB.prepare('SELECT account_id AS id FROM sessions WHERE token_hash=? AND expires_at>?').bind(key,now).first())?.id;
       if (!accountId) return reply({accountId:null,items:[]});
-      if (path === '/api/support-detail') return ticketDetail(DB,accountId,url.searchParams.get('id'),reply);
-      return myTickets(DB,accountId,reply);
+      if (path === '/api/support-detail') return support.ticketDetail?.(DB,accountId,url.searchParams.get('id'),reply) ?? error('客服对话暂不可用，请稍后重试。',503);
+      return support.myTickets(DB,accountId,reply);
     }
     if (request.method !== 'POST' || origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || '')) return error('请从本站提交客服留言。',403);
     if (!(await env.IP_LIMIT.limit({key:'support:' + (request.headers.get('cf-connecting-ip') || 'local')})).success) return limited();
@@ -108,9 +108,9 @@ async function route(request, env) {
     if (key) accountId = (await DB.prepare('SELECT account_id AS id FROM sessions WHERE token_hash=? AND expires_at>?').bind(key,now).first())?.id || null;
     if (path === '/api/support-message') {
       if (!accountId) return error('请先登录后补充客服工单。',401);
-      return addTicketMessage(DB,accountId,body,reply);
+      return support.addTicketMessage?.(DB,accountId,body,reply) ?? error('客服对话暂不可用，请稍后重试。',503);
     }
-    return createTicket(DB,body,reply,accountId);
+    return support.createTicket(DB,body,reply,accountId);
   }
   if (path==='/api/homes' || path==='/api/homes/cover') {
     if (request.method!=='GET') return error('请求方法错误。',405);
@@ -146,7 +146,7 @@ async function route(request, env) {
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
     const write = admin ? (['/api/admin/settlements','/api/admin/withdrawals','/api/admin/payments','/api/admin/refunds'].includes(path) ? request.method==='POST' : ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review','/api/admin/support-action','/api/admin/restriction'].includes(path)) :
-      !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET') || (path==='/api/homes/closures' && request.method==='GET'))) ||
+      !((homes && (['/api/homes/mine','/api/homes/edit','/api/homes/stay-photo'].includes(path) || (path==='/api/homes/chat' && request.method==='GET') || (path==='/api/homes/closures' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
         path === '/api/checkin-photo' || path === '/api/payments' || (path === '/api/refunds' && request.method === 'GET') || (path === '/api/reports' && request.method === 'GET') || (path === '/api/referral' && request.method === 'GET') || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
@@ -159,18 +159,18 @@ async function route(request, env) {
       if (path==='/api/admin/share-review') return moderateShare(DB,user,await readBody(request),reply);
       if (path==='/api/admin/safety') return safetyRoute(path,env,user,await readBody(request),reply);
       if (path==='/api/admin/home-review') return homeRoute(url,DB,user,await readBody(request),reply);
-      if (path==='/api/admin/support-action') return adminSupport(url,DB,user,await readBody(request),reply);
-      if (path==='/api/admin/support') return adminSupport(url,DB,user,null,reply);
+      if (path==='/api/admin/support-action') return support.adminSupport(url,DB,user,await readBody(request),reply);
+      if (path==='/api/admin/support') return support.adminSupport(url,DB,user,null,reply);
       if (path==='/api/admin/payments' || path==='/api/admin/refunds') return adminPaymentRoute(url,DB,user,write?await readBody(request):null,reply,env);
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
-    const bucket = ['/api/messages','/api/inquiries'].includes(path) ? 'chat:' : path === '/api/service-records' ? 'record:' :
+    const bucket = ['/api/messages','/api/inquiries'].includes(path) ? 'chat:' : ['/api/service-records','/api/homes/stay'].includes(path) ? 'record:' :
       path === '/api/reviews' ? 'review:' : path === '/api/reports' ? 'report:' : path === '/api/notifications/read' ? 'read:' : 'member:';
     if (write && !(await env.USER_LIMIT.limit({key:bucket + user.id})).success) return limited();
     if (path==='/api/review-share') return shareReview(DB,user.id,await readBody(request),reply);
     if (safety) return safetyRoute(path,env,user,write?await readBody(request):null,reply);
     if (homes) {
-      const body=write ? await readBody(request,path==='/api/homes/publish'?145000:12000) : null;
+      const body=write ? await readBody(request,['/api/homes/publish','/api/homes/stay'].includes(path)?145000:12000) : null;
       if (write && (!body || typeof body!=='object' || Array.isArray(body))) return error('请检查提交内容或照片大小。',400);
       return homeRoute(url,DB,user,body,reply);
     }

@@ -68,7 +68,7 @@ window.neighborhood = (() => {
   });
   function highlight(){
     const hash=location.hash;
-    const key=home?(!hash||hash==='#top'?'home':['#orders','#calendar'].includes(hash)?'orders':['#discover','#sitters'].includes(hash)?'discover':/^#notifications$/.test(hash)?'inbox':/^#chat(?:\/|$)/.test(hash)?'chat':/^#(consult\/|conversation\/)/.test(hash)?'inbox':'me'):
+    const key=home?(!hash||hash==='#top'?'home':['#orders','#calendar'].includes(hash)?'orders':['#discover','#sitters'].includes(hash)?'discover':/^#notifications$/.test(hash)?'me':/^#(chat(?:\/|$)|consult\/|conversation\/)/.test(hash)?'chat':'me'):
       /^#(mine|edit|new|help|safety)/.test(hash)?'me':/^#chat(?:\/|$)/.test(hash)?'chat':'discover';
     document.querySelectorAll('[data-tab]').forEach(a=>{
       if(a.dataset.tab===key)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');

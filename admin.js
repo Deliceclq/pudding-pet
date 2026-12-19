@@ -37,7 +37,7 @@
     exceptions:['异常类型','订单与宠物','参与人','服务时段','异常说明','状态','操作'],
     events:['提交人','订单与宠物','事件','说明','发生时间','信用处理'],
     credits:['喂养师','信用分','完成','评价','平均评分','退出','爽约','改期','操作'],
-    settlements:['订单','主人','喂养师','总额','平台服务费','喂养师应结','状态','操作'],
+    settlements:['服务订单','主人','服务方','退款后金额','平台服务费','服务方应结','状态','操作'],
     withdrawals:['申请账号','提现金额','状态','申请时间','处理时间','操作'],
     payments:['付款人','收款人','订单类型','金额','状态','申请时间','操作'],
     refunds:['申请人','支付单','退款金额','原因','状态','申请时间','操作'],
@@ -209,7 +209,7 @@
       '<strong>'+row.creditScore+'</strong><small>'+esc(row.creditLabel)+'</small>',row.completedCount+' 单',row.reviewCount+' 条',
       row.avgRating == null ? '—' : Number(row.avgRating).toFixed(2),row.cancelledCount+' 次',row.noShowCount+' 次',row.rescheduleCount+' 次',
       '<button class="inspect" data-index="'+index+'">订单异常</button>'];
-    if (view==='settlements') return [esc(row.petName||row.requestId),esc(row.owner),esc(row.sitter),'¥'+(row.grossCents/100).toFixed(2),'¥'+(row.platformFeeCents/100).toFixed(2),'¥'+(row.sitterCents/100).toFixed(2),badge(row.status),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='settlements') return [esc(row.service+' · '+(row.petName||row.requestId)),esc(row.owner),esc(row.sitter),'¥'+(row.grossCents/100).toFixed(2),'¥'+(row.platformFeeCents/100).toFixed(2),'¥'+(row.sitterCents/100).toFixed(2),settlementBadge(row.status),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='payments') return [esc(row.payer),esc(row.payee||'—'),row.orderType==='care'?'上门照护':'家庭预约','¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='refunds') return [esc(row.requester),String(row.paymentId),'¥'+(row.amountCents/100).toFixed(2),esc(row.reason),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='withdrawals') return [esc(row.username),'¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),date(row.reviewedAt||row.paidAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
@@ -416,19 +416,30 @@
     form.querySelector('[data-revoke]')?.addEventListener('click',async()=>{if(sending)return;sending=true;try{await request('admin/restriction',{accountId:user.id,target:row.accountId,action:'revoke'});clearDetail();toast('账号限制已解除');load();}catch(e){error.textContent=e.message;}finally{sending=false;}});
     form.onsubmit=async event=>{event.preventDefault();if(sending)return;const reason=form.elements.reason.value.trim();if(reason.length<2){error.textContent='请填写至少 2 个字的限制原因。';return;}const days=Number(form.elements.days.value);sending=true;try{await request('admin/restriction',{accountId:user.id,target:row.accountId,action:'block',reason,expiresAt:days?Math.floor(Date.now()/1000)+days*86400:null});clearDetail();toast('账号限制已保存');load();}catch(e){error.textContent=e.message;}finally{sending=false;}};
   }
+  function settlementBadge(status) {
+    const names={unpaid:'收款待确认',pending:'待审核',held:'暂缓结算',approved:'可提现',refunding:'退款中',cancelled:'已取消',paid:'已发放'};
+    return '<span class="pill '+esc(status)+'">'+esc(names[status]||status)+'</span>';
+  }
   function showSettlement(row) {
     active=row;
     const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value||'—')+'</dd>';
-    get('detail-title').textContent='订单结算台账';
-    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.petName||row.requestId)+'</strong>'+badge(row.status)+'</div><dl>'+field('订单编号',row.requestId)+field('主人',row.owner)+field('喂养师',row.sitter)+field('订单总额','¥'+(row.grossCents/100).toFixed(2))+field('平台服务费','¥'+(row.platformFeeCents/100).toFixed(2))+field('喂养师应结','¥'+(row.sitterCents/100).toFixed(2))+field('创建时间',date(row.createdAt))+field('处理备注',row.note)+'</dl><p class="note">这是内部结算台账，不代表已经收款或付款。确认人工发放后再标记为已发放。</p><div class="decisions">'+(row.status==='pending'?'<button class="outline" data-settlement="held">暂缓结算</button><button class="primary" data-settlement="approved">确认可结算</button>':row.status==='approved'?'<button class="primary" data-settlement="paid">标记已人工发放</button>':'')+'</div>';
+    get('detail-title').textContent=row.service+' · 结算台账';
+    const actions=row.participant?'不能审核自己参与的订单。':
+      ['pending','held'].includes(row.status)?(row.status==='pending'?'<button class="outline" data-settlement="held">暂缓结算</button>':'')+
+      '<button class="primary" data-settlement="approved">确认可结算</button>':'';
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.petName||row.requestId)+'</strong>'+settlementBadge(row.status)+'</div><dl>'+
+      field('订单编号',row.requestId)+field('主人',row.owner)+field(row.kind==='home'?'寄宿房主':'喂养师',row.sitter)+
+      field('退款后金额','¥'+(row.grossCents/100).toFixed(2))+field('平台服务费','¥'+(row.platformFeeCents/100).toFixed(2))+
+      field('服务方应结','¥'+(row.sitterCents/100).toFixed(2))+field('创建时间',date(row.createdAt))+field('处理备注',row.note)+
+      '</dl><p class="note">仅确认收款且无进行中退款的订单可结算。审核通过后由服务方申请提现，在提现申请中登记人工打款。</p><div class="decisions">'+actions+'</div>';
     get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
-    get('content').querySelectorAll('[data-settlement]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/settlements',{accountId:user.id,id:row.id,decision:btn.dataset.settlement,note:''});clearDetail();toast('结算台账已更新');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
+    get('content').querySelectorAll('[data-settlement]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/settlements',{accountId:user.id,kind:row.kind,id:row.id,decision:btn.dataset.settlement,note:''});clearDetail();toast('结算台账已更新');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
   }
   function showWithdrawal(row) {
     active=row;
     const state={pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消'};
     get('detail-title').textContent='提现申请';
-    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.username)+'</strong><span class="pill '+row.status+'">'+state[row.status]+'</span></div><dl><dt>提现金额</dt><dd>¥'+(row.amountCents/100).toFixed(2)+'</dd><dt>申请时间</dt><dd>'+date(row.createdAt)+'</dd><dt>处理备注</dt><dd>'+esc(row.note||'—')+'</dd></dl><p class="note">请核对喂养师的线下收款信息后再进行人工打款。平台不会在此页面自动转账。</p>'+(row.status==='pending'?'<label>处理备注<textarea id="withdrawal-note" maxlength="300" rows="3"></textarea></label><div class="decisions"><button class="reject" data-withdrawal="rejected">驳回申请</button><button class="primary" data-withdrawal="approved">批准提现</button></div>':row.status==='approved'?'<button class="primary" data-withdrawal="paid">标记已人工打款</button>':'');
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.username)+'</strong><span class="pill '+row.status+'">'+state[row.status]+'</span></div><dl><dt>提现金额</dt><dd>¥'+(row.amountCents/100).toFixed(2)+'</dd><dt>申请时间</dt><dd>'+date(row.createdAt)+'</dd><dt>处理备注</dt><dd>'+esc(row.note||'—')+'</dd></dl><p class="note">请核对服务方的线下收款信息后再进行人工打款。平台不会在此页面自动转账。</p>'+(row.status==='pending'?'<label>处理备注<textarea id="withdrawal-note" maxlength="300" rows="3"></textarea></label><div class="decisions"><button class="reject" data-withdrawal="rejected">驳回申请</button><button class="primary" data-withdrawal="approved">批准提现</button></div>':row.status==='approved'?'<button class="primary" data-withdrawal="paid">标记已人工打款</button>':'');
     get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
     get('content').querySelectorAll('[data-withdrawal]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/withdrawals',{accountId:user.id,id:row.id,decision:btn.dataset.withdrawal,note:get('withdrawal-note')?.value.trim()||''});clearDetail();toast('提现申请已处理');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
   }

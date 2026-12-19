@@ -132,3 +132,31 @@ footer.wrap{margin-top:46px;padding-block:22px 40px;border-top:1px solid var(--l
 
 .stay-facts { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 14px; }
 .stay-facts span { padding:7px 10px; border-radius:10px; background:var(--pale); color:var(--accent); font-size:13px; }
+.stay-log{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.stay-log summary{cursor:pointer;font-weight:700;color:var(--accent)}
+.stay-update{padding:10px 0;border-bottom:1px solid var(--line)}
+.stay-update .heading{margin:0 0 5px}.stay-update p{margin:0;white-space:pre-wrap}
+.stay-update-photo{display:block;max-width:180px;max-height:180px;margin-top:8px;border-radius:12px;object-fit:cover}
+.stay-update-form{display:grid;gap:8px;margin-top:14px;padding:12px;border-radius:12px;background:var(--pale)}
+.stay-update-form textarea{width:100%}
+
+.booking-head,.booking-price,.stay-events li { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.booking-head img { width:54px; border-radius:16px; }
+.booking-head div { flex:1; }
+.booking-head h3 { margin:0; color:#194736; font-size:20px; }
+.booking-head b,.stay-progress { color:#155e4b; background:#e7f7ef; border-radius:14px; padding:6px 12px; font-size:14px; }
+.booking-place { margin:14px 0 10px; padding:12px 14px; background:#f5f9f5; border-radius:14px; }
+.booking-place strong { font-size:16px; color:#234a40; }
+.booking-price b { color:#bf4925; font-size:22px; }
+.booking .actions { gap:8px; }
+.booking .actions a,.booking .actions button { padding:8px 14px; font-size:14px; min-height:42px; }
+.stay-events { padding:0; font-size:14px; }
+.stay-events li { margin:5px 0; justify-content:flex-start; }
+.stay-events li:before { content:''; width:8px; height:8px; border-radius:50%; background:var(--accent); }
+.stay-events time { margin-left:auto; color:var(--soft); }
+.stay-progress { margin-top:15px; font-weight:700; }
+.stay-update-form { grid-template-columns:minmax(0,1fr); }
+.stay-update-form label { margin:0; }
+.stay-update-photo { max-width:min(100%,250px); max-height:240px; }
+.stay-update-form [role=alert]:empty { display:none; }
+@media(max-width:420px){.booking.pad{padding:15px}.booking-head{gap:9px}.booking-head img{width:46px}.booking-place strong{font-size:14px}}

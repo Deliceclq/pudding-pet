@@ -303,59 +303,48 @@ async function earnings(db, uid, reply) {
   const rows = await db.prepare(`SELECT r.status,r.updated_at AS updatedAt,
       CAST(json_extract(r.details,'$.budget') AS INTEGER)*COALESCE(json_array_length(r.details,'$.visits'),1) AS budget
     FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.sitter_id=? AND o.status='accepted'
-    ORDER BY r.updated_at DESC`).bind(uid).all();
+    UNION ALL SELECT CASE WHEN b.status='confirmed' THEN 'in_progress' ELSE b.status END,b.updated,b.total/100.0
+    FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE h.host=? AND h.kind='stay' AND b.status IN ('confirmed','completed')`).bind(uid,uid).all();
   const items = rows.results;
   const now = new Date(Date.now()+8*3600000), month = now.toISOString().slice(0,7);
   const completed = items.filter(item=>item.status==='completed');
   const pending = items.filter(item=>['matched','in_progress'].includes(item.status));
   const monthCompleted = completed.filter(item=>new Date(item.updatedAt*1000+8*3600000).toISOString().slice(0,7)===month);
-  let settlements=[], totals={totalCents:0,earnedCents:0,pendingCents:0,paidCents:0,monthCents:0};
-  try {
-    const [settlementRows,summary] = await db.batch([
-      db.prepare(`SELECT s.request_id AS requestId,s.gross_cents AS grossCents,
-      s.platform_fee_cents AS platformFeeCents,s.sitter_cents AS sitterCents,s.status,s.created_at AS createdAt,
-      s.paid_at AS paidAt,json_extract(r.details,'$.petName') AS petName,
-      CASE json_extract(r.details,'$.service') WHEN 'cat' THEN '上门喂猫' WHEN 'dog' THEN '上门遛狗' ELSE '宠物照护' END AS serviceLabel,
-      COALESCE(json_extract(r.details,'$.date'),json_extract(r.details,'$.visits[0].date')) AS serviceDate
-      FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id
-      JOIN care_requests r ON r.id=s.request_id
-      WHERE o.sitter_id=? AND o.status='accepted' ORDER BY s.created_at DESC LIMIT 100`).bind(uid),
-      db.prepare(`SELECT
-        COALESCE(SUM(CASE WHEN s.status<>'cancelled' THEN s.sitter_cents ELSE 0 END),0) AS totalCents,
-        COALESCE(SUM(CASE WHEN s.status<>'cancelled' THEN s.platform_fee_cents ELSE 0 END),0) AS platformFeeCents,
-        COALESCE(SUM(CASE WHEN s.status IN ('approved','paid') THEN s.sitter_cents ELSE 0 END),0) AS earnedCents,
-        COALESCE(SUM(CASE WHEN s.status IN ('pending','held') THEN s.sitter_cents ELSE 0 END),0) AS pendingCents,
-        COALESCE(SUM(CASE WHEN s.status='paid' THEN s.sitter_cents ELSE 0 END),0) AS paidCents,
-        COALESCE(SUM(CASE WHEN s.status<>'cancelled' AND date(s.created_at,'unixepoch','+8 hours') LIKE ? THEN s.sitter_cents ELSE 0 END),0) AS monthCents
-        FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id
-        WHERE o.sitter_id=? AND o.status='accepted'`).bind(month+'-%',uid)
-    ]);
-    settlements=settlementRows.results;
-    totals=summary.results[0] || totals;
-  } catch { /* migration may still be pending */ }
-  let withdrawals=[];
-  try { withdrawals=(await db.prepare(`SELECT id,amount_cents AS amountCents,status,note,created_at AS createdAt,reviewed_at AS reviewedAt,paid_at AS paidAt
-    FROM sitter_withdrawals WHERE account_id=? ORDER BY created_at DESC LIMIT 50`).bind(uid).all()).results; } catch { /* migration pending */ }
-  const reservedCents=withdrawals.filter(row=>['pending','approved'].includes(row.status)).reduce((sum,row)=>sum+row.amountCents,0);
-  const availableCents=Math.max(0,Number(totals.earnedCents||0)-reservedCents);
-  return reply({accountId:uid,isSitter:items.length>0,completedCount:completed.length,
+  const [ledger,summary,payouts,balance] = await db.batch([
+    db.prepare(`SELECT request_id AS requestId,kind,gross_cents AS grossCents,platform_fee_cents AS platformFeeCents,
+      sitter_cents AS sitterCents,status,created_at AS createdAt,paid_at AS paidAt,pet_name AS petName,
+      service_label AS serviceLabel,service_date AS serviceDate FROM service_ledger
+      WHERE earner=? ORDER BY created_at DESC,id DESC LIMIT 100`).bind(uid),
+    db.prepare(`SELECT SUM(sitter_cents) AS totalCents,SUM(platform_fee_cents) AS platformFeeCents,
+        SUM(CASE WHEN status IN ('approved','paid') THEN sitter_cents ELSE 0 END) AS earnedCents,
+        SUM(CASE WHEN status IN ('pending','held') THEN sitter_cents ELSE 0 END) AS pendingCents,
+        SUM(CASE WHEN status='paid' THEN sitter_cents ELSE 0 END) AS paidCents,
+        SUM(CASE WHEN status IN ('approved','paid') AND strftime('%Y-%m',created_at,'unixepoch','+8 hours')=? THEN sitter_cents ELSE 0 END) AS monthCents
+      FROM service_ledger WHERE earner=? AND status IN ('pending','held','approved','paid')`).bind(month,uid),
+    db.prepare(`SELECT id,amount_cents AS amountCents,status,note,created_at AS createdAt,reviewed_at AS reviewedAt,paid_at AS paidAt
+      FROM sitter_withdrawals WHERE account_id=? ORDER BY created_at DESC,id DESC LIMIT 50`).bind(uid),
+    db.prepare(`SELECT available,EXISTS(SELECT 1 FROM homes WHERE host=account_id AND kind='stay') AS isHost,
+      (SELECT COALESCE(SUM(amount_cents),0) FROM sitter_withdrawals WHERE account_id=? AND status IN ('pending','approved')) AS reserved,
+      (SELECT COALESCE(SUM(amount_cents),0) FROM sitter_withdrawals WHERE account_id=? AND status='paid') AS paid
+      FROM service_balances WHERE account_id=?`).bind(uid,uid,uid)
+  ]);
+  const settlements=ledger.results, withdrawals=payouts.results, totals=summary.results[0], funds=balance.results[0];
+  const reservedCents=funds.reserved, availableCents=Math.max(0,funds.available);
+  return reply({accountId:uid,isSitter:items.length>0,isHost:Boolean(funds.isHost),completedCount:completed.length,
     estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
     monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0),
     settlementRate:10,settlementCents:Number(totals.totalCents||0),totalEarnedCents:Number(totals.totalCents||0),platformFeeCents:Number(totals.platformFeeCents||0),
     earnedCents:Number(totals.earnedCents||0),pendingSettlementCents:Number(totals.pendingCents||0),
-    paidCents:Number(totals.paidCents||0),monthEarnedCents:Number(totals.monthCents||0),settlements,
+    paidCents:Number(totals.paidCents||0)+funds.paid,monthEarnedCents:Number(totals.monthCents||0),settlements,
     withdrawals,withdrawalReservedCents:reservedCents,availableWithdrawalCents:availableCents});
 }
 async function requestWithdrawal(db,uid,body,reply) {
   const amount=integer(body.amountCents,100,99999999,'提现金额');
   const note=text(body.note,300,'提现备注');
-  const rows=await db.prepare(`SELECT COALESCE(SUM(CASE WHEN s.status IN ('approved','paid') THEN s.sitter_cents ELSE 0 END),0) AS earned,
-      COALESCE((SELECT SUM(amount_cents) FROM sitter_withdrawals WHERE account_id=? AND status IN ('pending','approved')),0) AS reserved
-    FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id AND o.status='accepted'
-    WHERE o.sitter_id=?`).bind(uid,uid).first();
-  if (!rows || amount>Number(rows.earned||0)-Number(rows.reserved||0)) return invalid('提现金额超过当前可提现余额。',reply,409);
-  const result=await db.prepare(`INSERT INTO sitter_withdrawals(account_id,amount_cents,note) VALUES(?,?,?) RETURNING id,amount_cents AS amountCents,status,created_at AS createdAt`).bind(uid,amount,note).first();
-  return result ? reply({accountId:uid,withdrawal:result},201) : invalid('提现申请未提交，请稍后重试。',reply,409);
+  const result=await db.prepare(`INSERT INTO sitter_withdrawals(account_id,amount_cents,note)
+    SELECT account_id,?,? FROM service_balances WHERE account_id=? AND available>=?
+    RETURNING id,amount_cents AS amountCents,status,created_at AS createdAt`).bind(amount,note,uid,amount).first();
+  return result ? reply({accountId:uid,withdrawal:result},201) : invalid('提现金额超过当前可提现余额。',reply,409);
 }
 async function credit(db, uid, reply) {
   const stats = await creditStats(db, [uid]);
@@ -388,7 +377,11 @@ async function orderCenter(db, uid, reply, query) {
     FROM mine`).bind(uid,uid,uid,uid).first();
   if (query.get('summary')==='1') return reply({accountId:uid,stats:totals});
 
-  const reviewColumns = `EXISTS(SELECT 1 FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS reviewed,
+  const reviewColumns = `(SELECT COUNT(*) FROM care_checkins c WHERE c.request_id=r.id) AS checkinCount,
+    (SELECT json_object('date',v.day,'slot',v.slot) FROM care_visits v WHERE v.request_id=r.id
+      AND NOT EXISTS(SELECT 1 FROM care_checkins c WHERE c.request_id=r.id AND c.day=v.day AND c.slot=v.slot)
+      ORDER BY v.day,CASE v.slot WHEN '上午' THEN 1 WHEN '下午' THEN 2 ELSE 3 END LIMIT 1) AS nextVisit,
+    EXISTS(SELECT 1 FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS reviewed,
     (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
       FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=? AND v.hidden_at IS NULL) AS myReview,
     (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
@@ -411,6 +404,7 @@ async function orderCenter(db, uid, reply, query) {
   ]);
   const clean = (row, role) => ({
     id: row.id, role, status: row.status, details: parse(row.details),
+    checkinCount: row.checkinCount, nextVisit: row.nextVisit ? parse(row.nextVisit) : null,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     owner: row.owner || null, sitter: row.sitter || null,
     pendingOffers: Number(row.pendingOffers || 0), reviewed: Boolean(row.reviewed),
@@ -552,6 +546,8 @@ const noticeTitles = {
   record:'收到新的服务记录', review:'收到新的订单评价', reservation:'收到新预约', booking_confirmed:'预约已确认',
   booking_cancelled:'预约已取消', booking_declined:'预约未被接受', booking_completed:'预约已完成', home_upcoming:'预约即将开始',
   home_message:'收到新的预约消息', home_rating:'收到新的预约评价', home_review:'家庭发布审核结果', identity:'身份核验进度',
+  home_checkin:'房主已确认入住', home_handover:'房主已登记离店，请确认接回', home_stay_update:'收到每日照护记录',
+  home_departure:'今天是寄宿离店日，请核对交接安排',home_host_rating:'房主已评价本次寄宿',
   incident:'安全反馈进度', sitter_review:'喂养师审核结果', report:'举报处理结果', sitter_exit:'喂养师已退出，请重新发布需求', share_review:'公开评价审核结果',
   reschedule_requested:'收到改期申请', reschedule_accepted:'改期已同意', reschedule_rejected:'改期未通过', no_show:'收到未赴约反馈'
 };

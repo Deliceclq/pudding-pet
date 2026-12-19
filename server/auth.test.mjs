@@ -1,35 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import worker from './worker.mjs';
 
 function setup() {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('migrations/0001_accounts.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0002_members.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0003_admin.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0004_orders.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0005_messaging.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0006_records_reviews.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0007_reports_moderation.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0008_schedule_events.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0009_credit_reviews.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0010_homes.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0011_safety.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0012_public_reviews.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0013_inbox.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0014_visits.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0015_inquiries.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0016_referrals.sql', import.meta.url), 'utf8'));
-  db.exec(readFileSync(new URL('migrations/0017_support.sql', import.meta.url), 'utf8'));
+  const migrations = new URL('migrations/', import.meta.url);
+  for (const name of readdirSync(migrations).filter(name=>/^\d+_.*\.sql$/.test(name)).sort()) {
+    db.exec(readFileSync(new URL(name,migrations),'utf8'));
+  }
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
       prepare(sql) {
         const statement = db.prepare(sql);
         return {
+          first: () => statement.get(), run: () => statement.run(),
+          all: () => ({ results: statement.all() }),
           execute: () => ({ results: statement.all() }),
           bind(...args) {
             return {
@@ -67,7 +56,7 @@ function setup() {
     assert.match(res.headers.get('cache-control'), /no-store/);
     const header = res.headers.get('set-cookie');
     if (res.headers.get('content-type')==='image/jpeg') {
-      assert.match(action,/^checkin-photo/);
+      assert.match(action,/^(checkin-photo|homes\/stay-photo)/);
       assert((await res.arrayBuffer()).byteLength>100);
       return {};
     }
@@ -363,7 +352,7 @@ test('审核列表筛选、用户隐私、驳回反馈、重新提交、并发�
   const initial=(await as(b,'application',application)).application;
   const users=await as(a,'admin/users?q=毛球');
   assert.equal(users.total,1);
-  assert.deepEqual(Object.keys(users.items[0]).sort(),['createdAt','isAdmin','nickname','pets','status','username']);
+  assert.deepEqual(Object.keys(users.items[0]).sort(),['accountId','createdAt','isAdmin','nickname','pets','restrictionStatus','status','username']);
   assert.equal(users.items[0].pets,1);
   assert.equal((await as(a,'admin/users?q=%25')).total,0);
   assert.equal((await as(a,'admin/users?page=2')).items.length,0);
@@ -817,7 +806,8 @@ test('猫咖多人预约、包场、余位、私信、确认后地址可见、�
 test('寄宿逐晚限额、跨板块冲突、离店日可再接待、完成与评价',async t=>{
   const {as,a,b,admin,db,stay,spec,guestPet,publish,reserve}=await family(t);
   const id=await publish(stay),cafe=await publish(spec);
-  const booking={...reserve,id,departure:dayFromNow(4),note:'疫苗齐全，独立房间',petIds:[guestPet]};
+  const booking={...reserve,id,departure:dayFromNow(4),arrivalTime:'10:30',departureTime:'16:30',note:'疫苗齐全，独立房间',petIds:[guestPet]};
+  await as(b,'homes/book',{...booking,arrivalTime:'25:00'},400);
   const first=await as(b,'homes/book',booking,201);
   assert.equal(first.total,15000);
   await as(a,'homes/respond',{id:first.id,action:'confirm'});
@@ -825,11 +815,76 @@ test('寄宿逐晚限额、跨板块冲突、离店日可再接待、完成与�
   await as(b,'homes/book',{...booking,arrival:dayFromNow(2)},409);
   await as(b,'homes/book',{...booking,arrival:dayFromNow(4),departure:dayFromNow(6)},201);
   await as(b,'homes/respond',{action:'finish',id:first.id},409);
+  const act=(who,action,extra={},code=200)=>as(who,'homes/stay',{id:first.id,action,...extra},code);
+  const mine=async who=>(await as(who,'homes/mine')).bookings.find(r=>r.id===first.id);
+  assert.equal((await mine(b)).details.arrivalTime,'10:30');
+  assert.match((await mine(a)).details.stayConditions.policy,/取消/);
+  await act(a,'checkin',{},409);
+  await act(admin,'checkin',{},404);
+  await act(b,'checkin',{},403);
+  db.prepare('UPDATE home_bookings SET arrival=? WHERE id=?').run(dayFromNow(-2),first.id);
+  await act(a,'checkin');
+  await act(a,'checkin',{},409);
+  await act(b,'checkout',{},409);
+  await as(b,'homes/respond',{action:'cancel',id:first.id},409);
+  const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,...Array(150).fill(0),255,217]).toString('base64');
+  const update={day:dayFromNow(-1),body:'喝水正常',photo};
+  await act(b,'update',update,403);
+  await act(a,'update',{...update,day:dayFromNow(1)},400);
+  await act(a,'update',{...update,day:dayFromNow(-3)},409);
+  const record=await act(a,'update',update,201);
+  await act(a,'update',update,409);
+  await act(a,'update',{...update,body:'吃饭正常',photo:'',version:record.version});
+  const info=await mine(b);
+  assert.equal(info.stayUpdates.length,1);
+  assert.equal(info.stayUpdates[0].body,'吃饭正常');
+  assert.equal(info.stayUpdates[0].version,2);
+  assert.equal(info.stayUpdates[0].hasPhoto,1);
+  assert.ok(!JSON.stringify(info).includes('base64'));
+  await as(b,'homes/stay-photo?id='+record.id);
+  await as(admin,'homes/stay-photo?id='+record.id,null,404);
+  await act(a,'handover',{},409);
   db.prepare('UPDATE home_bookings SET departure=? WHERE id=?').run(dayFromNow(0),first.id);
-  await as(b,'homes/respond',{action:'finish',id:first.id});
+  await act(a,'update',{...update,day:dayFromNow(0)},409);
+  await as(b,'homes/respond',{action:'finish',id:first.id},409);
+  await act(a,'handover');
+  await act(a,'update',{...update,version:2},409);
+  assert.ok((await as(b,'notifications?category=orders')).items.some(item=>item.kind==='home_handover'));
+  await act(a,'checkout',{},403);
+  await act(b,'checkout');
+  await act(b,'checkout',{},409);
+  assert.ok((await mine(a)).checkoutAt);
+  await as(a,'homes/respond',{action:'rate-guest',id:first.id,rating:4,comment:'准时接回'});
+  await as(b,'homes/respond',{action:'rate-guest',id:first.id,rating:4},409);
+  await as(a,'homes/respond',{action:'rate-guest',id:first.id,rating:4},409);
+  assert.equal((await mine(b)).hostComment,'准时接回');
   await as(a,'homes/respond',{action:'rate',id:first.id,rating:5},409);
   await as(b,'homes/respond',{action:'rate',id:first.id,rating:5});
   await as(b,'homes/respond',{action:'rate',id:first.id,rating:1},409);
+  assert.equal((await as(a,'homes/mine')).hostCredit.creditScore,83);
+  const earnings=()=>as(a,'earnings');
+  assert.equal((await earnings()).totalEarnedCents,0);
+  const row=(await as(admin,'admin/settlements')).items[0];
+  assert.equal(row.status,'unpaid');
+  const approve={kind:'home',id:row.id,decision:'approved',note:''};
+  await as(admin,'admin/settlements',approve,409);
+  const payment=db.prepare("INSERT INTO payment_orders(order_type,order_id,payer_id,payee_id,amount_cents,platform_fee_cents,payee_cents,status) VALUES('home',?,?,?,15000,1500,13500,'released')").run(first.id,b.user.id,a.user.id).lastInsertRowid;
+  assert.equal((await earnings()).pendingSettlementCents,13500);
+  await as(a,'admin/settlements',approve,409);
+  await as(admin,'admin/settlements',approve);
+  assert.equal((await earnings()).availableWithdrawalCents,13500);
+  const withdraw=(amountCents,code=201)=>as(a,'withdrawals',{amountCents,note:''},code);
+  const {withdrawal}=await withdraw(13000);
+  await withdraw(501,409);
+  const request={id:withdrawal.id,decision:'approved',note:''};
+  db.prepare("UPDATE payment_orders SET status='refund_pending' WHERE id=?").run(payment);
+  await as(admin,'admin/withdrawals',request,409);
+  db.prepare("UPDATE payment_orders SET status='released' WHERE id=?").run(payment);
+  await as(a,'admin/withdrawals',request,409);
+  await as(admin,'admin/withdrawals',request);
+  await as(admin,'admin/withdrawals',{...request,decision:'paid'});
+  assert.equal((await earnings()).availableWithdrawalCents,500);
+  await withdraw(501,409);
 });
 
 test('现场核验码绑定本人、防止自审、撤销下架和资质过期',async t=>{
@@ -1154,6 +1209,9 @@ test('多宠校验、当日分次打卡、照片访问控制、全部打卡后�
   await as(b,'checkins',{...check,photo:'not-a-jpeg'},400);
   const photo='data:image/jpeg;base64,'+Buffer.from([255,216,255,...Array(150).fill(0),255,217]).toString('base64');
   const saved=(await as(b,'checkins',{...check,photo},201)).checkin;
+  const row=(await as(a,'order-center')).published.find(item=>item.id===id);
+  assert.equal(row.checkinCount,1);
+  assert.deepEqual(row.nextVisit,pm);
   const path='checkin-photo?id='+saved.id;
   await call(path,null,401);
   await as(outsider,path,null,404);
