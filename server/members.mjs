@@ -74,12 +74,15 @@ async function readCenter(db, uid) {
     db.prepare('SELECT id,version,details FROM pets WHERE account_id=? ORDER BY created_at,id').bind(uid),
     db.prepare('SELECT id,status,submitted_at AS submittedAt,reviewed_at AS reviewedAt,feedback,details FROM sitter_applications WHERE account_id=?').bind(uid)
   ]);
+  let restriction=null;
+  try { restriction=await db.prepare("SELECT reason,expires_at AS expiresAt FROM account_restrictions WHERE account_id=? AND status='active' AND (expires_at IS NULL OR expires_at>unixepoch())").bind(uid).first(); } catch { /* migration pending */ }
   const item = application.results[0];
   return {
     accountId: uid,
     profile: profile.results[0] || null,
     pets: pets.results.map(({id, version, details}) => ({ ...JSON.parse(details), id, version })),
-    application: item ? { ...item, details: JSON.parse(item.details) } : null
+    application: item ? { ...item, details: JSON.parse(item.details) } : null,
+    restriction: restriction || null
   };
 }
 

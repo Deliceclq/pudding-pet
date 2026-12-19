@@ -8,6 +8,12 @@ const services = ['cat', 'dog'];
 const slots = ['上午', '下午', '晚上'];
 const cancelReasons = ['行程有变','已找到其他安排','无法按时服务','宠物或家庭情况变化','其他'];
 class Invalid extends Error {}
+async function activeRestriction(db, uid) {
+  try {
+    return await db.prepare(`SELECT reason,expires_at AS expiresAt FROM account_restrictions
+      WHERE account_id=? AND status='active' AND (expires_at IS NULL OR expires_at>unixepoch())`).bind(uid).first();
+  } catch { return null; }
+}
 function checkPrivacy(value) {
   const compact = value.normalize('NFKC').replace(/[\s‐‑–—\-()·\u200b-\u200f]/g,'');
   if (/1[3-9]\d{9}|0\d{9,11}|\d+(?:栋|幢|单元|号楼|室|弄|号院)|(?:路|街|巷)\d+号|(?:门牌|密码|门锁|门禁)[^\d]{0,6}\d{2,}/.test(compact)) {
@@ -289,9 +295,19 @@ async function earnings(db, uid, reply) {
   const completed = items.filter(item=>item.status==='completed');
   const pending = items.filter(item=>['matched','in_progress'].includes(item.status));
   const monthCompleted = completed.filter(item=>new Date(item.updatedAt*1000+8*3600000).toISOString().slice(0,7)===month);
+  let settlements=[];
+  try {
+    settlements=(await db.prepare(`SELECT s.request_id AS requestId,s.gross_cents AS grossCents,
+      s.platform_fee_cents AS platformFeeCents,s.sitter_cents AS sitterCents,s.status,s.created_at AS createdAt,
+      s.paid_at AS paidAt FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id
+      WHERE o.sitter_id=? AND o.status='accepted' ORDER BY s.created_at DESC LIMIT 100`).bind(uid).all()).results;
+  } catch { /* migration may still be pending */ }
+  const cents=settlements.reduce((sum,item)=>sum+(item.sitterCents||0),0);
+  const paidCents=settlements.filter(item=>item.status==='paid').reduce((sum,item)=>sum+(item.sitterCents||0),0);
   return reply({accountId:uid,isSitter:items.length>0,completedCount:completed.length,
     estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
-    monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0)});
+    monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0),
+    settlementRate:10,settlementCents:cents,paidCents,settlements});
 }
 async function credit(db, uid, reply) {
   const stats = await creditStats(db, [uid]);
@@ -817,6 +833,8 @@ async function checkinPhoto(db,uid,query,reply) {
   }});
 }
 async function createRequest(db, uid, body, reply) {
+  const restricted=await activeRestriction(db,uid);
+  if (restricted) return invalid('当前账号暂时无法发布照护需求，请联系官方客服。',reply,403);
   const visits=planned(body);
   const ids=body.petIds===undefined ? [body.petId] : body.petIds;
   if (!Array.isArray(ids) || !ids.length || ids.length>20 || new Set(ids).size!==ids.length)
@@ -843,6 +861,8 @@ async function createRequest(db, uid, body, reply) {
   return created ? reply({ request: cleanRequest(created) },201) : invalid('最多同时保留 20 个进行中的照护需求。',reply,409);
 }
 async function offer(db, uid, body, reply) {
+  const restricted=await activeRestriction(db,uid);
+  if (restricted) return invalid('当前账号暂时无法申请接单，请联系官方客服。',reply,403);
   const sitter = await approvedApplication(db,uid);
   if (!sitter) return invalid('只有审核通过的喂养师可以申请接单。',reply,403);
   const message = text(body.message,240,'申请留言');
@@ -863,6 +883,8 @@ async function offer(db, uid, body, reply) {
 }
 
 async function inviteSitter(db, uid, body, reply) {
+  const restricted=await activeRestriction(db,uid);
+  if (restricted) return invalid('当前账号暂时无法邀请喂养师，请联系官方客服。',reply,403);
   const requestId = uuid(body.requestId, '需求编号');
   const sitterApplicationId = uuid(body.sitterId, '喂养师编号');
   const message = text(body.message || '你好，这条需求和你的服务范围比较匹配，欢迎查看后申请接单。', 240, '邀请留言');

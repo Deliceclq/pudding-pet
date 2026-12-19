@@ -114,11 +114,13 @@ const memberCenter = (() => {
     </div>
     ${data.application && data.application.status === 'approved' ? `<section class="member-box earnings-card">
       ${title('喂养师收益统计','<span class="member-status">预计收入</span>')}
-      <div class="earnings-grid"><div><strong>¥${Number(earnings.estimatedIncome || 0)}</strong><span>累计服务预算</span></div>
+      <div class="earnings-grid"><div><strong>¥${Number(earnings.estimatedIncome || 0)}</strong><span>累计订单总额</span></div>
         <div><strong>${Number(earnings.completedCount || 0)}</strong><span>已完成订单</span></div>
         <div><strong>¥${Number(earnings.monthEstimatedIncome || 0)}</strong><span>本月预计收入</span></div>
+        <div><strong>¥${(Number(earnings.settlementCents || 0)/100).toFixed(2)}</strong><span>应结金额</span></div>
+        <div><strong>¥${(Number(earnings.paidCents || 0)/100).toFixed(2)}</strong><span>已人工发放</span></div>
         <div><strong>${Number(earnings.pendingCount || 0)}</strong><span>待完成服务</span></div></div>
-      <p class="auth-hint">金额按订单预算统计，当前未接入支付、提现或平台结算。</p>
+      <p class="auth-hint">结算预览按订单完成后的内部台账计算，平台服务费暂按 10% 计提。当前未接入在线支付或自动提现，标记已发放不代表平台已付款。</p>
     </section>` : ''}
     ${data.application && data.application.status === 'approved' ? `<section class="member-box credit-card">
       ${title('喂养师信用分',credit.creditLabel ? `<span class="member-status">${esc(credit.creditLabel)}</span>` : '')}
@@ -132,6 +134,7 @@ const memberCenter = (() => {
         <p>接单确认后主动退出扣 8 分，核实爽约扣 15 分，同单只扣较高的一项。主人取消、双方同意改期和已排除的异常不扣分。总分四舍五入，范围为 0 至 100 分。</p>
       </details>
     </section>` : ''}
+    ${data.restriction ? `<section class="member-box restriction-card"><strong>账号操作受限</strong><p>${esc(data.restriction.reason)}</p><p class="auth-hint">如需申诉，请联系官方客服。</p></section>` : ''}
     <section class="member-box">
       ${title('家庭寄宿与猫咖','<a href="./homes.html#mine" class="link-edit">我的预约与发布 →</a>')}
       <div class="request-actions"><a class="member-cta" href="./homes.html#new/stay">接待寄宿</a>

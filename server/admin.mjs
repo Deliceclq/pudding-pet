@@ -75,6 +75,45 @@ async function review(db, user, body, reply) {
 
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
+  if (route === 'settlements') {
+    try {
+      if (body) {
+        if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['approved','held','paid','cancelled'].includes(body.decision)) return reply(invalid('请检查结算处理参数。'),400);
+        const note=text(body.note,300,'处理说明') ?? '';
+        const result=await db.prepare(`UPDATE care_settlements SET status=?,note=?,reviewed_by=?,reviewed_at=unixepoch(),paid_at=CASE WHEN ?='paid' THEN unixepoch() ELSE paid_at END
+          WHERE id=? AND status IN ('pending','approved','held') AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+          RETURNING id,status,platform_fee_cents AS platformFeeCents,sitter_cents AS sitterCents`).bind(body.decision,note,user.id,body.decision,body.id,user.id,user.startedAt).first();
+        return result ? reply({accountId:user.id,settlement:result}) : reply(invalid('结算记录已变化或无权处理。'),409);
+      }
+      const status=url.searchParams.get('status')||'all';
+      if (!['all','pending','approved','held','paid','cancelled'].includes(status)) return reply(invalid('状态筛选无效。'),400);
+      const rows=await db.prepare(`SELECT s.id,s.request_id AS requestId,s.gross_cents AS grossCents,s.platform_fee_cents AS platformFeeCents,
+        s.sitter_cents AS sitterCents,s.status,s.created_at AS createdAt,s.reviewed_at AS reviewedAt,s.paid_at AS paidAt,s.note,
+        owner.display_name AS owner,sitter.display_name AS sitter,json_extract(r.details,'$.petName') AS petName,
+        json_extract(r.details,'$.service') AS service,json_extract(r.details,'$.date') AS serviceDate
+        FROM care_settlements s JOIN care_requests r ON r.id=s.request_id JOIN accounts owner ON owner.id=r.owner_id
+        JOIN care_offers o ON o.request_id=r.id AND o.status='accepted' JOIN accounts sitter ON sitter.id=o.sitter_id
+        ${status==='all'?'':'WHERE s.status=?'} ORDER BY s.created_at DESC LIMIT 200`).bind(...(status==='all'?[]:[status])).all();
+      return reply({accountId:user.id,items:rows.results,total:rows.results.length});
+    } catch (error) { if (String(error.message).includes('no such table')) return reply({accountId:user.id,items:[],total:0}); throw error; }
+  }
+  if (route === 'restriction') {
+    if (!body || body.accountId!==user.id || typeof body.target!=='string' || !['block','revoke'].includes(body.action)) return reply(invalid('请检查账号限制参数。'),400);
+    const target=await db.prepare('SELECT id FROM accounts WHERE username=? OR id=?').bind(body.target,body.target).first();
+    if (!target) return reply(invalid('账号不存在。'),404);
+    if (target.id===user.id) return reply(invalid('不能限制当前管理员账号。'),409);
+    try {
+      if (body.action==='revoke') {
+        await db.prepare("UPDATE account_restrictions SET status='revoked',updated_at=unixepoch() WHERE account_id=? AND status='active'").bind(target.id).run();
+      } else {
+        const reason=text(body.reason,300,'限制原因',2);
+        await db.prepare(`INSERT INTO account_restrictions(account_id,status,reason,expires_at,created_by)
+          VALUES(?,'active',?,?,?) ON CONFLICT(account_id) DO UPDATE SET status='active',reason=excluded.reason,expires_at=excluded.expires_at,created_by=excluded.created_by,updated_at=unixepoch()`)
+          .bind(target.id,reason,Number.isSafeInteger(body.expiresAt)?body.expiresAt:null,user.id).run();
+      }
+      return reply({accountId:user.id,accountIdTarget:target.id,action:body.action});
+    } catch (error) { if (String(error.message).includes('no such table')) return reply(invalid('请先完成数据库迁移。'),503); throw error; }
+  }
   if (route === 'dashboard') {
     const [accounts, pets, care, homes, careServices, publicReviews, ratings, cities, overdueCheckins, openReports, pendingReschedules, noShowEvents] = await db.batch([
       db.prepare('SELECT COUNT(*) AS total FROM accounts'),
@@ -280,7 +319,7 @@ export async function adminRoute(url, db, user, body, reply) {
     search = ['a.username',"json_extract(s.details,'$.name')","json_extract(s.details,'$.city')","json_extract(s.details,'$.area')"];
     if (status !== 'all') { where.push('s.status=?'); params.push(status); }
   } else if (route === 'users') {
-    fields = `a.display_name AS username,a.created_at AS createdAt,p.nickname,
+    fields = `a.id AS accountId,a.display_name AS username,a.created_at AS createdAt,p.nickname,
       s.status,(SELECT COUNT(*) FROM pets WHERE account_id=a.id) AS pets,
       EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=a.id) AS isAdmin`;
     from = `accounts a LEFT JOIN member_profiles p ON p.account_id=a.id
@@ -345,6 +384,13 @@ export async function adminRoute(url, db, user, body, reply) {
     db.prepare('SELECT '+fields+source+' ORDER BY '+order+' LIMIT ? OFFSET ?').bind(...fieldParams,...params,size,(page-1)*size)
   ]);
   let output = items.results.map(row => ['applications','homes'].includes(route) ? {...row,details:JSON.parse(row.details)} : row);
+  if (route === 'users') {
+    try {
+      const restrictions = await db.prepare("SELECT account_id AS accountId,status FROM account_restrictions WHERE status='active' AND (expires_at IS NULL OR expires_at>unixepoch())").all();
+      const map = new Map(restrictions.results.map(row=>[row.accountId,row.status]));
+      output = output.map(row=>({...row,restrictionStatus:map.get(row.accountId)||null}));
+    } catch { /* migration pending */ }
+  }
   if (route === 'credits') {
     const credits = await creditStats(db, output.map(row=>row.accountId));
     output = output.map(row => ({...row, ...(credits.get(row.accountId) || {})}));
