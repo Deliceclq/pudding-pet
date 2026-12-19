@@ -114,11 +114,12 @@ const memberCenter = (() => {
     </div>
     ${data.application && data.application.status === 'approved' ? `<section class="member-box earnings-card">
       ${title('喂养师收益统计','<span class="member-status">预计收入</span>')}
-      <div class="earnings-grid"><div><strong>¥${Number(earnings.estimatedIncome || 0)}</strong><span>累计订单总额</span></div>
+      <div class="earnings-grid"><div><strong>¥${(Number(earnings.totalEarnedCents || 0)/100).toFixed(2)}</strong><span>累计收益</span></div>
         <div><strong>${Number(earnings.completedCount || 0)}</strong><span>已完成订单</span></div>
-        <div><strong>¥${Number(earnings.monthEstimatedIncome || 0)}</strong><span>本月预计收入</span></div>
-        <div><strong>¥${(Number(earnings.settlementCents || 0)/100).toFixed(2)}</strong><span>应结金额</span></div>
+        <div><strong>¥${(Number(earnings.earnedCents || 0)/100).toFixed(2)}</strong><span>已赚收益</span></div>
+        <div><strong>¥${(Number(earnings.pendingSettlementCents || 0)/100).toFixed(2)}</strong><span>待结算</span></div>
         <div><strong>¥${(Number(earnings.paidCents || 0)/100).toFixed(2)}</strong><span>已人工发放</span></div>
+        <div><strong>¥${(Number(earnings.monthEarnedCents || 0)/100).toFixed(2)}</strong><span>本月已赚</span></div>
         <div><strong>${Number(earnings.pendingCount || 0)}</strong><span>待完成服务</span></div></div>
       <p class="auth-hint">结算预览按订单完成后的内部台账计算，平台服务费暂按 10% 计提。当前未接入在线支付或自动提现，标记已发放不代表平台已付款。</p>
     </section>` : ''}

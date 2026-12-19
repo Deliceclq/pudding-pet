@@ -295,19 +295,31 @@ async function earnings(db, uid, reply) {
   const completed = items.filter(item=>item.status==='completed');
   const pending = items.filter(item=>['matched','in_progress'].includes(item.status));
   const monthCompleted = completed.filter(item=>new Date(item.updatedAt*1000+8*3600000).toISOString().slice(0,7)===month);
-  let settlements=[];
+  let settlements=[], totals={totalCents:0,earnedCents:0,pendingCents:0,paidCents:0,monthCents:0};
   try {
-    settlements=(await db.prepare(`SELECT s.request_id AS requestId,s.gross_cents AS grossCents,
+    const [settlementRows,summary] = await db.batch([
+      db.prepare(`SELECT s.request_id AS requestId,s.gross_cents AS grossCents,
       s.platform_fee_cents AS platformFeeCents,s.sitter_cents AS sitterCents,s.status,s.created_at AS createdAt,
       s.paid_at AS paidAt FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id
-      WHERE o.sitter_id=? AND o.status='accepted' ORDER BY s.created_at DESC LIMIT 100`).bind(uid).all()).results;
+      WHERE o.sitter_id=? AND o.status='accepted' ORDER BY s.created_at DESC LIMIT 100`).bind(uid),
+      db.prepare(`SELECT
+        COALESCE(SUM(CASE WHEN s.status<>'cancelled' THEN s.sitter_cents ELSE 0 END),0) AS totalCents,
+        COALESCE(SUM(CASE WHEN s.status IN ('approved','paid') THEN s.sitter_cents ELSE 0 END),0) AS earnedCents,
+        COALESCE(SUM(CASE WHEN s.status IN ('pending','held') THEN s.sitter_cents ELSE 0 END),0) AS pendingCents,
+        COALESCE(SUM(CASE WHEN s.status='paid' THEN s.sitter_cents ELSE 0 END),0) AS paidCents,
+        COALESCE(SUM(CASE WHEN s.status<>'cancelled' AND date(s.created_at,'unixepoch','+8 hours') LIKE ? THEN s.sitter_cents ELSE 0 END),0) AS monthCents
+        FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id
+        WHERE o.sitter_id=? AND o.status='accepted'`).bind(month+'-%',uid)
+    ]);
+    settlements=settlementRows.results;
+    totals=summary.results[0] || totals;
   } catch { /* migration may still be pending */ }
-  const cents=settlements.reduce((sum,item)=>sum+(item.sitterCents||0),0);
-  const paidCents=settlements.filter(item=>item.status==='paid').reduce((sum,item)=>sum+(item.sitterCents||0),0);
   return reply({accountId:uid,isSitter:items.length>0,completedCount:completed.length,
     estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
     monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0),
-    settlementRate:10,settlementCents:cents,paidCents,settlements});
+    settlementRate:10,settlementCents:Number(totals.totalCents||0),totalEarnedCents:Number(totals.totalCents||0),
+    earnedCents:Number(totals.earnedCents||0),pendingSettlementCents:Number(totals.pendingCents||0),
+    paidCents:Number(totals.paidCents||0),monthEarnedCents:Number(totals.monthCents||0),settlements});
 }
 async function credit(db, uid, reply) {
   const stats = await creditStats(db, [uid]);
