@@ -6,20 +6,21 @@ const scoreLabels = [
 ];
 
 function creditSummary(row = {}) {
-  const {completedCount=0, reviewCount=0, avgRating=null, cancelledCount=0, noShowCount=0, rescheduleCount=0} = row;
+  const {completedCount=0, serviceCount=0, reviewCount=0, avgRating=null, cancelledCount=0, noShowCount=0, rescheduleCount=0} = row;
   const ratingBonus = reviewCount ? (avgRating - 3) * Math.min(reviewCount, 5) : 0;
   const score = 80 + Math.min(completedCount,10) + ratingBonus - cancelledCount*8 - noShowCount*15;
   const creditScore = Math.max(0, Math.min(100, Math.round(score)));
   const fresh = !completedCount && !cancelledCount && !noShowCount;
   return {
     creditScore, creditLabel: fresh ? '新入驻' : scoreLabels.find(([min]) => creditScore >= min)[1],
-    completedCount, reviewCount, avgRating: reviewCount ? Number(avgRating.toFixed(2)) : null,
+    completedCount, serviceCount, reviewCount, avgRating: reviewCount ? Number(avgRating.toFixed(2)) : null,
+    reliabilityRate: (completedCount + cancelledCount + noShowCount) ? Math.round(completedCount / (completedCount + cancelledCount + noShowCount) * 100) : null,
     cancelledCount, noShowCount, rescheduleCount, tagCounts: Object.create(null)
   };
 }
 
-export function publicCredit({creditScore,creditLabel,completedCount,reviewCount,avgRating,tagCounts}) {
-  return {creditScore,creditLabel,completedCount,reviewCount,avgRating,tags:Object.keys(tagCounts).slice(0,3)};
+export function publicCredit({creditScore,creditLabel,completedCount,serviceCount,reviewCount,avgRating,reliabilityRate,tagCounts}) {
+  return {creditScore,creditLabel,completedCount,serviceCount,reviewCount,avgRating,reliabilityRate,tags:Object.keys(tagCounts).slice(0,3)};
 }
 
 // 所有查询都以最终被确认的喂养师为准。先按订单合并异常，避免爽约和退出叠加。
@@ -39,7 +40,7 @@ export async function creditStats(db, accountIds) {
                          WHEN c.kind='cancelled' AND COALESCE(c.decision,'count')='count' THEN 8 ELSE 0 END)
            FROM care_credit_cases c WHERE c.request_id=r.id AND c.sitter_id=o.sitter_id) AS penalty
       ${orders} WHERE ${eligible}
-    ) SELECT accountId,SUM(status='completed') AS completedCount,COUNT(rating) AS reviewCount,
+    ) SELECT accountId,COUNT(*) AS serviceCount,SUM(status='completed') AS completedCount,COUNT(rating) AS reviewCount,
       AVG(rating) AS avgRating,SUM(changes) AS rescheduleCount,
       COUNT(*) FILTER (WHERE penalty=8) AS cancelledCount,COUNT(*) FILTER (WHERE penalty=15) AS noShowCount
       FROM per_order GROUP BY accountId`).bind(...ids),

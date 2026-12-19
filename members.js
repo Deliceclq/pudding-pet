@@ -161,8 +161,8 @@ const memberCenter = (() => {
     ${data.application && data.application.status === 'approved' ? `<section class="member-box credit-card">
       ${title('喂养师信用分',credit.creditLabel ? `<span class="member-status">${esc(credit.creditLabel)}</span>` : '')}
       ${credit.creditScore == null ? '<p>暂时无法读取信用分，请稍后刷新。</p>' : `
-      <div class="credit-score"><strong>${Number(credit.creditScore)}</strong><span>/ 100</span></div>
-      <p>完成 ${credit.completedCount} 单 · ${ratingText(credit)}</p>
+      <div class="credit-score"><strong>${Number(credit.creditScore)}</strong><span>/ 100 · ${esc(credit.creditLabel || '')}</span></div>
+      <p>完成 ${credit.completedCount} 单 · 累计接单 ${credit.serviceCount || credit.completedCount || 0} 次 · ${ratingText(credit)}${credit.reliabilityRate == null ? '' : ' · 履约率 '+credit.reliabilityRate+'%'}</p>
       <p>计分退出 ${credit.cancelledCount} 次 · 核实爽约 ${credit.noShowCount} 次 · 协商改期 ${credit.rescheduleCount} 次</p>
       ${Object.keys(credit.tagCounts||{}).length ? `<p class="review-tags">${Object.entries(credit.tagCounts).map(([tag,n])=>`<span>${esc(tag)} × ${n}</span>`).join('')}</p>` : ''}`}
       <details class="auth-hint"><summary>信用分怎么算？</summary>

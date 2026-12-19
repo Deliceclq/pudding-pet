@@ -105,10 +105,16 @@ function dayString(offset = 0) {
   return [date.getFullYear(),date.getMonth()+1,date.getDate()].map(n => String(n).padStart(2,'0')).join('-');
 }
 
+function performance(p) {
+  if (!p.live) return '';
+  const rating = p.avgRating == null ? '暂无评分' : Number(p.avgRating).toFixed(2) + ' 分';
+  const reliability = p.reliabilityRate == null ? '履约表现待积累' : '履约率 ' + Number(p.reliabilityRate) + '%';
+  return `<div class="performance-strip"><span class="performance-score">${p.creditScore == null ? '信用分暂无' : '信用分 '+Number(p.creditScore)}</span><span>${rating} · ${p.reviewCount??0} 条评价</span><span>完成 ${p.completedCount??0} 单</span><span>接单 ${p.serviceCount??p.completedCount??0} 次</span><span>${reliability}</span></div>`;
+}
 function meta(p) {
-  if (p.live) return `<div class="meta live-meta"><strong>${p.creditScore == null?'信用分暂无':'信用分 '+Number(p.creditScore)}</strong>
+  if (p.live) return `<div class="meta live-meta"><strong>${p.creditScore == null?'信用分暂无':'信用分 '+Number(p.creditScore)+' · '+html(p.creditLabel||'')}</strong>
     <span>${p.avgRating == null?'暂无评分':Number(p.avgRating).toFixed(2)+' 分'} · ${p.reviewCount??0} 条评价</span>
-    <span>完成 ${p.completedCount??0} 单</span></div>`;
+    <span>完成 ${p.completedCount??0} 单${p.reliabilityRate == null ? '' : ' · 履约率 '+Number(p.reliabilityRate)+'%'}</span></div>`;
   return `<div class="meta"><span class="score" aria-label="评分 ${p.rating.toFixed(2)} 分">${icon('star').repeat(5)}${p.rating.toFixed(2)}</span>
     <span>服务 ${p.count} 次</span></div>`;
 }
@@ -129,6 +135,7 @@ function card(p, index) {
         <span class="distance">${icon('pin')}${html(p.area)} · ${p.live?'服务半径 '+p.radius:p.km} km</span>
       </div>
       ${meta(p)}
+      ${performance(p)}
       <p class="blurb">${html(p.bio)}</p>
       ${tags(p)}
       ${p.live && p.tags?.length ? `<p class="credit-line">${p.tags.map(html).join(' · ')}</p>` : ''}
@@ -262,6 +269,7 @@ function showProfile(p) {
       `<img class="dialog-pic" src="${photo}" alt="">
       <div class="row">${meta(p)}<span class="distance">${html(p.city)} · ${html(p.area)}</span></div>`}
     ${p.live?`<a class="consult-link" href="#consult/${html(p.target)}">${icon('bubble')}先聊聊<span>问档期、问价格 ${icon('arrow')}</span></a>`:''}
+    ${p.live?`<section class="sitter-performance"><h3>服务表现</h3><div class="performance-grid"><div><strong>${p.creditScore == null ? '—' : Number(p.creditScore)}</strong><span>${html(p.creditLabel||'信用分')}</span></div><div><strong>${p.avgRating == null ? '—' : Number(p.avgRating).toFixed(2)}</strong><span>平均评分</span></div><div><strong>${p.completedCount??0}</strong><span>完成订单</span></div><div><strong>${p.serviceCount??p.completedCount??0}</strong><span>累计接单</span></div><div><strong>${p.reliabilityRate == null ? '待积累' : Number(p.reliabilityRate)+'%'}</strong><span>履约表现</span></div></div>${p.tags?.length?`<p class="performance-tags">常见评价　${p.tags.map(html).join(' · ')}</p>`:'<p class="performance-note">完成服务后，主人评价会逐步形成公开表现。</p>'}</section>`:''}
     <p>${html(p.bio)}</p>${tags(p)}
     ${kinds(p).map(k => `<h3>${services[k].name} · ¥${p[k]} / 次</h3><p>${services[k].plan}</p>`).join('')}
     ${p.live ? `<p>可服务时间 · ${html(p.days.join('、'))} · ${html(p.times.join('、'))}</p>
