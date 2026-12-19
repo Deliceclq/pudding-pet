@@ -553,3 +553,44 @@
   .cal-link .icon:last-child { display:none; }
   #editor .double#visit-range { grid-auto-flow:row; }
 }
+
+/* Earnings and compact profile */
+.earnings-top { order:-1; }
+.profile-box { padding:0; }
+.profile-fold { padding:22px 30px; }
+.profile-fold summary { display:flex; align-items:center; justify-content:space-between; gap:16px; cursor:pointer; list-style:none; }
+.profile-fold summary::-webkit-details-marker { display:none; }
+.profile-fold summary::after { content:'展开'; color:var(--teal); font-size:13px; margin-left:auto; }
+.profile-fold[open] summary::after { content:'收起'; }
+.profile-fold summary > span { display:grid; gap:4px; }
+.profile-fold summary strong { font-size:20px; }
+.profile-fold summary small { color:var(--muted); font-size:13px; }
+.profile-fold .member-details { border-top:1px solid var(--line); margin-top:18px; padding-top:18px; }
+.earnings-page { display:grid; gap:18px; }
+.earnings-hero { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:22px; border-radius:18px; background:linear-gradient(125deg,#dff8ef,#f8f1db); }
+.earnings-hero div { display:grid; gap:3px; }
+.earnings-hero .eyebrow { margin:0; color:#28746a; font-size:13px; }
+.earnings-hero strong { color:#096d65; font-size:38px; line-height:1.1; }
+.earnings-hero span { color:var(--muted); font-size:13px; }
+.earnings-page .earnings-grid { margin:0; }
+.settlement-section { display:grid; gap:10px; border-top:1px solid var(--line); padding-top:18px; }
+.settlement-section .member-title { margin-bottom:0; }
+.settlement-section h3 { font-size:18px; }
+.settlement-row { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:13px 14px; border:1px solid var(--line); border-radius:13px; background:#fbfdfd; }
+.settlement-row > div:first-child { min-width:0; display:grid; gap:4px; }
+.settlement-row strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.settlement-row small { color:var(--muted); font-size:12px; }
+.settlement-row > div:last-child { display:flex; align-items:center; gap:10px; white-space:nowrap; }
+.settlement-row b { color:#08716c; }
+.withdrawal-row .member-status { background:#eef3ff; color:#4d6591; }
+.withdrawal-row .withdrawal-paid { background:#dff6eb; color:#177153; }
+.withdrawal-row .withdrawal-rejected { background:#ffe8eb; color:#a13f51; }
+@media(max-width:550px) {
+  .profile-fold { padding:18px; }
+  .profile-fold summary { align-items:flex-start; flex-wrap:wrap; }
+  .profile-fold summary .link-edit { order:3; }
+  .earnings-hero { align-items:flex-start; flex-direction:column; }
+  .earnings-hero .member-cta { margin-top:2px; }
+  .settlement-row { align-items:flex-start; flex-direction:column; gap:8px; }
+  .settlement-row > div:last-child { width:100%; justify-content:space-between; }
+}

@@ -17,6 +17,7 @@ const memberCenter = (() => {
   titles['#referral'] = '爪邻推荐官';
   titles['#order'] = '订单详情';
   titles['#support'] = '客服工单';
+  titles['#earnings'] = '结算与提现';
   const inquiryRoute = () => {
     const match=/^#(consult|conversation|chat)\/([0-9a-f-]{36})$/.exec(location.hash);
     return match && (match[1]==='consult'?{target:match[2]}:{thread:match[2]});
@@ -84,6 +85,42 @@ const memberCenter = (() => {
     return data.profile || { nickname: user.username, city: '', bio: '', avatar: 'logo' };
   }
 
+  function earningsSummary(earnings, full = false) {
+    const e = earnings || {};
+    const status = {pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消'};
+    const stats = `<div class="earnings-grid">
+      <div><strong>¥${(Number(e.totalEarnedCents || 0)/100).toFixed(2)}</strong><span>累计收益</span></div>
+      <div><strong>¥${(Number(e.earnedCents || 0)/100).toFixed(2)}</strong><span>已赚收益</span></div>
+      <div><strong>¥${(Number(e.pendingSettlementCents || 0)/100).toFixed(2)}</strong><span>待结算</span></div>
+      <div><strong>¥${(Number(e.availableWithdrawalCents || 0)/100).toFixed(2)}</strong><span>可提现</span></div>
+      ${full ? `<div><strong>¥${(Number(e.paidCents || 0)/100).toFixed(2)}</strong><span>已人工发放</span></div>
+      <div><strong>¥${(Number(e.platformFeeCents || 0)/100).toFixed(2)}</strong><span>平台服务费</span></div>
+      <div><strong>${Number(e.completedCount || 0)}</strong><span>已完成订单</span></div>
+      <div><strong>¥${(Number(e.monthEarnedCents || 0)/100).toFixed(2)}</strong><span>本月已赚</span></div>` : ''}
+    </div>`;
+    if (full) return stats;
+    return `${stats}<div class="withdrawal-panel"><strong>当前可提现 ¥${(Number(e.availableWithdrawalCents || 0)/100).toFixed(2)}</strong><a class="link-edit" href="#earnings">进入结算与提现中心 ${icon('arrow')}</a></div>`;
+  }
+  function earningsPage() {
+    const e = data.earnings || {};
+    const settlementStatus = {pending:'待结算',held:'平台托管中',approved:'待发放',paid:'已发放',cancelled:'已取消'};
+    const settlements = (e.settlements || []).map(row => `<div class="settlement-row">
+      <div><strong>${esc(row.petName || '照护服务')} · ${esc(row.serviceLabel || '宠物照护')}</strong><small>${esc(row.serviceDate || '服务完成后入账')} · ${timestamp(row.createdAt)}</small></div>
+      <div><b>¥${(Number(row.sitterCents || 0)/100).toFixed(2)}</b><span class="member-status">${settlementStatus[row.status] || row.status}</span></div>
+    </div>`).join('');
+    const withdrawals = (e.withdrawals || []).map(row => `<div class="settlement-row withdrawal-row">
+      <div><strong>提现 ¥${(Number(row.amountCents || 0)/100).toFixed(2)}</strong><small>${timestamp(row.createdAt)}${row.note ? ' · '+esc(row.note) : ''}</small></div>
+      <span class="member-status withdrawal-${esc(row.status)}">${({pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消'}[row.status] || row.status)}</span>
+    </div>`).join('');
+    return `<section class="member-box earnings-page">
+      ${title('结算与提现中心','<a href="#me" class="link-edit">返回个人中心</a>')}
+      <div class="earnings-hero"><div><p class="eyebrow">喂养师收益</p><strong>¥${(Number(e.availableWithdrawalCents || 0)/100).toFixed(2)}</strong><span>当前可提现</span></div><button class="member-cta" data-action="withdraw-earnings" ${Number(e.availableWithdrawalCents || 0) < 100 ? 'disabled' : ''}>申请提现</button></div>
+      ${earningsSummary(e, true)}
+      <p class="auth-hint">结算金额按订单完成后的内部台账计算，平台服务费当前按 10% 记录。提现由管理员审核并人工打款，页面状态不代表自动支付已完成。</p>
+      <section class="settlement-section"><div class="member-title"><h3>结算记录</h3><span class="auth-hint">${settlements.length} 条</span></div>${settlements || '<p class="member-empty-text">完成服务后，结算记录会显示在这里。</p>'}</section>
+      <section class="settlement-section"><div class="member-title"><h3>提现记录</h3><span class="auth-hint">${withdrawals.length} 条</span></div>${withdrawals || '<p class="member-empty-text">还没有提现申请。</p>'}</section>
+    </section>`;
+  }
   function overview() {
     const p = profile();
     const status = statuses[data.application && data.application.status] || '未申请';
@@ -92,13 +129,19 @@ const memberCenter = (() => {
     const tickets = (data.supportTickets || []).slice(0,3);
     const previews = data.pets.slice(0,3).map(pet => `
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
-    return `<section class="member-box">
-      ${title('个人资料', editButton('profile','编辑资料'))}
-      ${order.payment?`<div class="payment-summary"><strong>支付状态</strong><span>${({pending:'待支付',paid:'已支付',held:'平台托管中',released:'服务完成待结算',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'已取消'}[order.payment.status]||order.payment.status)}</span><small>金额 ¥${(Number(order.payment.amountCents||0)/100).toFixed(2)} · 平台服务费按 10% 记账</small></div>`:''}
-      <dl class="member-details">
-        ${info('昵称',p.nickname)}${info('常住城市',p.city || '未填写')}
-        ${info('个人简介',p.bio || '还没有填写个人简介。')}
-      </dl>
+    const earningsBlock = data.application && data.application.status === 'approved' ? `<section class="member-box earnings-card earnings-top">
+      ${title('喂养师收益统计','<span class="member-status">收益优先查看</span>')}
+      ${earningsSummary(earnings)}
+    </section>` : '';
+    return `${earningsBlock}
+    <section class="member-box profile-box">
+      <details class="profile-fold">
+        <summary><span><strong>个人资料</strong><small>${esc(p.nickname || user.username)} · ${esc(p.city || '常住城市未填写')}</small></span>${editButton('profile','编辑资料')}</summary>
+        <dl class="member-details">
+          ${info('昵称',p.nickname)}${info('常住城市',p.city || '未填写')}
+          ${info('个人简介',p.bio || '还没有填写个人简介。')}
+        </dl>
+      </details>
     </section>
     <div class="member-split">
       <section class="member-box pet-summary">
@@ -113,19 +156,6 @@ const memberCenter = (() => {
         <a href="#sitter" class="member-cta">${data.application ? '查看申请' : '申请成为喂养师'} ${icon('arrow')}</a>
       </section>
     </div>
-    ${data.application && data.application.status === 'approved' ? `<section class="member-box earnings-card">
-      ${title('喂养师收益统计','<span class="member-status">预计收入</span>')}
-      <div class="earnings-grid"><div><strong>¥${(Number(earnings.totalEarnedCents || 0)/100).toFixed(2)}</strong><span>累计收益</span></div>
-        <div><strong>${Number(earnings.completedCount || 0)}</strong><span>已完成订单</span></div>
-        <div><strong>¥${(Number(earnings.earnedCents || 0)/100).toFixed(2)}</strong><span>已赚收益</span></div>
-        <div><strong>¥${(Number(earnings.pendingSettlementCents || 0)/100).toFixed(2)}</strong><span>待结算</span></div>
-        <div><strong>¥${(Number(earnings.paidCents || 0)/100).toFixed(2)}</strong><span>已人工发放</span></div>
-        <div><strong>¥${(Number(earnings.monthEarnedCents || 0)/100).toFixed(2)}</strong><span>本月已赚</span></div>
-        <div><strong>${Number(earnings.pendingCount || 0)}</strong><span>待完成服务</span></div></div>
-      <div class="withdrawal-panel"><strong>可提现 ¥${(Number(earnings.availableWithdrawalCents || 0)/100).toFixed(2)}</strong><button class="link-edit" data-action="withdraw-earnings">申请提现</button></div>
-      ${(earnings.withdrawals||[]).slice(0,3).map(w=>`<p class="auth-hint">提现 ¥${(Number(w.amountCents||0)/100).toFixed(2)} · ${({pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消'}[w.status]||w.status)}</p>`).join('')}
-      <p class="auth-hint">结算和平台服务费按内部台账记录。提现仍由管理员审核和人工打款，标记已发放不代表平台已自动付款。</p>
-    </section>` : ''}
     ${data.application && data.application.status === 'approved' ? `<section class="member-box credit-card">
       ${title('喂养师信用分',credit.creditLabel ? `<span class="member-status">${esc(credit.creditLabel)}</span>` : '')}
       ${credit.creditScore == null ? '<p>暂时无法读取信用分，请稍后刷新。</p>' : `
@@ -1286,6 +1316,7 @@ const memberCenter = (() => {
     else if (location.hash==='#notifications') body.innerHTML = noticePage();
     else if (location.hash==='#chat') { body.innerHTML=chatPage(); loadChatThreads(); }
     else if (location.hash==='#referral') body.innerHTML = referralPage();
+    else if (location.hash==='#earnings') body.innerHTML = earningsPage();
     else if (location.hash==='#orders') body.innerHTML = boardPage();
     else if (location.hash==='#calendar') body.innerHTML = calendarPage();
     else if (location.hash==='#history') body.innerHTML = historyPage();

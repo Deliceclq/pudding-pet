@@ -309,10 +309,15 @@ async function earnings(db, uid, reply) {
     const [settlementRows,summary] = await db.batch([
       db.prepare(`SELECT s.request_id AS requestId,s.gross_cents AS grossCents,
       s.platform_fee_cents AS platformFeeCents,s.sitter_cents AS sitterCents,s.status,s.created_at AS createdAt,
-      s.paid_at AS paidAt FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id
+      s.paid_at AS paidAt,json_extract(r.details,'$.petName') AS petName,
+      CASE json_extract(r.details,'$.service') WHEN 'cat' THEN '上门喂猫' WHEN 'dog' THEN '上门遛狗' ELSE '宠物照护' END AS serviceLabel,
+      COALESCE(json_extract(r.details,'$.date'),json_extract(r.details,'$.visits[0].date')) AS serviceDate
+      FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id
+      JOIN care_requests r ON r.id=s.request_id
       WHERE o.sitter_id=? AND o.status='accepted' ORDER BY s.created_at DESC LIMIT 100`).bind(uid),
       db.prepare(`SELECT
         COALESCE(SUM(CASE WHEN s.status<>'cancelled' THEN s.sitter_cents ELSE 0 END),0) AS totalCents,
+        COALESCE(SUM(CASE WHEN s.status<>'cancelled' THEN s.platform_fee_cents ELSE 0 END),0) AS platformFeeCents,
         COALESCE(SUM(CASE WHEN s.status IN ('approved','paid') THEN s.sitter_cents ELSE 0 END),0) AS earnedCents,
         COALESCE(SUM(CASE WHEN s.status IN ('pending','held') THEN s.sitter_cents ELSE 0 END),0) AS pendingCents,
         COALESCE(SUM(CASE WHEN s.status='paid' THEN s.sitter_cents ELSE 0 END),0) AS paidCents,
@@ -331,7 +336,7 @@ async function earnings(db, uid, reply) {
   return reply({accountId:uid,isSitter:items.length>0,completedCount:completed.length,
     estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
     monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0),
-    settlementRate:10,settlementCents:Number(totals.totalCents||0),totalEarnedCents:Number(totals.totalCents||0),
+    settlementRate:10,settlementCents:Number(totals.totalCents||0),totalEarnedCents:Number(totals.totalCents||0),platformFeeCents:Number(totals.platformFeeCents||0),
     earnedCents:Number(totals.earnedCents||0),pendingSettlementCents:Number(totals.pendingCents||0),
     paidCents:Number(totals.paidCents||0),monthEarnedCents:Number(totals.monthCents||0),settlements,
     withdrawals,withdrawalReservedCents:reservedCents,availableWithdrawalCents:availableCents});
