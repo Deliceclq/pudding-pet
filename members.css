@@ -173,6 +173,22 @@
 .demand-row p.demand-note { grid-column:1/-1; color:#415c54; white-space:pre-wrap; }
 .demand-row .request-actions { grid-column:1/-1; grid-row:3; margin:0; padding-top:12px; justify-content:flex-end; }
 .demand-row .request-actions .remove { min-height:44px; }
+.match-summary { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:9px; font-size:12px; }
+.match-summary b { color:#17684f; background:#e2f4e9; border-radius:999px; padding:4px 8px; }
+.match-summary span { color:#637a73; }
+.recommend-sitters { display:grid; gap:10px; border-top:1px solid var(--line); padding-top:15px; margin-top:16px; }
+.recommend-heading { display:flex; align-items:baseline; gap:10px; }
+.recommend-heading small { color:var(--muted); }
+.sitter-recommendation { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px 12px; align-items:center; border:1px solid #dbece2; border-radius:14px; background:#f5fbf6; padding:11px 12px; }
+.sitter-recommend-avatar { width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:#e9f2d9; color:#39725b; }
+.sitter-recommend-avatar svg { width:28px; height:28px; }
+.sitter-recommend-main { min-width:0; display:grid; gap:3px; }
+.sitter-recommend-main strong { color:#214d3e; }
+.sitter-recommend-main span,.sitter-recommend-main small { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sitter-recommend-main small { color:#31715d; }
+.match-score { color:#b45b29; white-space:nowrap; }
+.sitter-recommend-actions { grid-column:2/-1; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.sitter-recommend-actions .link-edit { font-size:13px; }
 @media(max-width:850px) {
   .in-history .member-layout aside { display:none; }
   .in-history .member-layout { grid-template-columns:minmax(0,1fr); }
@@ -422,6 +438,8 @@
   .member-title h2 { font-size:18px; }
   .request-heading { flex-direction:column; gap:8px; }
   .request-row { padding:16px; }
+  .recommend-heading { align-items:flex-start; flex-direction:column; gap:2px; }
+  .sitter-recommendation { grid-template-columns:auto minmax(0,1fr) auto; }
   #editor { padding:0 16px; }
   #editor .pick { gap:6px; }
   .pick span { font-size:13px; padding:6px 2px; flex-wrap:wrap; }

@@ -248,7 +248,19 @@ const memberCenter = (() => {
       <div class="request-heading"><div><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
       <p>${esc(d.city)} · ${esc(d.area)} · ${planLabel(d)} · 总预算 ¥${totalBudget(d)}</p>${planDetails(d)}</div>${statusPill(order.status)}</div>
       <dl class="member-details">${info('照护说明',d.note || '未填写')}${info('宠物主人',order.owner)}</dl>
-      ${offerList(order)}${orderActions(order,owner)}</article>`;
+      ${offerList(order)}${owner && order.status==='open' ? sitterRecommendations(order) : ''}${orderActions(order,owner)}</article>`;
+  }
+  function sitterRecommendations(order) {
+    const rows = order.recommendedSitters || [];
+    if (!rows.length) return '';
+    return `<div class="recommend-sitters"><div class="recommend-heading"><strong>为你推荐的喂养师</strong><small>按区域、档期和服务经验匹配</small></div>
+      ${rows.map(s => `<div class="sitter-recommendation">
+        <div class="sitter-recommend-avatar">${art(s.avatar || 'logo')}</div>
+        <div class="sitter-recommend-main"><strong>${esc(s.name)}</strong><span>${esc(s.area || s.city)} · ${s.completedCount || 0} 单${s.creditScore != null ? ` · 信用分 ${s.creditScore}` : ''}</span>
+          <small>${(s.matchReasons || []).map(esc).join(' · ') || '同城服务匹配'}</small></div>
+        <b class="match-score">${s.matchScore}分</b>
+        <div class="sitter-recommend-actions">${s.conflict ? `<span class="cal-conflict">${esc(s.conflict)}</span>` : `<a class="link-edit" href="#consult/${esc(s.id)}">先聊聊</a>${s.offerStatus ? statusPill(s.offerStatus,offerStates) : `<button class="link-edit" data-action="invite-sitter" data-request="${esc(order.id)}" data-sitter="${esc(s.id)}">邀请接单</button>`}`}</div>
+      </div>`).join('')}</div>`;
   }
   function requestsPage() {
     const owned = (data.requests && data.requests.owned) || [];
@@ -274,6 +286,7 @@ const memberCenter = (() => {
       <div class="demand-detail"><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
         <p>${esc(d.city)} · ${esc(d.area)}</p>
         <strong>${planLabel(d)}</strong>${planDetails(d)}
+        ${row.matchScore != null ? `<div class="match-summary"><b>${row.matchScore}分匹配</b><span>${(row.matchReasons || []).map(esc).join(' · ')}</span></div>` : ''}
       </div>
       <div class="demand-budget"><small>整单预算</small>¥${totalBudget(d)}${d.visits?.length>1?`<small>¥${d.budget}/次</small>`:''}</div>
       ${d.note ? `<p class="demand-note">${esc(d.note)}</p>` : ''}
@@ -293,7 +306,7 @@ const memberCenter = (() => {
   }
 
   function boardStatus(board) {
-    return `匹配 ${board.matches} 条需求 · 服务日期从近到远`;
+    return `匹配 ${board.matches} 条需求 · 优先展示最适合你的需求`;
   }
 
   function boardPage() {
@@ -1597,6 +1610,7 @@ const memberCenter = (() => {
         <label>举报类型<select name="category"><option value="review">评价内容不实</option><option value="privacy">泄露隐私</option><option value="safety">安全问题</option><option value="other">其他</option></select></label>
         ${area('body','举报说明','','请描述具体情况，避免填写联系方式或门牌号',500,2)}`,'提交举报','reports',fields=>({requestId:btn.dataset.request,reviewId:Number(btn.dataset.review),category:fields.get('category'),body:fields.get('body')}));
       case 'offer': return offerEditor((data.requests.opportunities || []).find(r => r.id === btn.dataset.request));
+      case 'invite-sitter': return openEditor('邀请喂养师接单',`<p>邀请会发送给这位喂养师，由对方决定是否申请接单。你仍需要在申请列表中确认最终人选。</p>${area('message','邀请留言','你好，想邀请你看看这条照护需求。','可选填写，避免发送联系方式或详细地址',240)}`,'发送邀请','request-invites',fields=>({requestId:btn.dataset.request,sitterId:btn.dataset.sitter,message:fields.get('message')}));
       case 'cancel-request': return openEditor('取消照护需求',`<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。</p><label>取消原因<select name="reason"><option>行程有变</option><option>已找到其他安排</option><option>宠物或家庭情况变化</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',480)}`,'确认取消','requests/cancel',fields => ({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
       case 'reschedule': return editSchedule(btn.dataset.request);
       case 'accept-reschedule': return openEditor('确认改期','<p>确认后订单会更新为新的日期和时段。</p>','同意改期','requests/reschedule-respond',() => ({id:btn.dataset.request,rescheduleId:Number(btn.dataset.reschedule),response:'accepted'}));

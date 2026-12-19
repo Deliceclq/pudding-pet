@@ -470,6 +470,7 @@ async function scheduleEvent(db, uid, body, action, reply) {
 
 const noticeTitles = {
   inquiry:'下单前咨询',
+  invite:'主人邀请你查看照护需求',
   visit_due:'新一天的上门服务即将开始',visit_done:'喂养师已打卡，查看照护报告',
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
   in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息',
@@ -545,6 +546,7 @@ async function listRequests(db, uid, reply, query) {
   const applicationStatus = app.results[0]?.status || null;
   const sitter = applicationStatus === 'approved' && parse(app.results[0].details);
   if (sitter) {
+    const ownCredit = publicCredit((await creditStats(db,[uid])).get(uid) || {});
     const open = await db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
       o.status AS offerStatus, COUNT(*) OVER () AS matches
       FROM care_requests r LEFT JOIN care_offers o ON r.id=o.request_id AND o.sitter_id=?
@@ -555,17 +557,21 @@ async function listRequests(db, uid, reply, query) {
       AND (?='' OR EXISTS(SELECT 1 FROM care_visits v WHERE v.request_id=r.id AND v.day=?))
       AND (? IS NULL OR CAST(json_extract(r.details,'$.budget') AS INTEGER)<=?)
       AND json_extract(r.details,'$.date')>=date('now','+8 hours')
-      ORDER BY json_extract(r.details,'$.date'),r.created_at DESC,r.id LIMIT ? OFFSET ?`).bind(
+      ORDER BY json_extract(r.details,'$.date'),r.created_at DESC,r.id LIMIT 100`).bind(
       uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,
-      dateFilter,dateFilter,budget,budget,board ? pageSize : 100,offset).all();
+      dateFilter,dateFilter,budget,budget).all();
     matches = open.results[0]?.matches || 0;
     const availability = open.results.length ? await availabilityMap(db,uid) : new Map();
+    const scored = [];
     for (const row of open.results) {
       const request = cleanRequest(row);
       delete request.details.petId;
       const conflict = conflictHint(planOf(request.details),availability);
-      opportunities.push({...request,conflict,hasOffer:Boolean(row.offerStatus),offerStatus:row.offerStatus});
+      const match = sitterMatch({...sitter,...ownCredit},request.details,conflict);
+      scored.push({...request,conflict,hasOffer:Boolean(row.offerStatus),offerStatus:row.offerStatus,...match});
     }
+    scored.sort((a,b)=>b.matchScore-a.matchScore || a.details.date.localeCompare(b.details.date) || b.createdAt-a.createdAt || a.id.localeCompare(b.id));
+    opportunities.push(...scored.slice(board ? offset : 0, board ? offset + pageSize : 100));
   }
   const result = {accountId:uid, isSitter:Boolean(sitter), city:sitter?.city || '', ...totals.results[0], matches, opportunities};
   if (board) return reply({...result, applicationStatus, more:offset+opportunities.length < matches});
@@ -574,7 +580,11 @@ async function listRequests(db, uid, reply, query) {
     if (!offers.has(row.requestId)) offers.set(row.requestId, []);
     offers.get(row.requestId).push(row);
   }
-  return reply({ ...result, owned: owned.results.map(row => cleanRequest(row, offers.get(row.id) || [])),
+  const ownedRequests = owned.results.map(row => cleanRequest(row, offers.get(row.id) || []));
+  for (const request of ownedRequests) {
+    if (request.status === 'open') request.recommendedSitters = await recommendedSitters(db,uid,request);
+  }
+  return reply({ ...result, owned: ownedRequests,
     assigned: assigned.results.map(row => ({...cleanRequest(row), offerStatus:row.offerStatus, owner:row.owner, message:row.message})) });
 }
 
@@ -635,6 +645,83 @@ function conflictHint(visits,map) {
   return '';
 }
 const planOf = d => d.visits || [{date:d.date,slot:d.slot}];
+
+function sitterMatch(details, request, conflict = '') {
+  const reasons = [];
+  let score = 40;
+  if (details.city === request.city) score += 18;
+  if (details.area && request.area && (details.area === request.area || details.area.includes(request.area) || request.area.includes(details.area))) {
+    score += 18;
+    reasons.push('区域匹配');
+  }
+  if (Array.isArray(details.services) && details.services.includes(request.service)) {
+    score += 15;
+    reasons.push(request.service === 'cat' ? '喂猫经验' : '遛狗经验');
+  }
+  if (!conflict) {
+    score += 18;
+    reasons.push('档期匹配');
+  } else score -= 25;
+  const price = Number(details[request.service + 'Price']);
+  if (Number.isFinite(price) && price > 0 && price <= Number(request.budget)) {
+    score += 8;
+    reasons.push('预算合适');
+  }
+  const credit = Number(details.creditScore);
+  if (Number.isFinite(credit)) {
+    score += Math.round(Math.max(0, Math.min(10, (credit - 70) / 3)));
+    if (credit >= 85) reasons.push('信用分较高');
+  }
+  if (Number(details.completedCount) >= 3) reasons.push('服务经验丰富');
+  if (conflict) reasons.push('档期需调整');
+  return { matchScore: Math.max(0, Math.min(100, score)), matchReasons: reasons.slice(0, 4) };
+}
+
+async function sitterAvailabilityMaps(db, ids) {
+  const unique = [...new Set(ids)].filter(Boolean);
+  if (!unique.length) return new Map();
+  const marks = unique.map(() => '?').join(',');
+  const [available, busy] = await db.batch([
+    db.prepare(`SELECT sitter_id AS sitterId,day,slots,capacity FROM sitter_availability
+      WHERE sitter_id IN (${marks}) AND day>=date('now','+8 hours')`).bind(...unique),
+    db.prepare(`SELECT sitter_id AS sitterId,day,slot FROM sitter_visits
+      WHERE sitter_id IN (${marks}) AND day>=date('now','+8 hours')
+      AND (status<>'completed' OR checked_at IS NOT NULL)`).bind(...unique)
+  ]);
+  const maps = new Map(unique.map(id => [id, new Map()]));
+  for (const row of available.results) maps.get(row.sitterId).set(row.day, {allowed:parse(row.slots),capacity:row.capacity,busy:[]});
+  for (const row of busy.results) {
+    const map = maps.get(row.sitterId);
+    if (!map.has(row.day)) map.set(row.day,{allowed:slots,capacity:3,busy:[]});
+    map.get(row.day).busy.push(row.slot);
+  }
+  return maps;
+}
+
+async function recommendedSitters(db, ownerId, request) {
+  const requestDetails = request.details || request;
+  const rows = (await db.prepare(`SELECT s.id,s.account_id AS accountId,s.details,p.avatar,
+      o.status AS offerStatus
+    FROM sitter_applications s LEFT JOIN member_profiles p ON p.account_id=s.account_id
+    LEFT JOIN care_offers o ON o.request_id=? AND o.sitter_id=s.account_id
+    WHERE s.status='approved' AND s.account_id<>? AND json_extract(s.details,'$.city')=?
+    ORDER BY s.reviewed_at DESC,s.id LIMIT 30`).bind(request.id || '',ownerId,requestDetails.city).all()).results;
+  const candidates = rows.map(row => ({row,details:parse(row.details)}))
+    .filter(item => Array.isArray(item.details.services) && item.details.services.includes(requestDetails.service));
+  if (!candidates.length) return [];
+  const maps = await sitterAvailabilityMaps(db,candidates.map(item=>item.row.accountId));
+  const credits = await creditStats(db,candidates.map(item=>item.row.accountId));
+  return candidates.map(({row,details}) => {
+    const credit = publicCredit(credits.get(row.accountId) || {});
+    const merged = {...details,...credit};
+    const conflict = conflictHint(planOf(requestDetails),maps.get(row.accountId) || new Map());
+    const match = sitterMatch(merged,requestDetails,conflict);
+    return {id:row.id,name:details.name || '喂养师',city:details.city,area:details.area,
+      avatar:row.avatar || 'logo',price:Number(details[requestDetails.service+'Price']) || null,
+      creditScore:credit.creditScore,creditLabel:credit.creditLabel,completedCount:credit.completedCount,
+      avgRating:credit.avgRating,conflict,available:!conflict,offerStatus:row.offerStatus || null,...match};
+  }).sort((a,b)=>b.matchScore-a.matchScore || Number(b.completedCount)-Number(a.completedCount) || a.id.localeCompare(b.id)).slice(0,5);
+}
 
 async function calendar(db,uid,query,body,reply) {
   const sitter = await approvedApplication(db,uid);
@@ -734,6 +821,37 @@ async function offer(db, uid, body, reply) {
   return created ? reply({offer:{id,requestId,message,status:'pending'}},201) :
     invalid('请检查接单日历、服务范围和申请状态，确认所有时段均可接单。',reply,409);
 }
+
+async function inviteSitter(db, uid, body, reply) {
+  const requestId = uuid(body.requestId, '需求编号');
+  const sitterApplicationId = uuid(body.sitterId, '喂养师编号');
+  const message = text(body.message || '你好，这条需求和你的服务范围比较匹配，欢迎查看后申请接单。', 240, '邀请留言');
+  checkPrivacy(message);
+  const candidate = await db.prepare(`SELECT r.details,r.status,s.account_id AS sitterId,s.details AS sitterDetails
+    FROM care_requests r JOIN sitter_applications s
+      ON s.id=? AND s.status='approved'
+    WHERE r.id=? AND r.owner_id=?`).bind(sitterApplicationId,requestId,uid).first();
+  if (!candidate || candidate.status !== 'open') return invalid('需求已关闭或喂养师资料已变更。',reply,409);
+  const request = parse(candidate.details), sitter = parse(candidate.sitterDetails);
+  if (candidate.sitterId === uid || sitter.city !== request.city || !Array.isArray(sitter.services) || !sitter.services.includes(request.service))
+    return invalid('这位喂养师暂不符合该需求的城市或服务范围。',reply,409);
+  const availability = await availabilityMap(db,candidate.sitterId);
+  const conflict = conflictHint(planOf(request),availability);
+  if (conflict) return invalid('喂养师档期不可用，请选择其他人。',reply,409);
+  const id = crypto.randomUUID();
+  const created = await db.prepare(`INSERT INTO care_offers(id,request_id,sitter_id,message,status,created_at,updated_at)
+    SELECT ?,r.id,?,?,'pending',unixepoch(),unixepoch() FROM care_requests r
+    WHERE r.id=? AND r.owner_id=? AND r.status='open'
+      AND NOT EXISTS(SELECT 1 FROM care_offers o WHERE o.request_id=r.id AND o.sitter_id=?)
+      AND json_extract(r.details,'$.date')>=date('now','+8 hours')
+      AND NOT ${conflictSQL}
+    RETURNING id,request_id AS requestId,message,status`).bind(
+      id,candidate.sitterId,message,requestId,uid,candidate.sitterId,candidate.sitterId,requestId,JSON.stringify(planOf(request))).first();
+  if (!created) return invalid('邀请未发送，需求或喂养师档期可能已发生变化。',reply,409);
+  await db.prepare(`INSERT INTO care_notifications(account_id,request_id,kind)
+    VALUES(?,?,?) ON CONFLICT(account_id,request_id,kind) DO NOTHING`).bind(candidate.sitterId,requestId,'invite').run();
+  return reply({offer:created},201);
+}
 async function updateRequest(db, uid, body, action, reply) {
   const id = uuid(body.id || body.requestId,'需求编号');
   let stmt;
@@ -794,6 +912,7 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
     if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply,url.searchParams);
     if (path === '/api/offers') return await offer(db,uid,body,reply);
+    if (path === '/api/request-invites') return await inviteSitter(db,uid,body,reply);
     return await updateRequest(db,uid,body,path.split('/').pop(),reply);
   } catch (error) {
     if (error instanceof Invalid) return invalid(error.message,reply);

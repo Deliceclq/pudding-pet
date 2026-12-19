@@ -94,7 +94,7 @@ async function route(request, env) {
   const safety=path==='/api/safety'||path==='/api/safety/action';
   const member = path==='/api/review-share' || safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw', '/api/referral'].includes(path);
   const orders = ['/api/inquiries','/api/calendar','/api/checkins','/api/checkin-photo','/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
-    '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
+    '/api/offers','/api/request-invites','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
     '/api/service-records','/api/reviews','/api/reports','/api/order-center','/api/earnings','/api/credit'].includes(path);
   const admin = path.startsWith('/api/admin/');
