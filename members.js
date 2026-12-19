@@ -18,6 +18,7 @@ const memberCenter = (() => {
   titles['#order'] = '订单详情';
   titles['#support'] = '客服工单';
   titles['#earnings'] = '结算与提现';
+  titles['#disputes'] = '售后与纠纷';
   const inquiryRoute = () => {
     const match=/^#(consult|conversation|chat)\/([0-9a-f-]{36})$/.exec(location.hash);
     return match && (match[1]==='consult'?{target:match[2]}:{thread:match[2]});
@@ -277,6 +278,9 @@ const memberCenter = (() => {
     const button = (style,action,label)=>actions.push(`<button class="${style}" data-action="${action}" data-request="${order.id}">${label}</button>`);
     if (!detail && (owner || order.offerStatus==='accepted')) {
       actions.push(`<a class="link-edit" href="#order/${order.id}">${chatOpen(order)?'订单详情与沟通':'查看订单详情'} ${icon('arrow')}</a>`);
+    }
+    if (detail && (owner || (!owner && order.sitter) || order.offerStatus==='accepted') && ['matched','in_progress','completed','cancelled'].includes(order.status)) {
+      actions.push(`<button class="link-edit" data-action="report-order" data-request="${order.id}">申请售后/纠纷</button>`);
     }
     if (owner && ['open','matched'].includes(order.status)) button('remove','cancel-request','取消需求');
     if (owner && order.status==='matched' && !order.payment) button('member-cta','pay-order','在线支付');
@@ -785,6 +789,12 @@ const memberCenter = (() => {
       if (box.isConnected) box.innerHTML=chatThreads(result.items||[]);
     } catch { if (box.isConnected) box.innerHTML='<p class="chat-thread-error">聊天列表暂时无法加载，点击刷新重试。</p>'; }
   }
+  function disputesPage() {
+    const labels={service:'服务纠纷',privacy:'隐私问题',safety:'安全问题',review:'评价举报',other:'其他'};
+    const states={open:'待处理',resolved:'已处理',rejected:'已驳回'};
+    const rows=(data.reports?.items||[]).map(r=>`<article class="member-box dispute-center-row"><div class="member-title"><h3>${esc(r.petName||'订单')} · ${esc(r.serviceLabel||'宠物照护')}</h3><span class="member-status dispute-${r.status}">${states[r.status]||r.status}</span></div><p>${esc(labels[r.category]||r.category)} · ${esc(r.body)}</p><small>提交于 ${timestamp(r.createdAt)}${r.adminNote?' · 处理意见：'+esc(r.adminNote):''}</small><a class="link-edit" href="#order/${esc(r.requestId)}">查看订单详情 ${icon('arrow')}</a></article>`).join('');
+    return `<section class="member-box dispute-center">${title('售后与纠纷','<a href="#history" class="link-edit">返回订单记录</a>')}<p>这里集中查看你提交的服务纠纷、隐私问题和安全反馈。平台会保留订单证据和处理结果。</p>${rows||'<div class="member-empty"><h3>暂时没有售后记录</h3><p>遇到服务问题时，可以从订单详情提交售后申请。</p><a class="member-cta" href="#history">查看订单记录</a></div>'}</section>`;
+  }
   function referralPage() {
     const r=data.referral||{}, p=r.promoter;
     const status={pending:'审核中',approved:'已通过',rejected:'未通过',withdrawn:'已撤回'};
@@ -1015,6 +1025,13 @@ const memberCenter = (() => {
     return `<section class="member-box reviews" id="order-reviews">${title('双方评价','')}
       <div class="review-list">${reviewRows(order) || '<p class="member-empty-text">还没有评价。</p>'}</div>${history}${form}</section>`;
   }
+  function disputeSection(order) {
+    const labels={service:'服务纠纷',privacy:'隐私问题',safety:'安全问题',review:'评价举报',other:'其他'};
+    const states={open:'待处理',resolved:'已处理',rejected:'已驳回'};
+    const rows=(order.reports||[]).map(r=>`<article class="dispute-row"><div><strong>${esc(labels[r.category]||r.category)}</strong><span class="member-status dispute-${r.status}">${states[r.status]||r.status}</span></div><p>${esc(r.body)}</p><small>提交于 ${timestamp(r.createdAt)}${r.adminNote?' · 处理意见：'+esc(r.adminNote):''}</small></article>`).join('');
+    const canApply=(order.isOwner || (!order.isOwner && order.sitter) || order.offerStatus==='accepted') && ['matched','in_progress','completed','cancelled'].includes(order.status);
+    return `<section class="member-box disputes" id="order-disputes">${title('售后与订单纠纷', rows?'<a class="link-edit" href="#disputes">查看全部</a>':'')}${rows||'<p class="member-empty-text">如果服务安排、隐私或安全出现问题，可以在这里提交售后申请。</p>'}${canApply?'<button class="member-cta" data-action="report-order" data-request="'+order.id+'">提交售后申请</button>':''}<p class="auth-hint">平台会由管理员核对订单、聊天和服务记录，处理结果会同步到消息中心。</p></section>`;
+  }
   function orderPage(order) {
     return `<section class="member-box" id="order-summary">${summary(order)}</section>
       <section class="member-box chat">
@@ -1026,7 +1043,7 @@ const memberCenter = (() => {
           ${messageRows(order,order.messages)}
         </div>
         <div id="composer">${composer(order)}</div>
-      </section>${recordsSection(order)}${reviewsSection(order)}`;
+      </section>${recordsSection(order)}${disputeSection(order)}${reviewsSection(order)}`;
   }
   function connectInquiry(chat, mount=body) {
     const questions = [
@@ -1318,6 +1335,7 @@ const memberCenter = (() => {
     else if (location.hash==='#chat') { body.innerHTML=chatPage(); loadChatThreads(); }
     else if (location.hash==='#referral') body.innerHTML = referralPage();
     else if (location.hash==='#earnings') body.innerHTML = earningsPage();
+    else if (location.hash==='#disputes') body.innerHTML = disputesPage();
     else if (location.hash==='#orders') body.innerHTML = boardPage();
     else if (location.hash==='#calendar') body.innerHTML = calendarPage();
     else if (location.hash==='#history') body.innerHTML = historyPage();
@@ -1342,6 +1360,7 @@ const memberCenter = (() => {
         page==='#orders' || consult || support ? {pets:[]} : request('me'),
         consult ? request('inquiries?'+new URLSearchParams(consult)) : support ? request('support-detail?id='+support.id) :
           id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
+          page==='#disputes' ? request('reports') :
           page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : page==='#referral' ? request('referral') : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
         page==='#me' ? request('earnings').catch(() => null) : null,
@@ -1358,6 +1377,7 @@ const memberCenter = (() => {
       else if (consult) model.inquiry=extra;
       else if (support) model.supportTicket=extra;
       else if (page==='#referral') model.referral=extra;
+      else if (page==='#disputes') model.reports=extra;
       else if (extra) model.requests = extra;
       if (page==='#calendar' && model.application?.status==='approved' && serial===revision)
         model.calendar=await request('calendar?month='+selectedDay.slice(0,7));
@@ -1633,7 +1653,7 @@ const memberCenter = (() => {
           }
         } else if (action === 'requests' || action === 'offers' || action==='calendar' || action==='checkins' || action.startsWith('requests/') || action.startsWith('offers/')) {
           await reload();
-        } else if (action === 'withdrawals') {
+        } else if (action === 'withdrawals' || action === 'reports') {
           await reload();
         } else draw();
         toast(({profile:'个人资料已保存', pets:'宠物档案已保存', 'pets/remove':'已删除宠物档案',
@@ -1727,6 +1747,9 @@ const memberCenter = (() => {
       case 'older-notices': return noticeAction(btn);
       case 'refresh-order': return refreshOrder('manual');
       case 'older': return refreshOrder('older');
+      case 'report-order': return openEditor('申请售后与订单纠纷',`<p class="tips">请描述具体问题。平台会核对订单、聊天和服务记录，处理结果会在消息中心提醒你。</p>
+        <label>问题类型<select name="category"><option value="service">服务质量或未按约服务</option><option value="privacy">隐私或信息安全</option><option value="safety">宠物或人身安全</option><option value="other">其他订单问题</option></select></label>
+        ${area('body','问题说明','','请填写事实、发生时间和希望平台协助的内容，避免填写联系方式或门牌号',500,2)}`,'提交售后申请','reports',fields=>({requestId:btn.dataset.request,category:fields.get('category'),body:fields.get('body')}));
       case 'report-review': return openEditor('举报评价',`<p>请选择举报原因。举报会提交给管理员处理。</p>
         <label>举报类型<select name="category"><option value="review">评价内容不实</option><option value="privacy">泄露隐私</option><option value="safety">安全问题</option><option value="other">其他</option></select></label>
         ${area('body','举报说明','','请描述具体情况，避免填写联系方式或门牌号',500,2)}`,'提交举报','reports',fields=>({requestId:btn.dataset.request,reviewId:Number(btn.dataset.review),category:fields.get('category'),body:fields.get('body')}));

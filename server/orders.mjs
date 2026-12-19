@@ -131,6 +131,10 @@ async function detail(db, uid, query, reply) {
     ? publicCredit((await creditStats(db,[row.sitterId])).get(row.sitterId)) : null;
   const checkins = (await db.prepare(`SELECT id,day AS date,slot,report,created_at AS createdAt,
     length(photo)>0 AS hasPhoto FROM care_checkins WHERE request_id=? ORDER BY id`).bind(id).all()).results;
+  let reports=[];
+  try { reports=(await db.prepare(`SELECT id,category,body,status,admin_note AS adminNote,
+      created_at AS createdAt,handled_at AS handledAt FROM care_reports
+      WHERE request_id=? AND reporter_id=? ORDER BY created_at DESC,id DESC`).bind(id,uid).all()).results; } catch { /* migration may be pending */ }
   let payment=null, refunds=[];
   try {
     payment=await db.prepare(`SELECT id,order_type AS orderType,order_id AS orderId,status,amount_cents AS amountCents,
@@ -143,7 +147,7 @@ async function detail(db, uid, query, reply) {
   const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,checkins,today:todayString(),payment,refunds,
     sitter:row.sitterId ? (row.sitter || '喂养师') : null,
     messages:after ? messages : messages.reverse(), more:results.length>pageSize,
-    records, reviews, events, reschedule, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),
+    records, reviews, reports, events, reschedule, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),
     canReschedule: Boolean(participant && ['matched','in_progress'].includes(row.status) && !reschedule),
     canRespondReschedule: Boolean(reschedule && reschedule.proposerId!==uid),
     canReview, sitterCredit, revieweeRole: isOwner ? '喂养师' : '主人' };
@@ -420,6 +424,16 @@ async function orderCenter(db, uid, reply, query) {
 
 const reportCategories = ['service','privacy','safety','review','other'];
 async function report(db, uid, body, reply) {
+  if (!body) {
+    const rows = await db.prepare(`SELECT c.id,c.request_id AS requestId,c.category,c.body,c.status,
+        c.admin_note AS adminNote,c.created_at AS createdAt,c.handled_at AS handledAt,
+        json_extract(r.details,'$.petName') AS petName,
+        CASE json_extract(r.details,'$.service') WHEN 'cat' THEN '上门喂猫' WHEN 'dog' THEN '上门遛狗' ELSE '宠物照护' END AS serviceLabel,
+        r.status AS orderStatus
+      FROM care_reports c JOIN care_requests r ON r.id=c.request_id
+      WHERE c.reporter_id=? ORDER BY c.created_at DESC,c.id DESC LIMIT 100`).bind(uid).all();
+    return reply({accountId:uid,items:rows.results});
+  }
   const requestId = uuid(body.requestId, '订单编号');
   const category = choice(body.category, reportCategories, '举报类型');
   const message = text(body.body, 500, '举报说明', 2);

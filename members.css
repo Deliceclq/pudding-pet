@@ -594,3 +594,17 @@
   .settlement-row { align-items:flex-start; flex-direction:column; gap:8px; }
   .settlement-row > div:last-child { width:100%; justify-content:space-between; }
 }
+
+/* Order after-sales and dispute center */
+.disputes,.dispute-center { display:grid; gap:12px; }
+.disputes .member-title,.dispute-center .member-title { margin-bottom:0; }
+.dispute-row,.dispute-center-row { border:1px solid var(--line); border-radius:14px; padding:13px 15px; background:#fbfdfd; }
+.dispute-row > div,.dispute-center-row .member-title { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.dispute-row p,.dispute-center-row p { margin:7px 0; white-space:pre-wrap; }
+.dispute-row small,.dispute-center-row small { color:var(--muted); font-size:12px; line-height:1.5; }
+.dispute-open { background:#fff1d2; color:#8a5e17; }
+.dispute-resolved { background:#def5e9; color:#176c50; }
+.dispute-rejected { background:#ffe8ed; color:#a23c51; }
+.dispute-center-row { display:grid; gap:8px; }
+.dispute-center-row .member-title h3 { font-size:17px; }
+.dispute-center-row > a { justify-self:start; }
