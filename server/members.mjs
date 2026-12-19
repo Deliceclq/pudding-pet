@@ -1,3 +1,4 @@
+import { onlineState } from './online-identity.mjs';
 // 身份由有效会话确定。资料字段只按白名单写入，审核结果仅由 D1 管理员修改。
 class Invalid extends Error {}
 function check(ok, message) {
@@ -86,11 +87,14 @@ async function readCenter(db, uid) {
   };
 }
 
-export async function memberRoute(path, db, uid, data, reply) {
+export async function memberRoute(path, db, uid, data, reply, env) {
   const fail = (message, code) => reply({ message }, code);
   const conflict = () => fail('资料已发生变化，请刷新后查看最新内容。', 409);
   const now = Math.floor(Date.now() / 1000);
-  if (path === '/api/me') return reply(await readCenter(db, uid));
+  if (path === '/api/me') {
+    const [center,online]=await Promise.all([readCenter(db,uid),onlineState(env,uid)]);
+    return reply({...center,online:{status:online.status}});
+  }
   if (path === '/api/referral') {
     const now = Math.floor(Date.now() / 1000);
     const current = await db.prepare(`SELECT account_id AS accountId,code,status,submitted_at AS submittedAt,

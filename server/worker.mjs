@@ -120,7 +120,7 @@ async function route(request, env) {
   const safety=path==='/api/safety'||path==='/api/safety/action';
   const member = path==='/api/review-share' || safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw', '/api/referral'].includes(path);
   const orders = ['/api/inquiries','/api/calendar','/api/checkins','/api/checkin-photo','/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
-    '/api/offers','/api/request-invites','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
+    '/api/offers','/api/dispatch','/api/request-invites','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
     '/api/service-records','/api/reviews','/api/reports','/api/order-center','/api/earnings','/api/withdrawals','/api/credit',
     '/api/payments','/api/payments/create','/api/refunds'].includes(path);
@@ -180,7 +180,7 @@ async function route(request, env) {
       if (path==='/api/payments' || path==='/api/payments/create' || path==='/api/refunds') return paymentRoute(url,DB,user.id,body,reply,env,request);
       return orderRoute(url, DB, user.id, body, reply);
     }
-    return memberRoute(path, DB, user.id, write ? await readBody(request, path === '/api/pets' ? 65536 : 8192) : null, reply);
+    return memberRoute(path, DB, user.id, write ? await readBody(request, path === '/api/pets' ? 65536 : 8192) : null, reply, env);
   }
   if (!['/api/logout', '/api/register', '/api/login'].includes(path)) return error('接口不存在。', 404);
   if (request.method !== 'POST') return error('请使用 POST 请求。', 405);

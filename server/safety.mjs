@@ -1,3 +1,5 @@
+import { onlineState, onlineAction } from './online-identity.mjs';
+
 const adminCheck='EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)';
 const categories=['交接迟到','未按时接回','宠物不适','抓咬与人身安全','宠物健康或走失','环境与食品卫生','隐私与骚扰','资质或收费争议','其他'];
 const clean=(s,min,max)=>typeof s==='string' && s.trim().length>=min && s.trim().length<=max &&
@@ -18,10 +20,12 @@ export async function safetyRoute(path,env,user,b,reply) {
         json_extract(b.details,'$.title') AS title FROM safety_incidents i JOIN home_bookings b ON i.booking=b.id
         WHERE i.reporter=? ORDER BY i.updated DESC LIMIT 100`).bind(uid)
     ]);
-    return reply({accountId:uid,identity:identity.results[0]||null,incidents:incidents.results});
+    return reply({accountId:uid,online:await onlineState(env,uid),identity:identity.results[0]||null,incidents:incidents.results});
   }
   if(b?.accountId!==uid)return fail('请检查当前账号。',409);
   const {action,id,version,feedback=''}=b;
+  if(path==='/api/safety/action' && ['online-start','online-refresh'].includes(action))
+    return onlineAction(env,uid,b,reply);
   if(path==='/api/safety/action' && action==='apply'){
     if(b.consent!==true)return fail('请确认核验方式与信息使用说明。');
     return result(await db.prepare(`INSERT OR IGNORE INTO identity_checks(id,member) VALUES(?,?) RETURNING id,status`)

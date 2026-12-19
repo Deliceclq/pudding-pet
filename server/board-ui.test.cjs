@@ -324,3 +324,82 @@ test('寄宿双方的接回、交接和照护记录权限，日期切换回填�
   assert.equal($('[data-act=handover]'),null);
   assert.equal($('[data-act=cancel]'),null);
 });
+
+test('派单消息定位、底部红点、跳过、开关和提交申请，不重复展示邀请',async t=>{
+  const {w,$,all,state}=setup(t);
+  await wait(()=>$('#board-filters'));
+  const orig=w.fetch,actions=[];
+  const q={enabled:true,area:'南山区',prices:{cat:40},days:['周末'],times:['上午'],
+    items:[{...cat,source:'auto',noticeId:22,unread:true}]};
+  w.fetch=async (path,opts={})=>{
+    const b=opts.body && JSON.parse(opts.body);
+    let result;
+    if(path.startsWith('/api/notifications')){
+      if(b?.id===22||b?.ids?.includes(22))q.items[0].unread=false;
+      const unread=Number(Boolean(q.items[0]?.unread));
+      result={unread,items:q.items.map(x=>({kind:'dispatch',id:x.noticeId,requestId:x.id,
+        title:'自动派单',body:'照顾小橘',createdAt:1000,category:'orders',readAt:unread?null:1234})),
+        dispatch:{unread,newest:q.items[0]?.noticeId,waiting:q.items.length}};
+    }else if(path.startsWith('/api/requests?')){
+      result={...(await (await orig(path,opts)).json()),dispatch:q};
+    }else if(path==='/api/dispatch'){
+      actions.push(b);
+      if(b.action==='settings')q.enabled=b.enabled;
+      if(b.action==='skip')q.items=[];
+      result={dispatch:q};
+    }else{
+      if(path==='/api/offers')q.items=[];
+      return orig(path,opts);
+    }
+    return {ok:true,status:200,json:async()=>structuredClone(result)};
+  };
+  w.location.hash='#notifications';
+  await wait(()=>$('[data-notice="22"]'));
+  assert.equal($('[data-dispatch-count]').hidden,false);
+  $('[data-notice="22"]').click();
+  await wait(()=>$('.dispatch-card.highlight'));
+  assert.equal($('[data-dispatch-count]').hidden,true);
+  assert.ok(state.paths.some(p=>p.includes('focus='+cat.id)));
+  assert.equal(all('.demand-row').length,2);
+  $('[data-action="dispatch-skip"]').click();
+  await wait(()=>$('.dispatch-empty'));
+  assert.deepEqual(actions[0],{action:'skip',accountId:user.id,requestId:cat.id});
+  assert.equal(all('#board-results .demand-row').length,2);
+  $('[role="switch"]').click();
+  await wait(()=>$('[role="switch"][aria-checked=false]'));
+  assert.equal(actions[1].enabled,false);
+  q.items=[{...dog,source:'owner',invitation:'请来照顾小白',unread:true,noticeId:22}];
+  $('[data-action="dispatch-refresh"]').click();
+  await wait(()=>$('.dispatch-card'));
+  assert.match($('.dispatch-card').textContent,/主人点名邀请/);
+  $('[data-action="dispatch-read"]').click();
+  await wait(()=>!$('[data-action="dispatch-read"]'));
+  $('[data-action="dispatch-offer"]').click();
+  assert.ok($('#editor').open);
+  assert.equal(state.offer,undefined);
+  $('#member-form textarea').value='明天可以上门';
+  $('#save-member').click();
+  await wait(()=>state.offer);
+  assert.equal(state.offer.requestId,dog.id);
+});
+
+test('线上实名待开通时无采集表单，跳转参数不会伪造认证或混淆面核',async t=>{
+  const w=new JSDOM(read('homes.html'),{url:'https://example.test/homes.html?status=verified#safety/online',runScripts:'outside-only'}).window;
+  t.after(()=>w.close());
+  w.HTMLElement.prototype.scrollIntoView=w.scrollTo=()=>{};
+  const $=q=>w.document.querySelector(q);
+  let online={status:'unavailable'};
+  w.fetch=async path=>({ok:true,json:async()=>path==='/api/session'?{user}:{accountId:user.id,online,identity:{status:'approved'}}});
+  w.eval(read('homes.js'));
+  await wait(()=>$('#online-identity'));
+  assert.match($('#online-identity').textContent,/待开通/);
+  assert.ok($('#online-identity button').disabled);
+  assert.equal($('#online-identity input'),null);
+  assert.ok($('#withdraw'));
+  online={status:'ready',provider:'测试服务',version:'1',notice:'https://verify.example.test/privacy'};
+  w.location.hash='#safety';
+  await wait(()=>$('#online-start'));
+  assert.equal($('#online-start input').type,'checkbox');
+  assert.equal($('#online-start').checkValidity(),false);
+  assert.equal($('#online-start input').checked,false);
+});

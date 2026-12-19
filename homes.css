@@ -160,3 +160,7 @@ footer.wrap{margin-top:46px;padding-block:22px 40px;border-top:1px solid var(--l
 .stay-update-photo { max-width:min(100%,250px); max-height:240px; }
 .stay-update-form [role=alert]:empty { display:none; }
 @media(max-width:420px){.booking.pad{padding:15px}.booking-head{gap:9px}.booking-head img{width:46px}.booking-place strong{font-size:14px}}
+
+#online-identity{scroll-margin-top:18px;border-top:4px solid var(--accent)}
+#online-identity .heading b{background:var(--pale);color:var(--accent);border-radius:2em;padding:4px 12px;font-size:14px}
+#online-identity button:disabled{cursor:default;opacity:1;background:#eaf1f1;color:#496265}

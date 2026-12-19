@@ -543,6 +543,26 @@
     timer=setInterval(()=>{if(!document.hidden)refresh().catch(()=>{});},10000);
     return refresh();
   }
+  function onlineCard(online) {
+    const s=online?.status||'unavailable';
+    const labels={ready:'待核验',pending:'核验中',starting:'正在发起',verified:'已通过',failed:'未通过',expired:'已过期',unavailable:'待开通'};
+    const intro={unavailable:'线上核验服务尚未开通。请勿向客服或其他用户发送身份证号、证件照片或人脸照片。',
+      verified:'服务商已确认本次身份核验结果。仅本人可在这里查看线上核验状态。',
+      pending:'请在服务商页面完成核验，返回后点下方按钮查询。核验链接 15 分钟内有效，过期后可重新发起。',
+      starting:'正在准备核验链接，请稍后刷新进度。'};
+    return `<section class="box pad" id="online-identity">
+      <div class="heading"><h2>线上实名认证</h2><b>${labels[s]}</b></div>
+      <p>${intro[s]||'你将前往服务商页面完成身份核验。爪邻里只保存办理记录和结果，不接收证件号、照片或人脸信息。'}</p>
+      <p class="tip">喂养师可自愿核验，不影响接单。开放寄宿或家庭猫咖仍需办理下方的房主面核。</p>
+      ${!user?btn('登录查看核验状态',login()):s==='unavailable'?'<button class="btn" disabled>线上核验待开通</button>':
+        s==='verified'?'':s==='pending'||s==='starting'?'<button class="btn" id="online-refresh">刷新核验结果</button>':
+        `<form id="online-start">
+          <p>服务由 ${esc(online.provider)} 提供，开始前请阅读 <a target="_blank" rel="noopener noreferrer" href="${esc(online.notice)}">核验与个人信息处理说明 ↗</a></p>
+          <label class="agree"><input type="checkbox" name="consent" required>我同意由该服务商核验本人身份，并授权爪邻里查询核验结果、保存本次授权和核验记录。</label>
+          <p role="alert"></p><button class="btn" type="submit">前往服务商核验</button>
+        </form>`}
+    </section>`;
+  }
   function safety(data,booking) {
     const identity=data?.identity;
     const pending=identity?.status==='pending',approved=identity?.status==='approved';
@@ -560,7 +580,8 @@
         <p>仅你与平台管理员可见。平台无法提供即时救援。</p>
         <p role="alert"></p><button class="btn" type="submit">提交反馈</button>
       </form>`:''}
-      <section class="box pad"><div class="heading"><h2>实名核验</h2><b>${name[identity?.status]||'未核验'}</b></div>
+      ${onlineCard(data?.online)}
+      <section class="box pad"><div class="heading"><h2>房主当面核验</h2><b>${name[identity?.status]||'未核验'}</b></div>
         <p>房主需通过核验才能开放，访客可自愿申请。管理员会在此发送面核安排。见面时请出示本人有效证件原件和现场动态码。</p>
         <p class="tip">本流程只记录申请、核验结果、审核人和时间等办理信息。请勿在线发送证件、人脸照片或真实姓名。人工核验不等于联网认证。</p>
         ${identity?.instructions?`<p><strong>面核安排</strong>　${esc(identity.instructions)}</p>`:''}
@@ -582,6 +603,23 @@
         ${(data?.incidents||[]).map(r=>`<div class="line"><strong>${esc(r.title)} · ${esc(r.category)}</strong><small>${progress[r.status]}</small></div>
           <p>${esc(r.body)}</p>${r.feedback?`<p class="tip">平台回复　${esc(r.feedback)}</p>`:''}`).join('')}
       </section></div>`;
+    const online=data?.online,serial=rev;
+    if($('#online-start'))bind($('#online-start'),async f=>{
+      const result=await api('safety/action',{action:'online-start',consent:f.has('consent'),
+        version:online.version,provider:online.provider});
+      if(serial===rev)location.assign(result.url);
+    });
+    if($('#online-refresh'))$('#online-refresh').onclick=async e=>{
+      const button=e.currentTarget;
+      button.disabled=true;
+      try {
+        if(online.status==='pending') {
+          const result=await api('safety/action',{action:'online-refresh',flowId:online.flowId});
+          if(serial===rev && result.status==='pending')msg('服务商还未返回最终结果，请稍后再查。');
+        }
+      } catch(err){if(serial===rev)msg(err.message);}
+      finally{if(serial===rev)route();}
+    };
     if($('#identity'))bind($('#identity'),async()=>{await api('safety/action',{action:'apply',consent:true});route();});
     if($('#help'))bind($('#help'),async f=>{
       await api('safety/action',{action:'incident',id:booking.id,...Object.fromEntries(f)});
@@ -632,7 +670,10 @@
       if(path==='safety'||path==='help'){
         const data=user?await api('safety'):null;
         const booking=path==='help'?(await api('homes/mine')).bookings.find(b=>b.id===id):null;
-        if(serial===rev){theme('safety');safety(data,booking);}
+        if(serial===rev){
+          theme('safety');safety(data,booking);
+          if(path==='safety' && id==='online')$('#online-identity').scrollIntoView({block:'start'});
+        }
       } else if(path==='visit'){
         const r=demo.find(x=>x.id===id)||await api('homes?id='+encodeURIComponent(id));
         const pets=r.kind==='stay'&&user&&!r.demo?(await api('me')).pets:[];

@@ -14,7 +14,7 @@ window.neighborhood = (() => {
     me:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21q0-7 8-7t8 7Z'
   };
   const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${glyphs[name]}"/></svg>`;
-  const link=(key,name,hash)=>`<a href="${root}#${hash}" data-tab="${key}">${icon(key)}${name}${key==='inbox'?'<b data-unread hidden></b>':''}</a>`;
+  const link=(key,name,hash)=>`<a href="${root}#${hash}" data-tab="${key}">${icon(key)}${name}${key==='orders'?'<b data-dispatch-count hidden></b>':''}</a>`;
   document.body.insertAdjacentHTML('beforeend',`
     <div class="paw-dock" role="navigation" aria-label="底部导航">
       ${link('home','首页','top')}${link('orders','接单','orders')}
@@ -82,13 +82,14 @@ window.neighborhood = (() => {
   async function homeInbox(api,user,id) {
     const version=++badgeVersion;
     clearTimeout(badgeTimer);
-    const badge=$('.paw-dock [data-unread]');
+    const badge=$('.paw-dock [data-dispatch-count]');
     if(!user){badge.hidden=true;return;}
     try{
       const result=await api(id?'notifications/read':'notifications?category=orders',id?{id}:undefined);
       if(version!==badgeVersion)return;
-      badge.hidden=!result.unread;
-      badge.textContent=result.unread>99?'99+':result.unread;
+      const count=result.dispatch?.unread||0;
+      badge.hidden=!count;
+      badge.textContent=count>99?'99+':count;
     }catch{ /* The booking page remains usable if notifications are offline. */ }
     if(version===badgeVersion)badgeTimer=setTimeout(()=>homeInbox(api,user),30000);
   }

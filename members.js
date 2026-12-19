@@ -186,7 +186,7 @@ const memberCenter = (() => {
     </section>
     <section class="member-box">
       ${title('安全保障中心','<a class="link-edit" href="./homes.html#safety">查看与申请 →</a>')}
-      <p>实名核验、房主资质、出行安全与预约反馈</p>
+      <p>${onlineLink()}</p><p>房主面核、出行安全与预约反馈</p>
     </section>
     <section class="member-box support-history">
       ${title('客服记录','<button class="link-edit" data-action="open-support">联系官方客服</button>')}
@@ -222,6 +222,11 @@ const memberCenter = (() => {
     </div>${rows}`;
   }
 
+  function onlineLink() {
+    const label={verified:'线上实名已通过',pending:'线上核验中',starting:'正在发起核验',failed:'线上核验未通过',expired:'重新核验',ready:'去线上实名认证'};
+    return `<a class="link-edit" href="./homes.html#safety/online">${label[data.online?.status]||'线上核验待开通'} →</a>`;
+  }
+
   function sitter() {
     const a = data.application;
     const s = (a && a.status);
@@ -255,6 +260,7 @@ const memberCenter = (() => {
           <li><strong>介绍照护经验</strong><p>说说你照顾过哪些宠物，如何应对它们怕生或紧张的情况。</p></li>
           <li><strong>查看审核进度</strong><p>申请提交给站点管理员审核，结果会显示在这里。</p></li>
         </ol>`}
+      <p class="privacy-note">${onlineLink()}　喂养师自愿核验，不影响接单。</p>
       <p class="privacy-note">通过后，称呼、服务范围、报价、时间与经验会在首页公开。支付和结算状态以订单与平台审核记录为准。</p>
       <div class="apply-buttons">
         ${s === 'pending' ? '<button class="remove" data-action="withdraw">撤回申请</button>' : ''}
@@ -321,7 +327,7 @@ const memberCenter = (() => {
         <div class="sitter-recommend-main"><strong>${esc(s.name)}</strong><span>${esc(s.area || s.city)} · ${s.completedCount || 0} 单${s.creditScore != null ? ` · 信用分 ${s.creditScore}` : ''}</span>
           <small>${(s.matchReasons || []).map(esc).join(' · ') || '同城服务匹配'}</small></div>
         <b class="match-score">${s.matchScore}分</b>
-        <div class="sitter-recommend-actions">${s.conflict ? `<span class="cal-conflict">${esc(s.conflict)}</span>` : `<a class="link-edit" href="#consult/${esc(s.id)}">先聊聊</a>${s.offerStatus ? statusPill(s.offerStatus,offerStates) : `<button class="link-edit" data-action="invite-sitter" data-request="${esc(order.id)}" data-sitter="${esc(s.id)}">邀请接单</button>`}`}</div>
+        <div class="sitter-recommend-actions">${s.conflict ? `<span class="cal-conflict">${esc(s.conflict)}</span>` : `<a class="link-edit" href="#consult/${esc(s.id)}">先聊聊</a>${s.offerStatus ? statusPill(s.offerStatus,offerStates) : s.invited ? '<span class="member-status">已邀请</span>' : `<button class="link-edit" data-action="invite-sitter" data-request="${esc(order.id)}" data-sitter="${esc(s.id)}">邀请接单</button>`}`}</div>
       </div>`).join('')}</div>`;
   }
   function requestsPage() {
@@ -335,25 +341,103 @@ const memberCenter = (() => {
       <section class="member-box request-section"><div class="member-title"><h2>我发布的需求</h2></div>${owned.length ? owned.map(r => requestCard(r)).join('') : '<p class="member-empty-text">还没有发布照护需求。</p>'}</section>
       ${(data.requests && data.requests.isSitter) ? `<section class="member-box request-section"><div class="member-title"><h2>附近可接的需求</h2></div>${opportunities.length ? opportunities.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">暂时没有匹配的公开需求。</p>'}</section><section class="member-box request-section"><div class="member-title"><h2>我已确认的服务</h2></div>${assigned.length ? assigned.map(r=>requestCard(r,false)).join('') : '<p class="member-empty-text">还没有已确认的服务。</p>'}</section>` : `<section class="member-box request-section"><p>想在空闲时间接单？先申请成为喂养师，审核通过后可以看到附近需求。</p><a class="member-cta" href="#sitter">申请成为喂养师</a></section>`}`;
   }
+  let dispatchFocus='',dispatchBusy=false;
   function boardPath(filters, offset = 0) {
     const query = new URLSearchParams({board:'1', ...filters});
     if (offset) query.set('offset', offset);
+    if (dispatchFocus) query.set('focus',dispatchFocus);
     return 'requests?' + query;
   }
 
   function demandCard(row) {
-    const d = row.details;
-    return `<article class="order-center-row demand-row">
-      <div class="demand-icon">${art(d.service)}</div>
-      <div class="demand-detail"><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
-        <p>${esc(d.city)} · ${esc(d.area)}</p>
-        <strong>${planLabel(d)}</strong>${planDetails(d)}
-        ${row.matchScore != null ? `<div class="match-summary"><b>${row.matchScore}分匹配</b><span>${(row.matchReasons || []).map(esc).join(' · ')}</span></div>` : ''}
-      </div>
-      <div class="demand-budget"><small>整单预算</small>¥${totalBudget(d)}${d.visits?.length>1?`<small>¥${d.budget}/次</small>`:''}</div>
-      ${d.note ? `<p class="demand-note">${esc(d.note)}</p>` : ''}
-      ${orderActions(row,false)}
+    const d=row.details, direct=row.source==='owner', sent=Boolean(row.source);
+    const reasons=sent ? direct?['主人点名邀请','档期无冲突']:['同区','档期匹配','符合报价'] :
+      row.conflict?[]:(row.matchReasons||[]).filter(x=>x!=='喂猫经验' && x!=='遛狗经验');
+    return `<article class="demand-row ${sent?'dispatch-card':''}" data-demand="${esc(row.id)}">
+      <img src="./images/order-${d.service==='dog'?'dog':'cat'}.svg" alt="">
+      <div class="demand-detail"><h3>${esc(d.petName)}</h3><small>${serviceName[d.service]} · ${esc(d.city)} ${esc(d.area)}</small></div>
+      <div class="demand-budget"><small>整单预算</small>¥${totalBudget(d)}</div>
+      <div class="demand-time">${icon('calendar')}<strong>${planLabel(d)}</strong>${d.visits?.length>1?`<span>¥${d.budget}/次</span>`:''}</div>
+      ${planDetails(d)}
+      ${reasons.length?`<div class="match-summary">${reasons.map(s=>`<b>${esc(s)}</b>`).join('')}</div>`:''}
+      ${row.invitation?`<p class="demand-note">主人邀请　${esc(row.invitation)}</p>`:''}
+      ${d.note?`<p class="demand-note">${esc(d.note)}</p>`:''}
+      ${sent?`<div class="request-actions" aria-label="回应邀请">
+        <button class="link-edit" data-action="dispatch-skip" data-request="${row.id}">跳过这单</button>
+        <button class="member-cta" data-action="dispatch-offer" data-request="${row.id}">申请接单 ${icon('arrow')}</button>
+      </div>`:orderActions(row,false)}
     </article>`;
+  }
+
+  function dispatchPanel(board) {
+    const q=board.dispatch;
+    if (!q) return '';
+    if (q.blocked) return '<div class="member-box">接单功能暂时受限，如需帮助请联系官方客服。</div>';
+    const orders=q.items,active=q.enabled;
+    const prices=Object.entries(q.prices).map(([key,n])=>`${key==='cat'?'喂猫':'遛狗'} ¥${Number(n)} 起`).join(' · ');
+    return `<section class="member-box dispatch-panel" aria-label="自动派单">
+      <div class="dispatch-top"><div class="dispatch-heading"><span>${icon('paw')}</span>
+        <h2>自动派单</h2><small>${active?'接收中':'已暂停'}</small></div>
+        <button type="button" role="switch" aria-label="接收自动派单" aria-checked="${active}" data-action="dispatch-toggle"><span></span></button>
+      </div>
+      <details class="dispatch-pref"><summary>${esc(board.city)} · ${esc(q.area)}　${esc(prices)}</summary>
+        <p>常用时间　${esc(q.days.join('、'))} · ${esc(q.times.join('、'))}</p>
+        <p>按同区、服务类型、每次报价和整单档期匹配，最多同时收到 3 条自动邀请。未单独设置的日期按周一至周五和周末判断，节假日请在日历单独设置。具体日期以接单日历为准。</p>
+        <p>暂停会收起自动邀请，主人单独发出的邀请仍可收到。跳过后不再自动派这单，仍能在同城列表查看。</p>
+        <a class="link-edit" href="#calendar">设置接单日历 →</a>
+      </details>
+      ${orders.length?`<div class="dispatch-count"><strong>待回应 · ${orders.length}</strong>
+          ${orders.some(row=>row.unread)?'<button class="link-edit" data-action="dispatch-read">本页邀请标为已读</button>':'<span>申请后由主人确认</span>'}</div>
+        <div class="dispatch-list">${orders.map(demandCard).join('')}</div>`:
+        `<div class="dispatch-empty"><img src="./images/order-dog.svg" alt=""><div>
+          <strong>${active?'正在帮你留意同区新单':'已暂停自动派单'}</strong>
+          <p>${active?'匹配后在这里和消息中心提醒你。':'仍可浏览同城需求，主动申请接单。'}</p>
+        </div></div>`}
+      <div class="dispatch-links"><a href="#calendar">${icon('calendar')} 调整档期</a>
+        <button data-action="dispatch-refresh">${icon('arrow')} 刷新派单</button></div>
+    </section>`;
+  }
+
+  function renderDispatch(board) {
+    const box=$('#dispatch-panel');
+    if(!box)return;
+    const open=box.querySelector('details')?.open;
+    box.innerHTML=dispatchPanel(board);
+    if(open && box.querySelector('details')) box.querySelector('details').open=true;
+  }
+
+  async function changeDispatch(action,button) {
+    const current=data?.requests;
+    if(!current?.dispatch || saving || dispatchBusy || $('#board-filters')?.hasAttribute('aria-busy'))return;
+    const serial=revision,enabled=!current.dispatch.enabled;
+    dispatchBusy=true;
+    if(button)button.disabled=true;
+    try {
+      if(action==='read'){
+        const ids=current.dispatch.items.filter(row=>row.unread).map(row=>row.noticeId);
+        if(ids.length)await syncInbox({ids});
+        if(serial!==revision || data?.requests!==current)return;
+        current.dispatch.items.forEach(row=>row.unread=false);
+        renderDispatch(current);
+        return;
+      }
+      const result=action==='refresh'?await request(boardPath(boardFilters)):
+        await request('dispatch',action==='settings'?{action,enabled}:{action,requestId:button.dataset.request});
+      if(serial!==revision || data?.requests!==current)return;
+      if(!result.dispatch)return reload();
+      if(action==='refresh' && (button || current.opportunities.length<=20)){
+        Object.assign(current,result);
+        $('#board-summary').innerHTML=boardSummary(current);
+        $('#board-filter-status').textContent=boardStatus(current);
+      }
+      current.dispatch=result.dispatch;
+      renderDispatch(current);
+      $('#board-results').innerHTML=boardResults(current);
+      if(button)toast(action==='settings'?(enabled?'已开启自动派单':'已暂停自动派单'):action==='skip'?'已跳过，不再自动派这单':'派单已刷新');
+      syncInbox().catch(()=>{});
+    } catch(err) {
+      if(button && serial===revision)toast(err.message);
+    } finally {dispatchBusy=false;if(button)button.disabled=false;}
   }
 
   function boardSummary(board) {
@@ -361,14 +445,17 @@ const memberCenter = (() => {
   }
 
   function boardResults(board) {
-    const cards = board.opportunities.map(demandCard).join('');
-    return (cards || `<div class="board-empty"><h3>暂时没有匹配的需求</h3>
+    const invited=new Set(board.dispatch?.items.map(item=>item.id));
+    const cards = board.opportunities.filter(row=>!invited.has(row.id)).map(demandCard).join('');
+    const shown=board.opportunities.filter(row=>invited.has(row.id)).length;
+    const tip=shown?`<p class="board-invited">其中 ${shown} 条已在上方邀请中展示</p>`:'';
+    return ((tip+cards) || `<div class="board-empty"><h3>暂时没有匹配的需求</h3>
       <p>${Object.keys(boardFilters).length ? '试试重置筛选，看看其他日期和区域。' : '有同城家庭发布匹配的需求后，会显示在这里。'}</p></div>`) +
       (board.more ? '<button type="button" class="link-edit more" data-action="more-board">加载更多需求</button>' : '');
   }
 
   function boardStatus(board) {
-    return `匹配 ${board.matches} 条需求 · 优先展示最适合你的需求`;
+    return `匹配 ${board.matches} 条需求 · 同区优先`;
   }
 
   function boardPage() {
@@ -376,8 +463,7 @@ const memberCenter = (() => {
     const stats = data.orderCenter.stats;
     const f = boardFilters;
     const hero = `<section class="member-box order-center-hero">
-      <div class="member-title"><h2>接单大厅</h2><a href="#history">我的订单 ${icon('arrow')}</a></div>
-      ${board.isSitter?'<a class="cal-link" href="#calendar">'+icon('calendar')+' 接单日历 · 查看安排与设置档期 '+icon('arrow')+'</a>':''}
+      <div class="member-title"><h2>接单大厅</h2><button type="button" class="link-edit board-support" data-action="open-support" aria-label="联系官方客服">客服</button><a href="#history">我的订单 ${icon('arrow')}</a></div>
       <p id="board-summary">${boardSummary(board)}</p>
       <div class="order-stat-grid">
         ${[['active','进行中'],['completed','已完成'],['reviewable','待评价']].map(([key,label])=>
@@ -391,9 +477,10 @@ const memberCenter = (() => {
         <p>通过喂养师审核后，就能查看同城家庭的需求、服务时间和预算，选择合适的订单留言申请。</p>
         <a class="member-cta" href="#sitter">${pending ? '查看审核进度' : '申请成为喂养师'} ${icon('arrow')}</a></div></section>`;
     }
-    return hero + `<section class="member-box order-demand">
+    return hero + `<div id="dispatch-panel">${dispatchPanel(board)}</div><section class="member-box order-demand">
       <div class="member-title"><h2>${esc(board.city)} · 同城待接单</h2>
         <button class="link-edit" data-action="reset-board-filter" type="button">重置筛选</button></div>
+      <details class="board-search" ${Object.keys(f).length?'open':''}><summary>按服务、日期、区域和预算筛选</summary>
       <form class="board-filters" id="board-filters" aria-label="接单筛选">
         <label>服务类型<select data-board-filter="service" name="service">
           <option value="">全部服务</option>
@@ -403,7 +490,7 @@ const memberCenter = (() => {
         <label>区域<input data-board-filter="area" name="area" maxlength="40" placeholder="区县或商圈" value="${esc(f.area)}"></label>
         <label>每次预算上限（元）<input data-board-filter="maxBudget" name="maxBudget" type="number" inputmode="numeric" min="1" max="9999" placeholder="不限" value="${esc(f.maxBudget)}"></label>
         <button type="submit" class="member-cta" data-action="apply-board-filter">筛选</button>
-      </form>
+      </form></details>
       <p class="board-filter-status" id="board-filter-status" role="status">${boardStatus(board)}</p>
       <div id="board-results">${boardResults(board)}</div>
     </section>`;
@@ -411,7 +498,7 @@ const memberCenter = (() => {
 
   async function loadBoard(filters, more = false) {
     const controls = $('#board-filters');
-    if (!controls || controls.hasAttribute('aria-busy') || saving) return;
+    if (!controls || controls.hasAttribute('aria-busy') || saving || dispatchBusy) return;
     const serial = revision;
     const previous = data.requests.opportunities;
     const status = $('#board-filter-status');
@@ -431,6 +518,7 @@ const memberCenter = (() => {
       }
       boardFilters = filters;
       data.requests = board;
+      renderDispatch(board);
       for (const field of controls.querySelectorAll('[data-board-filter]')) field.value = filters[field.name] || '';
       $('#board-summary').innerHTML = boardSummary(board);
       status.textContent = boardStatus(board);
@@ -606,7 +694,7 @@ const memberCenter = (() => {
       <div class="cal-total"><span>当月上门 <b>${c.visits.length} 次</b></span><span>预计收入 <b>¥${c.estimated}</b></span>
         <button class="link-edit" data-action="calendar-today">今天</button></div>
       ${monthGrid(c.month,dayInfo)}
-      <p class="cal-note">按上门日期统计已确认订单的预算，含已完成服务。平台暂不结算。</p>
+      <p class="cal-note">按上门日期统计已确认订单的预算，含已完成服务。自动派单优先采用你单独设置的档期。</p>
     </section>
     <section class="member-box calendar-main">
       ${title((today?'今天 · ':'')+selectedDay,editable?'<button class="link-edit" data-action="edit-availability">设置档期</button>':'')}
@@ -620,7 +708,7 @@ const memberCenter = (() => {
       ${choices('times','可接时段',slotName,d.slots,true)}
       <label>当天最多上门次数<select name="capacity"></select></label>
       ${area('reason','临时关闭原因',d.reason||'','选填，最多 120 字',120)}
-      <p class="auth-hint">仅修改这一天。未设置的日期默认三个时段均可接，保存空时段会临时关闭当天。</p>`,
+      <p class="auth-hint">仅修改这一天。未设置的日期可手动申请各时段，自动派单按常用时间匹配。保存空时段会关闭当天。</p>`,
       '保存档期','calendar',fields=>({date,slots:fields.getAll('times'),capacity:Number(fields.get('capacity')),reason:fields.get('reason')}));
     const select=form.elements.capacity;
     function recalc(){
@@ -776,6 +864,12 @@ const memberCenter = (() => {
     const unread = inbox && inbox.unread || 0;
     const noticeLink = $('#notice-link');
     noticeLink.hidden = !user;
+    const dispatchBadge=$('[data-dispatch-count]');
+    if(dispatchBadge){
+      const n=inbox?.dispatch?.unread||0;
+      dispatchBadge.hidden=!n;
+      dispatchBadge.textContent=n>99?'99+':String(n);
+    }
     noticeLink.setAttribute('aria-label','消息中心，' + unread + ' 条未读');
     document.querySelectorAll('[data-unread]').forEach(el=>{
       el.hidden = !unread;
@@ -862,7 +956,13 @@ const memberCenter = (() => {
     if (older) result.items = inbox.items.concat(result.items);
     const changed = !inbox || inbox.category!==selected || inbox.unread !== result.unread ||
       JSON.stringify(inbox.items.slice(0,20))!==JSON.stringify(result.items.slice(0,20));
-    if (changed || older || payload) inbox = result;
+    if (changed || older || payload || inbox?.dispatch?.unread!==result.dispatch?.unread) inbox = result;
+    const queue=data?.requests?.dispatch;
+    if (queue && result.dispatch && location.hash==='#orders' && !editor.open && !older && !payload) {
+      const ids=queue.items.map(x=>x.noticeId);
+      if(Math.min(result.dispatch.waiting,20)!==ids.length ||
+         (result.dispatch.newest && !ids.includes(result.dispatch.newest) && ids.length<20)) changeDispatch('refresh');
+    }
     if ($('#notice-sync')) $('#notice-sync').textContent = '';
     badges();
       if (location.hash==='#notifications' && data && (changed || older || payload)) body.innerHTML = noticePage();
@@ -888,7 +988,10 @@ const memberCenter = (() => {
       }
       if (!n.readAt) await syncInbox({id:n.id});
       if (serial!==revision) return;
-      if (n.requestId) location.hash='#order/'+n.requestId;
+      if (['dispatch','invite'].includes(n.kind) && n.requestId) {
+        dispatchFocus=n.requestId;
+        location.hash='#orders';
+      } else if (n.requestId) location.hash='#order/'+n.requestId;
       else if (n.destination && /^#support\/\d+$/.test(n.destination)) location.hash=n.destination;
       else if (/^homes#(mine|safety|chat\/[0-9a-f-]{36})$/.test(n.destination)) {
         const target=n.destination==='homes#mine' && n.booking ? '#mine/'+n.booking : n.destination.slice(5);
@@ -1381,7 +1484,15 @@ const memberCenter = (() => {
     else if (location.hash==='#referral') body.innerHTML = referralPage();
     else if (location.hash==='#earnings') body.innerHTML = earningsPage();
     else if (location.hash==='#disputes') body.innerHTML = disputesPage();
-    else if (location.hash==='#orders') body.innerHTML = boardPage();
+    else if (location.hash==='#orders') {
+      body.innerHTML = boardPage();
+      if(dispatchFocus) {
+        const target=[...body.querySelectorAll('.dispatch-card')].find(el=>el.dataset.demand===dispatchFocus);
+        if(target) { target.classList.add('highlight'); target.scrollIntoView({block:'center'}); }
+        else toast('这条邀请已处理或当前不再可接。');
+        dispatchFocus='';
+      }
+    }
     else if (location.hash==='#calendar') body.innerHTML = calendarPage();
     else if (location.hash==='#history') body.innerHTML = historyPage();
     else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
@@ -1690,19 +1801,22 @@ const memberCenter = (() => {
         editor.close();
         if (location.hash==='#orders' && (action==='offers' || action==='offers/withdraw')) {
           const row = data.requests.opportunities.find(r=>r.id===(result.offer?.requestId || result.id));
-          if (!row) await reload();
+          if (data.requests.dispatch || !row) {
+            await reload();
+            syncInbox().catch(()=>{});
+          }
           else {
             row.hasOffer = action==='offers';
             row.offerStatus = result.offer?.status || null;
             $('#board-results').innerHTML = boardResults(data.requests);
           }
-        } else if (action === 'requests' || action === 'offers' || action==='calendar' || action==='checkins' || action.startsWith('requests/') || action.startsWith('offers/')) {
+        } else if (action === 'request-invites' || action === 'requests' || action === 'offers' || action==='calendar' || action==='checkins' || action.startsWith('requests/') || action.startsWith('offers/')) {
           await reload();
         } else if (action === 'withdrawals' || action === 'reports') {
           await reload();
         } else draw();
         toast(({profile:'个人资料已保存', pets:'宠物档案已保存', 'pets/remove':'已删除宠物档案',
-          calendar:'接单档期已保存', checkins:'打卡成功，已通知宠物主人', application:'申请已提交，等待审核', 'application/withdraw':'申请已撤回', requests:'照护需求已发布', offers:'接单申请已提交',
+          'request-invites':'邀请已发送，等待喂养师申请', calendar:'接单档期已保存', checkins:'打卡成功，已通知宠物主人', application:'申请已提交，等待审核', 'application/withdraw':'申请已撤回', requests:'照护需求已发布', offers:'接单申请已提交',
           'requests/cancel':'需求已取消', 'requests/start':'服务已开始', 'requests/complete':'已标记完成',
           'requests/confirm':'已确认喂养师', 'offers/withdraw':'接单申请已撤回', withdrawals:'提现申请已提交'})[action] || '操作已完成');
       } catch (error) {
@@ -1780,6 +1894,15 @@ const memberCenter = (() => {
       case 'calendar-today': selectedDay=requestDate(); return reload();
       case 'edit-availability': return editAvailability();
       case 'checkin': return editCheckin(btn.dataset.day,btn.dataset.slot);
+      case 'dispatch-read': return changeDispatch('read',btn);
+      case 'dispatch-toggle': return changeDispatch('settings',btn);
+      case 'dispatch-skip': return changeDispatch('skip',btn);
+      case 'dispatch-refresh': return changeDispatch('refresh',btn);
+      case 'dispatch-offer': {
+        const row=data.requests.dispatch.items.find(r=>r.id===btn.dataset.request);
+        if(row)offerEditor(row);
+        return;
+      }
       case 'reset-board-filter': return loadBoard({});
       case 'more-board': return loadBoard(boardFilters,true);
       case 'older-history': return olderHistory(btn);
@@ -1835,6 +1958,7 @@ const memberCenter = (() => {
     session(next) {
       selectedDay=requestDate();
       boardFilters = {};
+      dispatchFocus='';
       historyFilter = 'all';
       user = next;
       inboxVersion++;
