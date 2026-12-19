@@ -7,7 +7,7 @@ import { adminRoute } from './admin.mjs';
 import { orderRoute, sitterRoute } from './orders.mjs';
 import { createTicket, myTickets, ticketDetail, addTicketMessage, adminSupport } from './support.mjs';
 import { publicStats } from './public-stats.mjs';
-import { paymentRoute, adminPaymentRoute } from './payments.mjs';
+import { paymentRoute, adminPaymentRoute, wechatNotify } from './payments.mjs';
 const COOKIE = '__Host-pudding';
 const TTL = 7 * 24 * 3600;
 const ROUNDS = 100000; // Workers Web Crypto 的 PBKDF2 上限，另使用独立的 Worker Secret。
@@ -88,6 +88,7 @@ async function route(request, env) {
   if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
     return error('请从本站发起请求。', 403);
   }
+  if (path==='/api/payments/wechat/notify' && request.method==='POST') return wechatNotify(request,DB,env);
   if (path==='/api/public-reviews') return request.method==='GET'?publicReviews(url,DB,reply):error('请求方法错误。',405);
   if (path==='/api/public-stats') return request.method==='GET'?publicStats(DB,reply):error('请求方法错误。',405);
   if (path === '/api/support' || path === '/api/support-detail' || path === '/api/support-message') {
@@ -160,7 +161,7 @@ async function route(request, env) {
       if (path==='/api/admin/home-review') return homeRoute(url,DB,user,await readBody(request),reply);
       if (path==='/api/admin/support-action') return adminSupport(url,DB,user,await readBody(request),reply);
       if (path==='/api/admin/support') return adminSupport(url,DB,user,null,reply);
-      if (path==='/api/admin/payments' || path==='/api/admin/refunds') return adminPaymentRoute(url,DB,user,write?await readBody(request):null,reply);
+      if (path==='/api/admin/payments' || path==='/api/admin/refunds') return adminPaymentRoute(url,DB,user,write?await readBody(request):null,reply,env);
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
     const bucket = ['/api/messages','/api/inquiries'].includes(path) ? 'chat:' : path === '/api/service-records' ? 'record:' :
@@ -176,7 +177,7 @@ async function route(request, env) {
     if (orders) {
       const body = write ? await readBody(request,['/api/messages','/api/service-records','/api/checkins'].includes(path) ? 65536 : path==='/api/requests'?20000:12000) : null;
       if (write && (!body || typeof body !== 'object' || Array.isArray(body))) return error('请求内容无效或过大。',400);
-      if (path==='/api/payments' || path==='/api/payments/create' || path==='/api/refunds') return paymentRoute(url,DB,user.id,body,reply,env);
+      if (path==='/api/payments' || path==='/api/payments/create' || path==='/api/refunds') return paymentRoute(url,DB,user.id,body,reply,env,request);
       return orderRoute(url, DB, user.id, body, reply);
     }
     return memberRoute(path, DB, user.id, write ? await readBody(request, path === '/api/pets' ? 65536 : 8192) : null, reply);

@@ -124,6 +124,24 @@ npx wrangler dev
 
 线上 D1 和 Worker 已配置。后续如有新的数据库迁移，先运行 `npx wrangler d1 migrations apply pudding-pet-auth --remote`。修改后用 `npx wrangler deploy` 更新 Workers。保留 Cloudflare 中现有的 `AUTH_PEPPER` 密钥，直接替换会导致原有密码无法验证。不要把密钥写入代码或静态文件。GitHub 推送只会更新 Pages。
 
+## 微信支付配置
+
+支付代码支持微信支付 V3 H5 下单、支付回调验签与解密、退款下单和退款回调。当前 Worker 默认关闭真实支付，缺少商户配置时只创建待支付内部记录，不会显示支付成功。
+
+要启用真实支付，请在 Cloudflare Worker 的 Secrets 中配置以下名称。Secret 内容不要提交到 GitHub，也不要发送到聊天中。
+
+- `WECHAT_PAY_MCH_ID` 微信支付商户号
+- `WECHAT_PAY_APP_ID` 公众号或开放平台 AppID
+- `WECHAT_PAY_API_V3_KEY` 32 字节 API v3 密钥
+- `WECHAT_PAY_PRIVATE_KEY` 商户 API 证书私钥 PEM
+- `WECHAT_PAY_SERIAL_NO` 商户证书序列号
+- `WECHAT_PAY_PLATFORM_PUBLIC_KEY` 微信支付平台证书公钥 PEM
+- `WECHAT_PAY_NOTIFY_URL` `https://pudding-pet.pudding-pet.workers.dev/api/payments/wechat/notify`
+- `WECHAT_PAY_REFUND_NOTIFY_URL` 退款回调地址，可与支付回调共用
+- `WECHAT_PAY_ADAPTER_ENABLED` 配置完成并完成小额测试后设置为 `true`
+
+启用前要在微信支付商户平台配置支付和退款回调域名，并用测试订单验证支付回调签名、金额校验、重复回调幂等和退款回调。平台托管状态只在微信回调确认支付后变为“已支付”，管理员释放托管仍是平台内部操作。
+
 - `index.html` 包含首页布局与小图标。
 - `home.css` 定义电脑、平板与手机布局。
 - `home.js` 包含演示数据、筛选、收藏与弹窗交互。

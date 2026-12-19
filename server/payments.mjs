@@ -12,8 +12,83 @@ const cents = value => {
 };
 const paymentStates = ['pending','paid','held','released','refund_pending','partially_refunded','refunded','failed','cancelled'];
 const refundStates = ['pending','approved','rejected','processed','cancelled'];
-const configured = env => Boolean(env?.WECHAT_PAY_MCH_ID && env?.WECHAT_PAY_API_V3_KEY && env?.WECHAT_PAY_APP_ID && env?.WECHAT_PAY_PRIVATE_KEY);
+const configured = env => Boolean(env?.WECHAT_PAY_MCH_ID && env?.WECHAT_PAY_API_V3_KEY && env?.WECHAT_PAY_APP_ID &&
+  env?.WECHAT_PAY_PRIVATE_KEY && env?.WECHAT_PAY_SERIAL_NO && env?.WECHAT_PAY_NOTIFY_URL && env?.WECHAT_PAY_PLATFORM_PUBLIC_KEY);
 const adapterReady = env => configured(env) && env?.WECHAT_PAY_ADAPTER_ENABLED === 'true';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+function pemBytes(pem) {
+  const value=String(pem||'').replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g,'');
+  if (!value) throw new Error('missing PEM');
+  const binary=atob(value);
+  return Uint8Array.from(binary,c=>c.charCodeAt(0));
+}
+async function privateKey(pem) {
+  return crypto.subtle.importKey('pkcs8',pemBytes(pem),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
+}
+function b64(bytes) { return btoa(String.fromCharCode(...new Uint8Array(bytes))); }
+function nonce(size=16) { return b64(crypto.getRandomValues(new Uint8Array(size))).replace(/[^A-Za-z0-9]/g,'').slice(0,32); }
+async function wechatRequest(env, method, path, payload) {
+  const body=payload==null?'':JSON.stringify(payload), ts=Math.floor(Date.now()/1000).toString(), n=nonce();
+  const message=method+'\n'+path+'\n'+ts+'\n'+n+'\n'+body+'\n';
+  const key=await privateKey(env.WECHAT_PAY_PRIVATE_KEY);
+  const signature=b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,encoder.encode(message)));
+  const authorization='WECHATPAY2-SHA256-RSA2048 mchid="'+env.WECHAT_PAY_MCH_ID+'",nonce_str="'+n+'",timestamp="'+ts+'",serial_no="'+env.WECHAT_PAY_SERIAL_NO+'",signature="'+signature+'"';
+  const response=await fetch('https://api.mch.weixin.qq.com'+path,{method,headers:{'Authorization':authorization,'Accept':'application/json','Content-Type':'application/json'},body:body||undefined});
+  const text=await response.text();
+  let data={}; try { data=JSON.parse(text); } catch { data={message:text}; }
+  if (!response.ok) throw new Error('微信支付接口失败：'+(data.message||response.status));
+  return data;
+}
+async function publicKey(pem) {
+  return crypto.subtle.importKey('spki',pemBytes(pem),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+}
+async function verifyNotify(env, request, body) {
+  const ts=request.headers.get('Wechatpay-Timestamp')||'', n=request.headers.get('Wechatpay-Nonce')||'', sig=request.headers.get('Wechatpay-Signature')||'';
+  if (!ts || !n || !sig || !env.WECHAT_PAY_PLATFORM_PUBLIC_KEY) return false;
+  try { return await crypto.subtle.verify('RSASSA-PKCS1-v1_5',await publicKey(env.WECHAT_PAY_PLATFORM_PUBLIC_KEY),Uint8Array.from(atob(sig),c=>c.charCodeAt(0)),encoder.encode(ts+'\n'+n+'\n'+body+'\n')); } catch { return false; }
+}
+async function decryptNotify(env, resource) {
+  const key=await crypto.subtle.importKey('raw',encoder.encode(env.WECHAT_PAY_API_V3_KEY),'AES-GCM',false,['decrypt']);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:encoder.encode(resource.nonce),additionalData:encoder.encode(resource.associated_data||'')},key,Uint8Array.from(atob(resource.ciphertext),c=>c.charCodeAt(0)));
+  return JSON.parse(decoder.decode(plain));
+}
+export async function wechatNotify(request, db, env) {
+  const body=await request.text();
+  if (!configured(env) || !(await verifyNotify(env,request,body))) return new Response('invalid signature',{status:401});
+  let data; try { data=await decryptNotify(env,JSON.parse(body).resource); } catch { return new Response('invalid notification',{status:400}); }
+  if (data.refund_status && data.out_refund_no) {
+    const refund=await db.prepare(`SELECT id,payment_id AS paymentId,amount_cents AS amountCents FROM payment_refunds WHERE provider_refund_no=?`).bind(data.out_refund_no).first();
+    if (!refund) return Response.json({code:'SUCCESS',message:'成功'});
+    if (data.refund_status==='SUCCESS') {
+      await db.prepare(`UPDATE payment_refunds SET status='processed',provider_refund_status=?,processed_at=unixepoch() WHERE id=? AND status IN ('approved','processed')`).bind(data.refund_status,refund.id).run();
+      const payment=await db.prepare(`SELECT amount_cents AS amount FROM payment_orders WHERE id=?`).bind(refund.paymentId).first();
+      const sum=await db.prepare(`SELECT COALESCE(SUM(amount_cents),0) AS total FROM payment_refunds WHERE payment_id=? AND status='processed'`).bind(refund.paymentId).first();
+      const state=Number(sum?.total||0)>=Number(payment?.amount||0)?'refunded':'partially_refunded';
+      await db.prepare(`UPDATE payment_orders SET status=?,status_before_refund=NULL,updated_at=unixepoch() WHERE id=?`).bind(state,refund.paymentId).run();
+    } else {
+      await db.prepare(`UPDATE payment_refunds SET provider_refund_status=? WHERE id=?`).bind(data.refund_status,refund.id).run();
+    }
+    return Response.json({code:'SUCCESS',message:'成功'});
+  }
+  const state=data.trade_state, out=data.out_trade_no, transaction=data.transaction_id, total=Number(data.amount?.total||0);
+  if (!out || !transaction) return new Response('bad notification',{status:400});
+  const row=await db.prepare(`SELECT id,amount_cents AS amountCents,status FROM payment_orders WHERE provider_trade_no=?`).bind(out).first();
+  if (!row) return new Response('ok');
+  if (state==='SUCCESS' && total===Number(row.amountCents) && ['pending','failed'].includes(row.status)) {
+    await db.prepare(`UPDATE payment_orders SET status='paid',provider='wechat',provider_transaction_no=?,paid_at=unixepoch(),held_at=unixepoch(),updated_at=unixepoch(),note='微信支付已确认，资金待托管释放' WHERE id=?`).bind(transaction,row.id).run();
+    await db.prepare(`INSERT INTO payment_events(payment_id,kind,body) VALUES(?,?,?)`).bind(row.id,'wechat_paid',transaction).run();
+  }
+  return Response.json({code:'SUCCESS',message:'成功'});
+}
+async function createWechatH5(env, payment, order, request) {
+  const outTradeNo=payment.providerTradeNo || ('PL'+Date.now().toString(36)+String(payment.id));
+  const clientIp=(request?.headers.get('CF-Connecting-IP')||'127.0.0.1').replace(/[^0-9a-fA-F:.]/g,'').slice(0,45)||'127.0.0.1';
+  const data=await wechatRequest(env,'POST','/v3/pay/transactions/h5',{appid:env.WECHAT_PAY_APP_ID,mchid:env.WECHAT_PAY_MCH_ID,
+    description:'爪邻里宠物照护',out_trade_no:outTradeNo,notify_url:env.WECHAT_PAY_NOTIFY_URL,
+    amount:{total:payment.amountCents,currency:'CNY'},scene_info:{payer_client_ip:clientIp,h5_info:{type:'Wap'}}});
+  return {outTradeNo,h5Url:data.h5_url};
+}
 const paymentSelect = `p.id,p.order_type AS orderType,p.order_id AS orderId,p.payer_id AS payerId,p.payee_id AS payeeId,
   p.amount_cents AS amountCents,p.platform_fee_cents AS platformFeeCents,p.payee_cents AS payeeCents,p.provider,
   p.provider_trade_no AS providerTradeNo,p.provider_transaction_no AS providerTransactionNo,p.status,p.created_at AS createdAt,p.paid_at AS paidAt,p.held_at AS heldAt,
@@ -47,20 +122,29 @@ async function orderAmount(db, uid, type, id) {
   return null;
 }
 
-async function createPayment(db, uid, body, reply, env) {
+async function createPayment(db, uid, body, reply, env, request) {
   const type=body?.orderType, id=typeof body?.orderId==='string'?body.orderId.trim():'';
   if (!['care','home'].includes(type) || !id) return invalid('请检查订单类型和编号。',reply);
   const order=await orderAmount(db,uid,type,id);
   if (!order || !order.allowed.includes(order.status)) return invalid('当前订单还不能发起支付。',reply,409);
   const existing=await db.prepare(`SELECT ${paymentSelect} FROM payment_orders p WHERE order_type=? AND order_id=?`).bind(type,id).first();
-  if (existing) return reply({accountId:uid,payment:existing,paymentReady:adapterReady(env),message:adapterReady(env)?'支付单已创建，请继续完成微信支付。':'平台尚未启用真实支付渠道，暂不能收款。'});
+  if (existing) {
+    if (adapterReady(env) && existing.status==='pending') {
+      const h5=await createWechatH5(env,existing,order,request);
+      await db.prepare(`UPDATE payment_orders SET provider='wechat',provider_trade_no=?,note='微信支付待付款',updated_at=unixepoch() WHERE id=? AND status='pending'`).bind(h5.outTradeNo,existing.id).run();
+      existing.provider='wechat'; existing.providerTradeNo=h5.outTradeNo;
+      return reply({accountId:uid,payment:existing,paymentReady:true,payUrl:h5.h5Url,message:'请在微信支付页面完成付款。'});
+    }
+    return reply({accountId:uid,payment:existing,paymentReady:adapterReady(env),message:adapterReady(env)?'支付单已创建，请继续完成微信支付。':'平台尚未启用真实支付渠道，暂不能收款。'});
+  }
   const amount=cents(order.total), fee=Math.floor(amount*10/100), payee=amount-fee;
   const created=await db.prepare(`INSERT INTO payment_orders(order_type,order_id,payer_id,payee_id,amount_cents,platform_fee_cents,payee_cents,provider,note)
     VALUES(?,?,?,?,?,?,?,?,?) RETURNING ${paymentReturning}`).bind(type,id,uid,order.payeeId,amount,fee,payee,adapterReady(env)?'wechat':'unconfigured','等待支付渠道配置').first();
   if (!adapterReady(env)) return reply({accountId:uid,paymentReady:false,payment:created,message:'平台尚未启用真实支付渠道，暂不能收款。'});
-  // The actual WeChat JSAPI/native prepay request is intentionally gated behind merchant secrets.
-  // A configured deployment can add its provider adapter without changing the escrow tables.
-  return reply({accountId:uid,paymentReady:false,amountCents:amount,platformFeeCents:fee,payeeCents:payee,message:'微信支付适配器尚未启用，请联系平台配置支付渠道。'},503);
+  const h5=await createWechatH5(env,created,order,request);
+  await db.prepare(`UPDATE payment_orders SET provider='wechat',provider_trade_no=?,note='微信支付待付款',updated_at=unixepoch() WHERE id=? AND status='pending'`).bind(h5.outTradeNo,created.id).run();
+  created.provider='wechat'; created.providerTradeNo=h5.outTradeNo;
+  return reply({accountId:uid,payment:created,paymentReady:true,payUrl:h5.h5Url,message:'请在微信支付页面完成付款。'});
 }
 
 async function getPayments(db, uid, url, reply) {
@@ -85,16 +169,16 @@ async function requestRefund(db, uid, body, reply) {
   return reply({accountId:uid,refund:row},201);
 }
 
-export async function paymentRoute(url, db, uid, body, reply, env) {
+export async function paymentRoute(url, db, uid, body, reply, env, request) {
   try {
     if (url.pathname==='/api/payments' && !body) return getPayments(db,uid,url,reply);
-    if (url.pathname==='/api/payments/create') return createPayment(db,uid,body,reply,env);
+    if (url.pathname==='/api/payments/create') return createPayment(db,uid,body,reply,env,request);
     if (url.pathname==='/api/refunds') return body ? requestRefund(db,uid,body,reply) : getPayments(db,uid,url,reply);
     return invalid('接口不存在。',reply,404);
   } catch (error) { if (error instanceof Invalid) return invalid(error.message,reply); throw error; }
 }
 
-export async function adminPaymentRoute(url, db, user, body, reply) {
+export async function adminPaymentRoute(url, db, user, body, reply, env) {
   const route=url.pathname.slice('/api/admin/'.length);
   if (route==='payments') {
     if (body) {
@@ -117,12 +201,24 @@ export async function adminPaymentRoute(url, db, user, body, reply) {
     if (body) {
       if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['approved','rejected','processed','cancelled'].includes(body.action)) return invalid('请检查退款处理参数。',reply);
       const note=text(body.note,300), next=body.action;
+      let providerStatus='';
+      if (next==='processed') {
+        if (!adapterReady(env)) return invalid('真实退款渠道未配置，不能标记为已处理。',reply,503);
+        const target=await db.prepare(`SELECT r.id,r.payment_id AS paymentId,r.amount_cents AS amountCents,p.provider_trade_no AS providerTradeNo,p.amount_cents AS totalCents,p.provider
+          FROM payment_refunds r JOIN payment_orders p ON p.id=r.payment_id WHERE r.id=? AND r.status='approved'`).bind(body.id).first();
+        if (!target || target.provider!=='wechat' || !target.providerTradeNo) return invalid('支付单缺少微信交易号，不能发起退款。',reply,409);
+        const refundNo='RF'+Date.now().toString(36)+String(target.id);
+        const result=await wechatRequest(env,'POST','/v3/refund/domestic/refunds',{out_trade_no:target.providerTradeNo,out_refund_no:refundNo,reason:note||'爪邻里订单退款',notify_url:env.WECHAT_PAY_REFUND_NOTIFY_URL||env.WECHAT_PAY_NOTIFY_URL,amount:{refund:target.amountCents,total:target.totalCents,currency:'CNY'}});
+        providerStatus=result.status||'PROCESSING';
+        await db.prepare(`UPDATE payment_refunds SET provider_refund_no=?,provider_refund_status=? WHERE id=?`).bind(refundNo,providerStatus,body.id).run();
+      }
+      const nextStatus=next==='processed' && providerStatus && providerStatus!=='SUCCESS'?'approved':next;
       const row=await db.prepare(`UPDATE payment_refunds SET status=?,reviewer_id=?,review_note=?,reviewed_at=unixepoch(),processed_at=CASE WHEN ?='processed' THEN unixepoch() ELSE processed_at END
-        WHERE id=? AND status IN ('pending','approved') RETURNING ${refundReturning}`).bind(next,user.id,note,next,body.id).first();
+        WHERE id=? AND status IN ('pending','approved') RETURNING ${refundReturning}`).bind(nextStatus,user.id,note,nextStatus,body.id).first();
       if (!row) return invalid('退款申请已变化。',reply,409);
-      if (next==='rejected' || next==='cancelled') {
+      if (nextStatus==='rejected' || nextStatus==='cancelled') {
         await db.prepare(`UPDATE payment_orders SET status=COALESCE(status_before_refund,'paid'),status_before_refund=NULL,updated_at=unixepoch() WHERE id=? AND status='refund_pending'`).bind(row.paymentId).run();
-      } else if (next==='processed') {
+      } else if (nextStatus==='processed') {
         const payment=await db.prepare(`SELECT amount_cents AS amount FROM payment_orders WHERE id=?`).bind(row.paymentId).first();
         const sum=await db.prepare(`SELECT COALESCE(SUM(amount_cents),0) AS total FROM payment_refunds WHERE payment_id=? AND status='processed'`).bind(row.paymentId).first();
         const state=Number(sum?.total||0)>=Number(payment?.amount||0)?'refunded':'partially_refunded';
