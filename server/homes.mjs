@@ -90,18 +90,20 @@ export async function directory(url,db,reply) {
   if (id) {
     const row=await db.prepare(`SELECT id,kind,details,cover,version FROM reviewed_homes WHERE id=? AND ${approved}`).bind(id,today()).first();
     if (!row) return reply({message:'这家暂未开放，请看看其他家庭。'},404);
-    const [places,ratings]=await db.batch([
+    const [places,ratings,closures]=await db.batch([
       db.prepare(`SELECT arrival,departure,slot,SUM(units) AS units FROM home_bookings
         WHERE home_id=? AND status='confirmed' AND departure>? GROUP BY arrival,departure,slot`).bind(id,today()),
-      db.prepare('SELECT COUNT(rating) AS reviews,ROUND(AVG(rating),2) AS score FROM home_bookings WHERE home_id=?').bind(id)
+      db.prepare('SELECT COUNT(rating) AS reviews,ROUND(AVG(rating),2) AS score FROM home_bookings WHERE home_id=?').bind(id),
+      db.prepare('SELECT day FROM home_closures WHERE home_id=? AND day>=date(\'now\',\'+8 hours\') ORDER BY day').bind(id)
     ]);
-    return reply({...row,details:JSON.parse(row.details),places:places.results,...ratings.results[0]});
+    return reply({...row,details:JSON.parse(row.details),places:places.results,closedDays:closures.results.map(r=>r.day),...ratings.results[0]});
   }
   const kind=q.get('kind')==='stay'?'stay':'cafe';
   const {results}=await db.prepare(`SELECT id,kind,details,version,length(cover)>0 AS photo,
-    (SELECT ROUND(AVG(rating),2) FROM home_bookings WHERE home_id=homes.id) AS score
+    (SELECT ROUND(AVG(rating),2) FROM home_bookings WHERE home_id=homes.id) AS score,
+    (SELECT COALESCE(json_group_array(day),'[]') FROM home_closures c WHERE c.home_id=homes.id) AS closedDays
     FROM reviewed_homes homes WHERE kind=? AND ${approved} ORDER BY updated DESC,id LIMIT 100`).bind(kind,today()).all();
-  return reply({items:results.map(r=>({...r,details:JSON.parse(r.details)}))});
+  return reply({items:results.map(r=>({...r,details:JSON.parse(r.details),closedDays:JSON.parse(r.closedDays||'[]')}))});
 }
 export async function homeCover(url,db,reply) {
   const row=await db.prepare(`SELECT cover FROM reviewed_homes WHERE id=? AND version=? AND ${approved}`)
@@ -113,7 +115,10 @@ export async function homeCover(url,db,reply) {
 
 async function mine(db,uid,reply) {
   const [homes,bookings]=await db.batch([
-    db.prepare('SELECT id,kind,details,status,version,feedback,EXISTS(SELECT 1 FROM reviewed_homes r WHERE r.id=homes.id) AS reviewed FROM homes WHERE host=? ORDER BY updated DESC').bind(uid),
+    db.prepare(`SELECT id,kind,details,status,version,feedback,
+      COALESCE((SELECT json_group_array(day) FROM home_closures c WHERE c.home_id=homes.id),'[]') AS closedDays,
+      EXISTS(SELECT 1 FROM reviewed_homes r WHERE r.id=homes.id) AS reviewed
+      FROM homes WHERE host=? ORDER BY updated DESC`).bind(uid),
     db.prepare(`SELECT b.id,b.home_id AS homeId,b.arrival,b.departure,b.slot,b.status,b.total,b.details,b.rating,b.comment,
       CASE WHEN b.guest=? THEN (SELECT status FROM review_shares WHERE booking_id=b.id) END AS shareStatus,
       CASE WHEN b.guest=? THEN (SELECT reason FROM review_shares WHERE booking_id=b.id) END AS shareReason,
@@ -126,7 +131,7 @@ async function mine(db,uid,reply) {
       FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE b.guest=? OR h.host=?
       ORDER BY b.status IN ('pending','confirmed') DESC,b.updated DESC`).bind(uid,uid,uid,uid,today(),uid,uid)
   ]);
-  const unpack=r=>({...r,details:JSON.parse(r.details)});
+  const unpack=r=>({...r,details:JSON.parse(r.details),closedDays:JSON.parse(r.closedDays||'[]')});
   return reply({accountId:uid,homes:homes.results.map(unpack),bookings:bookings.results.map(unpack)});
 }
 
@@ -137,12 +142,18 @@ const room=`NOT EXISTS(
       WHERE b.home_id=? AND b.status='confirmed' AND b.slot=?
         AND b.arrival<=d.value AND b.departure>d.value) + ? > ?
 ) AND NOT EXISTS (
+  SELECT 1 FROM home_closures c
+    WHERE c.home_id=? AND c.day IN (SELECT value FROM json_each(?))
+) AND NOT EXISTS (
   SELECT 1 FROM home_bookings b JOIN homes other ON other.id=b.home_id
   WHERE other.host=? AND b.home_id<>? AND b.status='confirmed' AND b.arrival<? AND b.departure>?
     AND (b.slot='' OR ?='' OR (substr(b.slot,1,5)<substr(?,7) AND substr(b.slot,7)>substr(?,1,5)))
 )`;
-const capacity=(h,start,end,slot,units)=>[JSON.stringify(periods(start,end)),h.homeId,slot,units,h.capacity,
-  h.host,h.homeId,end,start,slot,slot,slot];
+const capacity=(h,start,end,slot,units)=>{
+  const days=JSON.stringify(periods(start,end));
+  return [days,h.homeId,slot,units,h.capacity,h.homeId,days,
+    h.host,h.homeId,end,start,slot,slot,slot];
+};
 
 async function reserve(db,uid,b,reply) {
   const home=await db.prepare(`SELECT id AS homeId,kind,host,details,version FROM reviewed_homes WHERE id=? AND status='approved' AND host<>?`)
@@ -151,6 +162,9 @@ async function reserve(db,uid,b,reply) {
   const d=JSON.parse(home.details),cafe=home.kind==='cafe';
   const start=date(b.arrival),end=cafe?shift(start,1):date(b.departure);
   check(start>=d.start && (cafe?start:end)<=d.end && start<end,'日期超出开放范围。');
+  const closed=await db.prepare('SELECT day FROM home_closures WHERE home_id=? AND day IN (SELECT value FROM json_each(?))')
+    .bind(home.homeId,JSON.stringify(periods(start,end))).all();
+  check(!closed.results.length,'所选日期包含房主临时关闭的日期，请换一个时间。',409);
   const slot=cafe?str(b.slot,11,11):'';
   check(!cafe || (d.slots.includes(slot)&&start+'T'+slot.slice(0,5)>localNow().slice(0,16)),'请选择尚未开始的场次。');
   const plan=d.plans[integer(b.plan,0,d.plans.length-1)];
@@ -202,6 +216,43 @@ async function respond(db,uid,b,reply) {
   return reply(row);
 }
 
+async function closures(db,uid,url,body,reply) {
+  const id=body?.id||url.searchParams.get('id')||'';
+  const home=await db.prepare('SELECT id,kind,host,details,status,version FROM homes WHERE id=? AND host=?').bind(id,uid).first();
+  check(home,'找不到这条寄宿发布。',404);
+  check(home.kind==='stay','接待日历目前只适用于家庭寄宿。');
+  const d=JSON.parse(home.details);
+  if (!body) {
+    const {results}=await db.prepare('SELECT day,reason FROM home_closures WHERE home_id=? ORDER BY day').bind(id).all();
+    return reply({homeId:id,version:home.version,days:results});
+  }
+  check(body.accountId===uid,'当前账号已切换，请刷新页面。',409);
+  const closed=body.action==='close';
+  check(closed||body.action==='open','请选择关闭或恢复日期。');
+  const target=date(body.day);
+  check(target>=d.start&&target<d.end,'只能调整开放范围内的接待日期。');
+  check(body.version===home.version,'发布信息已更新，请刷新日历。',409);
+  if (closed) {
+    const reason=str(body.reason||'',120,0);
+    const row=await db.prepare(`INSERT INTO home_closures(home_id,day,reason,updated_at)
+      SELECT ?,?,?,unixepoch() WHERE NOT EXISTS(
+        SELECT 1 FROM home_bookings WHERE home_id=? AND status IN ('pending','confirmed')
+          AND arrival<=? AND departure>?
+      ) RETURNING day,reason`).bind(id,target,reason,id,target,target).first();
+    check(row,'这一天已有待确认或已确认预约，请先处理预约后再关闭。',409);
+    const bumped=await db.prepare('UPDATE homes SET version=version+1,updated=unixepoch() WHERE id=? AND host=? AND version=? RETURNING version')
+      .bind(id,uid,home.version).first();
+    check(bumped,'发布信息已更新，请刷新日历。',409);
+    return reply({homeId:id,day:row.day,reason:row.reason,version:bumped.version},201);
+  }
+  const row=await db.prepare('DELETE FROM home_closures WHERE home_id=? AND day=? RETURNING day,reason').bind(id,target).first();
+  check(row,'这一天本来就是开放状态。',404);
+  const bumped=await db.prepare('UPDATE homes SET version=version+1,updated=unixepoch() WHERE id=? AND host=? AND version=? RETURNING version')
+    .bind(id,uid,home.version).first();
+  check(bumped,'发布信息已更新，请刷新日历。',409);
+  return reply({homeId:id,day:row.day,reason:row.reason,version:bumped.version});
+}
+
 async function chat(db,uid,id,body,reply) {
   const participants=`SELECT b.id FROM home_bookings b JOIN homes h ON h.id=b.home_id
     WHERE b.id=? AND (b.guest=? OR h.host=?)`;
@@ -248,6 +299,7 @@ export async function homeRoute(url,db,user,body,reply) {
     }
     if (path==='/api/admin/home-review') return await moderate(db,user,body,reply);
     if (path==='/api/homes/mine') return await mine(db,uid,reply);
+    if (path==='/api/homes/closures') return await closures(db,uid,url,body,reply);
     if (path==='/api/homes/chat') return await chat(db,uid,body?.id||url.searchParams.get('id')||'',body,reply);
     if (path==='/api/homes/edit') {
       const row=await db.prepare('SELECT id,kind,details,version,cover,address,qualification FROM homes WHERE id=? AND host=?')

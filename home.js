@@ -235,8 +235,11 @@ function toast(message) {
 }
 
 function updateLikes() {
-  $('#saved b').hidden = favorites.size === 0;
-  $('#saved b').textContent = favorites.size;
+  const saved = $('#saved');
+  if (saved) {
+    saved.querySelector('b').hidden = favorites.size === 0;
+    saved.querySelector('b').textContent = favorites.size;
+  }
   document.querySelectorAll('[data-fav]').forEach(btn => {
     btn.setAttribute('aria-pressed', String(favorites.has(btn.dataset.fav)));
   });
@@ -404,7 +407,8 @@ function initActivityWall() {
 
 $('#guide').onclick = guide;
 $('#steps').onclick = guide;
-$('#saved').onclick = showSaved;
+window.pawNeighborhoodFavorites = showSaved;
+if ($('#saved')) $('#saved').onclick = showSaved;
 $('#when').onclick = chooseDate;
 $('#sort').onchange = event => {
   state.sort = event.target.value;

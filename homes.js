@@ -99,7 +99,7 @@
     let visible;
     function filter(){
       const city=$('#city').value,when=$('#date').value,f=$('#feature').value;
-      visible=rows.filter(({details:d})=>(!city||city===d.city)&&(!when||(when>=d.start&&(cafe?when<=d.end:when<d.end)))&&
+      visible=rows.filter(({details:d,closedDays=[]})=>(!city||city===d.city)&&(!when||(when>=d.start&&(cafe?when<=d.end:when<d.end)&&!closedDays.includes(when)))&&
         (!f||(cafe?(f==='免费'?d.plans.some(p=>!p.cents):d.services.includes(f)):d.accepted.some(k=>labels[k]===f))));
       $('#count').textContent=visible.length+' 家'+(items.length?'':'示例');
       $('#cards').innerHTML=visible.map(card).join('')||'<p>暂时没有符合条件的家庭，换个日期或偏好试试。</p>';
@@ -120,7 +120,7 @@
   let selectedDate='';
   const petChoices=(pets,chosen=[])=>pets.length?`<div class="checks">${pets.map(p=>`<label><input name="petIds" type="checkbox" value="${p.id}" ${chosen.some(a=>a.name===p.name&&a.species===p.species)?'checked':''}>${esc(p.name)} · ${labels[p.species]}</label>`).join('')}</div>`:'<p class="tip">暂无匹配的宠物档案。<a href="./#pets">去添加宠物 →</a></p>';
   function visit(r,pets) {
-    const d=r.details,cafe=r.kind==='cafe',min=d.start>day()?d.start:day(),max=cafe?d.end:day(-1,d.end);
+    const d=r.details,cafe=r.kind==='cafe',closedDays=new Set(r.closedDays||[]),min=d.start>day()?d.start:day(),max=cafe?d.end:day(-1,d.end);
     const start=selectedDate>=min&&selectedDate<=max?selectedDate:min;
     selectedDate='';
     const readOnly=r.demo||!user;
@@ -134,7 +134,8 @@
         <div id="visitor-reviews"></div>
         <p class="tip">预约确认后才向预约人显示详细住址。资料审核不等于资质认证。请先核对环境、健康情况和接待安排，留意宠物过敏与抓咬风险。</p></div></article>
       <form class="box pad" id="reserve"><h2>${cafe?'挑一场猫咪聚会':'安排入住'}</h2>
-      <p>${range(d)} · ${cafe?'每场最多 '+d.capacity+' 人':'每晚最多 '+d.capacity+' 只'}</p>
+       <p>${range(d)} · ${cafe?'每场最多 '+d.capacity+' 人':'每晚最多 '+d.capacity+' 只'}</p>
+       ${!cafe&&closedDays.size?`<p class="calendar-note">临时关闭日期：${[...closedDays].filter(x=>x>=d.start&&x<d.end).slice(0,8).join('、')}${[...closedDays].filter(x=>x>=d.start&&x<d.end).length>8?' 等':''}</p>`:''}
       <div class="pair"><label>${cafe?'到访日期':'入住日期'}<input name="arrival" type="date" min="${min}" max="${max}" value="${start}" required></label>
       ${cafe?`<label>到访人数<input type="number" name="count" min="1" max="${d.capacity}" value="1" required></label>`:`<label>离店日期<input type="date" name="departure" min="${day(1,start)}" max="${d.end}" value="${day(1,start)}" required></label>`}</div>
       <div id="slots"></div>
@@ -153,6 +154,7 @@
     function update(){
       const date=f.arrival.value;
       if(!date)return;
+      const unavailable=closedDays.has(date);
       const p=d.plans[Number(f.plan.value)],count=f.count?Number(f.count.value):form.querySelectorAll('[name=petIds]:checked').length;
       let nights=1;
       if(cafe){
@@ -169,7 +171,8 @@
         if(f.departure.value<=date) f.departure.value=day(1,date);
         nights=(Date.parse(f.departure.value)-Date.parse(date))/86400000;
         const n=Math.min(...Array.from({length:Math.min(180,nights)},(_,i)=>left(day(i,date),'')));
-        $('#slots').textContent='所选日期每晚可住 '+n+' 只';
+        const closed=[...Array(nights)].map((_,i)=>day(i,date)).filter(x=>closedDays.has(x));
+        $('#slots').textContent=unavailable||closed.length?'所选日期包含临时关闭日期，请更换入住时间':'所选日期每晚可住 '+n+' 只';
       }
       $('#units').textContent=cafe?count+' 人 · 1 场':count+' 只 · '+nights+' 晚';
       $('#total').textContent=count?cash(p.cents*(p.exclusive?1:count)*nights):'请选择宠物';
@@ -178,6 +181,7 @@
     update();
     if (readOnly) {form.onsubmit=e=>e.preventDefault();return;}
     bind(form,async data=>{
+      if(!cafe&&[...Array((Date.parse(data.get('departure'))-Date.parse(data.get('arrival')))/86400000)].some((_,i)=>closedDays.has(day(i,data.get('arrival'))))) throw new Error('所选日期包含房主临时关闭的日期，请换一个时间。');
       if(cafe&&!data.get('slot'))throw new Error('该日没有符合条件的场次，请调整人数、套餐或日期。');
       if(!cafe&&!data.getAll('petIds').length)throw new Error('请先选择入住宠物。');
       await api('homes/book',{...Object.fromEntries(data),id:r.id,version:r.version,plan:Number(data.get('plan')),
@@ -331,6 +335,17 @@
         <label>本次评分<select name="rating">${[5,4,3,2,1].map(n=>`<option value="${n}">${n} 星</option>`).join('')}</select></label>
         <label>文字默认不公开，提交后可申请匿名展示<input name="comment" maxlength="300"></label><p role="alert"></p><button type="submit" class="btn">提交评价</button></form>`:''}</article>`;
   }
+  function homeCalendar(home,bookings) {
+    const d=home.details,from=d.start>day()?d.start:day(),days=[];
+    for(let cursor=from;cursor<d.end;cursor=day(1,cursor)) days.push(cursor);
+    const visible=days.slice(0,90),closed=new Set(home.closedDays||[]);
+    const cells=visible.map(value=>{
+      const occupied=bookings.some(r=>r.homeId===home.id&&['pending','confirmed'].includes(r.status)&&r.arrival<=value&&r.departure>value);
+      const isClosed=closed.has(value);
+      return `<button type="button" class="calendar-day ${isClosed?'is-closed':''} ${occupied?'is-booked':''}" data-calendar-day="${value}" ${occupied&&!isClosed?'disabled':''}><b>${short(value)}</b><small>${isClosed?'已关闭':occupied?'已有预约':'可接待'}</small></button>`;
+    }).join('');
+    return `<details class="home-calendar"><summary>接待日历 · ${closed.size} 个临时关闭日</summary><p class="tip">点击日期可临时关闭或恢复接待。已有待确认或已确认预约的日期需要先处理预约。</p><div class="calendar-grid">${cells}</div>${days.length>visible.length?'<small>日历先展示未来 90 天。</small>':''}</details>`;
+  }
   function manage({homes,bookings}) {
     const total=bookings.filter(r=>r.hosting&&r.status==='completed').reduce((sum,r)=>sum+r.total,0);
     page.innerHTML=`<div class="narrow"><div class="heading"><h1>预约与发布</h1><button id="refresh">刷新</button></div>
@@ -340,14 +355,23 @@
       ${bookings.map(booking).join('')||'<div class="box pad">还没有预约。<a href="#cafe">去找猫朋友 →</a></div>'}
       <h2>我的发布</h2>${homes.map(r=>{
         const d=r.details,locked=bookings.some(b=>b.homeId===r.id&&['pending','confirmed'].includes(b.status));
+        const calendar=r.kind==='stay'?homeCalendar(r,bookings):'';
         return `<article data-id="${r.id}" class="box pad"><div class="heading"><small>${labels[r.kind]}</small>
           <b>${r.status==='pending'?'待审核':r.status==='approved'&&(!r.reviewed||d.end<day())?'未开放 · 请更新资料':labels[r.status]}</b></div><h3>${esc(d.title)}</h3>
           <p>${range(d)} · ${esc(d.city)} · ${esc(d.area)}</p>
           ${r.feedback?`<p class="tip">审核意见　${esc(r.feedback)}</p>`:''}
           <div class="actions">${r.status==='approved'&&r.reviewed&&d.end>=day()?btn('查看主页','#visit/'+r.id,'ghost')+action('toggle','暂停开放'):r.status==='paused'?action('toggle','恢复开放'):''}
-          ${locked?'处理完预约后可修改':btn('编辑并重审','#edit/'+r.id,'ghost')}</div></article>`;
+          ${locked?'处理完预约后可修改':btn('编辑并重审','#edit/'+r.id,'ghost')}</div>${calendar}</article>`;
       }).join('')||'<div class="box pad">还没有发布，欢迎开放你家！</div>'}</div>`;
     $('#refresh').onclick=route;
+    page.querySelectorAll('[data-calendar-day]').forEach(button=>button.onclick=async()=>{
+      const home=homes.find(h=>h.id===button.closest('article').dataset.id),dayValue=button.dataset.calendarDay;
+      const closing=!home.closedDays.includes(dayValue);
+      const reason=closing?(window.prompt('可填写临时关闭原因（选填）')||''):'';
+      button.disabled=true;
+      try { const result=await api('homes/closures',{id:home.id,day:dayValue,action:closing?'close':'open',reason,version:home.version}); msg(closing?'已关闭该接待日':'已恢复该接待日'); route(); }
+      catch(e){msg(e.message);button.disabled=false;}
+    });
     page.querySelectorAll('[data-act]').forEach(button=>button.onclick=async()=>{
       const id=button.closest('article').dataset.id,key=button.dataset.act,home=homes.find(h=>h.id===id);
       if(key==='pay'){

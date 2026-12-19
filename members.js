@@ -1656,7 +1656,7 @@ const memberCenter = (() => {
         const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})); const a=document.createElement('a'); a.href=url; a.download='爪邻里-推广海报.svg'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); toast('海报已下载'); return;
       }
       case 'reload': return reload();
-      case 'favorites': return $('#saved').click();
+      case 'favorites': return window.pawNeighborhoodFavorites?.();
       case 'open-support': return document.querySelector('#support-fab')?.click();
       case 'withdraw-earnings': return requestWithdrawal();
       case 'pay-order': return payOrder(btn.dataset.request);
