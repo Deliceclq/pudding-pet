@@ -21,6 +21,12 @@ function number(value, min, max, label) {
   check(Number.isInteger(value) && value >= min && value <= max, '请检查' + label + '。');
   return value;
 }
+const serviceRegions = {
+  '深圳':['南山区','福田区','罗湖区','宝安区','龙岗区','龙华区','盐田区','坪山区','光明区','大鹏新区'],
+  '上海':['徐汇区','静安区','长宁区','黄浦区','普陀区','虹口区','杨浦区','浦东新区','闵行区','宝山区','嘉定区','金山区','松江区','青浦区','奉贤区','崇明区'],
+  '杭州':['西湖区','拱墅区','上城区','滨江区','萧山区','余杭区','临平区','钱塘区','富阳区','临安区'],
+  '北京':['海淀区','朝阳区','东城区','西城区','丰台区','石景山区','通州区','顺义区','昌平区','大兴区','房山区','门头沟区','怀柔区','平谷区','密云区','延庆区']
+};
 
 function petFields(data) {
   const birth = text(data.birth, 7, '出生月份');
@@ -46,10 +52,11 @@ function petFields(data) {
 function applicationFields(data) {
   const services = subset(data.services, ['cat','dog'], '服务项目');
   check(data.agree === true, '请确认照护承诺。');
+  const city = choice(text(data.city,24,'服务城市',1), Object.keys(serviceRegions), '服务城市');
+  const area = choice(text(data.area,40,'服务区域',1), serviceRegions[city], '服务区域');
   return {
     name: text(data.name, 24, '称呼', 1),
-    city: text(data.city, 24, '服务城市', 1),
-    area: text(data.area, 40, '服务区域', 1),
+    city, area,
     radius: number(data.radius, 1, 30, '服务半径'),
     services,
     catPrice: services.includes('cat') ? number(data.catPrice, 1, 999, '喂猫报价') : null,

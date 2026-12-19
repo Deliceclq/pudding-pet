@@ -21,6 +21,13 @@ const memberCenter = (() => {
   };
   const memberPage = () => location.hash==='#new-request' || Boolean(orderId() || inquiryRoute()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
   const species = { cat: '猫咪', dog: '狗狗', other: '其他' };
+  const serviceRegions = {
+    '深圳':['南山区','福田区','罗湖区','宝安区','龙岗区','龙华区','盐田区','坪山区','光明区','大鹏新区'],
+    '上海':['徐汇区','静安区','长宁区','黄浦区','普陀区','虹口区','杨浦区','浦东新区','闵行区','宝山区','嘉定区','金山区','松江区','青浦区','奉贤区','崇明区'],
+    '杭州':['西湖区','拱墅区','上城区','滨江区','萧山区','余杭区','临平区','钱塘区','富阳区','临安区'],
+    '北京':['海淀区','朝阳区','东城区','西城区','丰台区','石景山区','通州区','顺义区','昌平区','大兴区','房山区','门头沟区','怀柔区','平谷区','密云区','延庆区']
+  };
+  const regionSelect = (name,label,selected,attrs='') => `<label>${label}<select name="${name}" ${attrs}></select></label>`;
   const avatars = { cat: '猫咪', dog: '狗狗', paw: '爪印', logo: '爪邻里' };
   const statuses = { pending: '待审核', approved: '已通过', rejected: '未通过', withdrawn: '已撤回' };
   const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, c =>
@@ -1373,8 +1380,8 @@ const memberCenter = (() => {
     openEditor((a && a.status) === 'pending' ? '修改喂养师申请' : '申请成为喂养师',`
       <p class="tips">填写可服务的片区即可，请不要填写门牌号、证件号码或联系方式。</p>
       ${input('name','希望大家怎么称呼你 *',d.name || (data.profile && data.profile.nickname) || '','required maxlength="24"')}
-      <div class="double">${input('city','服务城市 *',d.city || p.city,'required maxlength="24" placeholder="上海"')}
-        ${input('area','区县或商圈 *',d.area,'required maxlength="40" placeholder="徐汇区"')}</div>
+      <div class="double"><label>服务城市 *<select name="city" required>${Object.keys(serviceRegions).map(city=>`<option value="${city}" ${(d.city||p.city)===city?'selected':''}>${city}</option>`).join('')}</select></label>
+        ${regionSelect('area','服务区域 *',d.area,'required')}</div>
       ${input('radius','服务半径（公里）*',d.radius || 3,'type="number" required min="1" max="30" inputmode="numeric"')}
       ${choices('services','服务项目 * · 可多选',{cat:'上门喂猫',dog:'上门遛狗'},d.services || [],true)}
       <div class="double">${prices}</div>
@@ -1399,6 +1406,14 @@ const memberCenter = (() => {
       el.onchange = toggle;
       toggle();
     });
+    const city=form.elements.city, areaField=form.elements.area;
+    function updateRegions() {
+      const regions=serviceRegions[city.value]||[];
+      areaField.innerHTML=regions.map(area=>`<option value="${area}" ${area===d.area?'selected':''}>${area}</option>`).join('');
+      if (!regions.includes(d.area)) areaField.value=regions[0]||'';
+    }
+    city.onchange=updateRegions;
+    updateRegions();
   }
 
   function showError(message) {
