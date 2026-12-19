@@ -924,6 +924,10 @@ async function offer(db, uid, body, reply) {
   await db.prepare(`INSERT INTO care_notifications(account_id,request_id,kind)
     SELECT owner_id,id,'offer' FROM care_requests WHERE id=?
     ON CONFLICT(account_id,request_id,kind) DO NOTHING`).bind(requestId).run();
+  await db.prepare(`INSERT INTO member_inbox(account_id,care_id,kind,due_at)
+    SELECT c.account_id,c.id,c.kind,c.due_at FROM care_notifications c
+    WHERE c.request_id=? AND c.kind='offer'
+      AND NOT EXISTS(SELECT 1 FROM member_inbox n WHERE n.care_id=c.id)`).bind(requestId).run();
   return reply({offer:{id,requestId,message,status:'pending'}},201);
 }
 
