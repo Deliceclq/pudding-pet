@@ -347,6 +347,44 @@ function guide() {
     <button class="primary" data-browse>去找喂养师</button>`);
 }
 
+// The launch page uses an explicitly labelled activity preview while the site is
+// gathering enough moderated orders for public aggregate statistics. Keeping this
+// data in one small renderer makes the demo easy to replace with an API response.
+const activityExamples = [
+  {avatar:'柚', area:'上海 · 徐汇区', body:'猫咪吃完饭还主动蹭镜头，反馈很及时。', service:'上门喂猫'},
+  {avatar:'阿', area:'上海 · 静安区', body:'散步路线和狗狗状态都有记录，家里人很安心。', service:'上门遛狗'},
+  {avatar:'满', area:'杭州 · 西湖区', body:'寄宿环境干净，入住前把注意事项都沟通清楚了。', service:'家庭寄宿'},
+  {avatar:'奶', area:'北京 · 朝阳区', body:'第一次来撸猫，咖啡和桌游都准备得很周到。', service:'去我家撸猫'},
+  {avatar:'饭', area:'上海 · 长宁区', body:'每天都有照片和文字记录，旅行期间终于能放心玩。', service:'上门喂猫'},
+  {avatar:'可', area:'深圳 · 南山区', body:'邻里推荐的服务很细致，狗狗回家后还意犹未尽。', service:'上门遛狗'}
+];
+function initActivityWall() {
+  const wall = $('.activity-wall');
+  if (!wall) return;
+  const ticker = wall.querySelector('.activity-ticker');
+  const count = wall.querySelector('[data-activity-count]');
+  const prev = wall.querySelector('[data-activity-prev]');
+  const next = wall.querySelector('[data-activity-next]');
+  const toggle = wall.querySelector('[data-activity-toggle]');
+  if (!ticker || !count || !prev || !next || !toggle) return;
+  let index = 0, paused = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const renderActivity = () => {
+    const item = activityExamples[index];
+    ticker.innerHTML = `<article class="activity-item"><span class="activity-avatar">${html(item.avatar)}</span><div><p><b>示例评价</b><span>${html(item.area)}</span></p><blockquote>${html(item.body)}</blockquote><small>${html(item.service)} · 仅作页面展示</small></div></article>`;
+    count.textContent = `${index + 1} / ${activityExamples.length}`;
+    toggle.textContent = paused ? '播放' : '暂停';
+    toggle.setAttribute('aria-label', paused ? '播放示例动态轮播' : '暂停示例动态轮播');
+  };
+  const move = delta => { index = (index + activityExamples.length + delta) % activityExamples.length; renderActivity(); };
+  prev.onclick = () => { paused = true; move(-1); };
+  next.onclick = () => { paused = true; move(1); };
+  toggle.onclick = () => { paused = !paused; renderActivity(); };
+  renderActivity();
+  setInterval(() => {
+    if (!paused && !document.hidden && !wall.matches(':hover')) move(1);
+  }, 5200);
+}
+
 $('#guide').onclick = guide;
 $('#steps').onclick = guide;
 $('#saved').onclick = showSaved;
@@ -412,5 +450,6 @@ document.addEventListener('click', event => {
 
 render();
 updateLikes();
+initActivityWall();
 loadApprovedSitters();
 loadHomes();
