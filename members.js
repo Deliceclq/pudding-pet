@@ -129,10 +129,11 @@ const memberCenter = (() => {
     const tickets = (data.supportTickets || []).slice(0,3);
     const previews = data.pets.slice(0,3).map(pet => `
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
-    const earningsBlock = data.application && data.application.status === 'approved' ? `<section class="member-box earnings-card earnings-top">
-      ${title('喂养师收益统计','<span class="member-status">收益优先查看</span>')}
-      ${earningsSummary(earnings)}
-    </section>` : '';
+    const approved = data.application && data.application.status === 'approved';
+    const earningsBlock = `<section class="member-box earnings-card earnings-top">
+      ${title('喂养师收益统计', approved ? '<span class="member-status">收益优先查看</span>' : '<span class="member-status">待开启</span>')}
+      ${approved ? earningsSummary(earnings) : '<p>成为审核通过的喂养师后，这里会显示累计收益、可提现余额和结算记录。</p><a href="#sitter" class="member-cta">申请成为喂养师 '+icon('arrow')+'</a>'}
+    </section>`;
     return `${earningsBlock}
     <section class="member-box profile-box">
       <details class="profile-fold">
