@@ -42,6 +42,7 @@
       <a class="brand" href="./"><img src="./images/logo.svg" alt="">爪邻里</a>
       <div class="section-name">管理后台</div>
       <nav aria-label="管理后台">
+        <button data-view="dashboard"><svg><use href="#history"/></svg>运营看板</button>
         <button data-view="applications"><svg><use href="#check"/></svg>喂养师审核<b id="badge" hidden></b></button>
         <button data-view="identities"><svg><use href="#users"/></svg>实名核验</button>
         <button data-view="shares"><svg><use href="#history"/></svg>公开评价</button>
@@ -70,6 +71,21 @@
         <button data-view="users"><i><svg><use href="#users"/></svg></i><span>注册用户</span><strong id="stat-users">—</strong></button>
         <div><i><svg><use href="#pets"/></svg></i><span>宠物档案</span><strong id="stat-pets">—</strong></div>
       </div>
+      <section id="dashboard" hidden aria-label="运营看板">
+        <div class="dashboard-head"><div><p class="dashboard-kicker">实时聚合数据</p><h2>平台运营概览</h2></div><button id="dashboard-refresh" class="outline">刷新数据</button></div>
+        <div class="dashboard-grid">
+          <article><span>注册用户</span><strong data-dashboard="users">—</strong><small>已创建账号</small></article>
+          <article><span>宠物档案</span><strong data-dashboard="pets">—</strong><small>用户登记宠物</small></article>
+          <article><span>累计订单</span><strong data-dashboard="orders">—</strong><small>照护与家庭预约</small></article>
+          <article><span>已完成</span><strong data-dashboard="completedOrders">—</strong><small data-dashboard-label="completionRate">完成率 —</small></article>
+        </div>
+        <div class="dashboard-columns">
+          <article class="dashboard-card"><h3>订单状态</h3><div class="metric-list"><p><span>待接单</span><b data-dashboard="openOrders">—</b></p><p><span>进行中</span><b data-dashboard="activeOrders">—</b></p><p><span>待处理家庭预约</span><b data-dashboard="pendingBookings">—</b></p><p><span>已取消</span><b data-dashboard="cancelledOrders">—</b></p></div></article>
+          <article class="dashboard-card"><h3>服务结构</h3><div class="metric-list"><p><span>上门喂猫</span><b data-dashboard="catOrders">—</b></p><p><span>上门遛狗</span><b data-dashboard="dogOrders">—</b></p><p><span>已审核公开评价</span><b data-dashboard="approvedReviews">—</b></p><p><span>平均评价</span><b data-dashboard="averageRating">—</b></p></div></article>
+          <article class="dashboard-card"><h3>订单较多的城市</h3><div id="dashboard-cities" class="city-list"><p>正在读取…</p></div></article>
+        </div>
+        <p class="dashboard-note">看板只展示聚合数据，详细订单、用户资料和审核操作仍在对应菜单中处理。</p>
+      </section>
       <section id="list">
         <div class="tools">
           <div id="filters" role="group" aria-label="申请状态">

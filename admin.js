@@ -12,7 +12,7 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
+  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
   const tips = {
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
     identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
@@ -237,9 +237,21 @@
       '<td data-label="'+headers[j]+'"><div>'+cell+'</div></td>').join('')+'</tr>').join('');
     get('results').innerHTML='<table aria-label="'+titles[view]+'"><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table>';
   }
+  function drawDashboard(result) {
+    const stats=result.stats||{};
+    document.querySelectorAll('[data-dashboard]').forEach(el=>{
+      const key=el.dataset.dashboard, value=stats[key];
+      el.textContent=key==='averageRating'?(value==null?'—':Number(value).toFixed(2)):(Number(value||0).toLocaleString('zh-CN'));
+    });
+    const rate=get('dashboard').querySelector('[data-dashboard-label="completionRate"]');
+    if(rate)rate.textContent='完成率 '+Number(stats.completionRate||0)+'%';
+    const box=get('dashboard-cities');
+    box.innerHTML=(result.cities||[]).length?(result.cities.map(row=>'<p><span>'+esc(row.city)+'</span><b>'+Number(row.total||0)+'</b></p>').join('')):'<p>暂时还没有订单数据</p>';
+  }
 
   async function load() {
     if (!user) return;
+    if(view==='dashboard') return loadDashboard();
     const current=++listVersion;
     get('pages').hidden=true;
     get('results').innerHTML='<p class="empty">正在读取…</p>';
@@ -255,6 +267,12 @@
       get('results').innerHTML='<p class="empty">'+esc(error.message)+' 请点击刷新重试。</p>';
     }
   }
+  async function loadDashboard() {
+    if(!user)return;
+    get('dashboard-cities').innerHTML='<p>正在读取…</p>';
+    try { const result=await request('admin/dashboard'); if(result.accountId!==user?.id)return session(true); drawDashboard(result); }
+    catch(error){ get('dashboard-cities').innerHTML='<p>'+esc(error.message)+' 请点击刷新重试。</p>'; }
+  }
   function navigate(next,filter='pending',keepQuery=false) {
     view=next;
     status=filter;
@@ -263,8 +281,10 @@
     get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='support' && !view.startsWith('referral-');
-    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]); b.hidden=view==='homes'&&b.dataset.status==='withdrawn' || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status) || view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status) || view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status) || !['reports','events','support','referral-promoters','referral-rewards'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
+    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='support' && !view.startsWith('referral-'));
+    get('list').hidden=view==='dashboard';
+    get('dashboard').hidden=view!=='dashboard';
+    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]); b.hidden=view==='dashboard'||(view==='homes'&&b.dataset.status==='withdrawn') || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status) || view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status) || view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status) || !['reports','events','support','referral-promoters','referral-rewards'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
     if(view==='incidents'){
       document.querySelectorAll('#filters button').forEach(b=>{
         const options={...caseLabels,all:'全部'};
@@ -284,6 +304,7 @@
   get('refresh').onclick=()=>{if(get('query').value.trim()!==query) search(); else load();};
   get('prev').onclick=()=>{page--;load();};
   get('next').onclick=()=>{page++;load();};
+  get('dashboard-refresh').onclick=()=>{if(view==='dashboard')loadDashboard();};
 
   function confirmDecision(decision) {
     choice=decision;

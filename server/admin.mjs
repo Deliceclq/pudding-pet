@@ -74,6 +74,45 @@ async function review(db, user, body, reply) {
 
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
+  if (route === 'dashboard') {
+    const [accounts, pets, care, homes, careServices, publicReviews, ratings, cities] = await db.batch([
+      db.prepare('SELECT COUNT(*) AS total FROM accounts'),
+      db.prepare('SELECT COUNT(*) AS total FROM pets'),
+      db.prepare(`SELECT COUNT(*) AS total,
+        COUNT(CASE WHEN status='open' THEN 1 END) AS open,
+        COUNT(CASE WHEN status IN ('matched','in_progress') THEN 1 END) AS active,
+        COUNT(CASE WHEN status='completed' THEN 1 END) AS completed,
+        COUNT(CASE WHEN status='cancelled' THEN 1 END) AS cancelled
+        FROM care_requests`),
+      db.prepare(`SELECT COUNT(*) AS total,
+        COUNT(CASE WHEN status='pending' THEN 1 END) AS pending,
+        COUNT(CASE WHEN status='confirmed' THEN 1 END) AS confirmed,
+        COUNT(CASE WHEN status='completed' THEN 1 END) AS completed,
+        COUNT(CASE WHEN status='cancelled' THEN 1 END) AS cancelled
+        FROM home_bookings`),
+      db.prepare(`SELECT json_extract(details,'$.service') AS service,COUNT(*) AS total
+        FROM care_requests WHERE status='completed' GROUP BY service`),
+      db.prepare("SELECT COUNT(*) AS total FROM shared_reviews WHERE status='approved'"),
+      db.prepare(`SELECT COUNT(*) AS total,ROUND(AVG(rating),2) AS average
+        FROM care_reviews WHERE hidden_at IS NULL`),
+      db.prepare(`SELECT city,COUNT(*) AS total FROM (
+        SELECT json_extract(details,'$.city') AS city FROM care_requests
+        UNION ALL SELECT json_extract(details,'$.city') AS city FROM home_bookings
+      ) WHERE city IS NOT NULL AND city<>'' GROUP BY city ORDER BY total DESC,city LIMIT 5`)
+    ]);
+    const careRow=care.results[0]||{}, homeRow=homes.results[0]||{};
+    const orderTotal=Number(careRow.total||0)+Number(homeRow.total||0);
+    const completed=Number(careRow.completed||0)+Number(homeRow.completed||0);
+    const serviceCounts=Object.fromEntries((careServices.results||[]).map(row=>[row.service,Number(row.total||0)]));
+    return reply({accountId:user.id,stats:{
+      users:Number(accounts.results[0]?.total||0), pets:Number(pets.results[0]?.total||0),
+      orders:orderTotal, openOrders:Number(careRow.open||0), activeOrders:Number(careRow.active||0)+Number(homeRow.confirmed||0),
+      completedOrders:completed, cancelledOrders:Number(careRow.cancelled||0)+Number(homeRow.cancelled||0),
+      completionRate:orderTotal?Math.round(completed/orderTotal*100):0, catOrders:serviceCounts.cat||0, dogOrders:serviceCounts.dog||0,
+      pendingBookings:Number(homeRow.pending||0), approvedReviews:Number(publicReviews.results[0]?.total||0),
+      reviewCount:Number(ratings.results[0]?.total||0), averageRating:ratings.results[0]?.average==null?null:Number(ratings.results[0].average)
+    },cities:cities.results||[]});
+  }
   if (route === 'credit-review') return reviewCredit(db,user,body,reply);
   if (route === 'review') return review(db,user,body,reply);
   if (route === 'report') return handleReport(db,user,body,reply);
