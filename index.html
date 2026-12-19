@@ -8,13 +8,13 @@
   <title>爪邻里 · 上门喂养、家庭寄宿与去我家撸猫</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./home.css?v=18">
-  <link rel="stylesheet" href="./members.css?v=20">
-  <link rel="stylesheet" href="./front.css?v=20">
+  <link rel="stylesheet" href="./members.css?v=21">
+  <link rel="stylesheet" href="./front.css?v=22">
   <link rel="stylesheet" href="./neighborhood.css?v=18">
-  <script defer src="./neighborhood.js?v=20"></script>
-  <script defer src="./home.js?v=20"></script>
-  <script defer src="./members.js?v=20"></script>
-  <script defer src="./auth.js?v=20"></script>
+  <script defer src="./neighborhood.js?v=21"></script>
+  <script defer src="./home.js?v=21"></script>
+  <script defer src="./members.js?v=21"></script>
+  <script defer src="./auth.js?v=21"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -127,6 +127,7 @@
       </nav>
       <div class="account-actions">
         <a href="#notifications" id="notice-link" aria-label="消息中心" title="消息中心" hidden><svg class="icon"><use href="#bell"/></svg><b class="notice-count" data-unread hidden></b></a>
+        <a href="#chat" id="chat-link" aria-label="聊天" title="聊天"><svg class="icon"><use href="#bubble"/></svg></a>
         <button class="saved" id="saved" aria-haspopup="dialog"><svg class="icon"><use href="#heart"/></svg><span>我的收藏</span><b hidden>0</b></button>
         <a id="account" href="https://pudding-pet.pudding-pet.workers.dev/login.html" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#person"/></svg><span>登录</span></a>
       </div>
@@ -136,16 +137,27 @@
     <section class="hero front-hero" aria-labelledby="title">
       <div class="front-banner">
         <div class="front-copy">
-          <span class="front-tag"><svg class="icon"><use href="#paw"/></svg> 同城宠物互助社区</span>
-          <h1 id="title">给毛孩子<span>找个好邻居</span></h1>
-          <p>出门有人照看，闲时有猫狗作伴。</p>
+          <span class="front-tag"><svg class="icon"><use href="#paw"/></svg> 爪邻里 · 同城宠物照护</span>
+          <h1 id="title">把毛孩子的每次托付<br><span>交给靠谱的邻里</span></h1>
+          <p>回家过节、出门旅行，或只是想找点陪伴，都能在这里找到合适的照护方式。</p>
           <div class="front-actions">
             <a href="#new-request">发布照护需求 <span>↗</span></a>
             <a href="#sitter">我想接单 <span>→</span></a>
           </div>
+          <div class="poster-proof" aria-label="平台特色">
+            <span><b>同城</b>就近匹配</span>
+            <span><b>人工</b>审核保障</span>
+            <span><b>真实</b>订单评价</span>
+          </div>
         </div>
-        <img src="./images/neighbors.svg" width="600" height="320" alt="橘猫和小狗从邻里的阳台探出脑袋" fetchpriority="high">
+        <div class="front-visual">
+          <div class="poster-sun" aria-hidden="true"></div>
+          <img src="./images/neighbors.svg" width="600" height="320" alt="橘猫和小狗从邻里的阳台探出脑袋" fetchpriority="high">
+          <div class="poster-note poster-note-top"><svg class="icon"><use href="#heart"/></svg><span><b>邻里互助</b><small>让每次出门都更安心</small></span></div>
+          <div class="poster-note poster-note-bottom"><span class="poster-note-number">4</span><span><b>种照护方式</b><small>按你的需要自由选择</small></span></div>
+        </div>
       </div>
+      <div class="poster-service-heading"><span>今天想给毛孩子哪种陪伴？</span><small>四种服务，一站式找到合适的邻里</small></div>
       <div class="service-lane" aria-label="宠物服务">
         <button data-kind="cat"><span class="service-mark service-mark-cat"><svg class="icon"><use href="#feed-bowl"/></svg></span><span>上门喂猫<small>添粮换水，陪玩铲屎</small></span></button>
         <button data-kind="dog"><span class="service-mark service-mark-dog"><svg class="icon"><use href="#walk-leash"/></svg></span><span>上门遛狗<small>出门撒欢，回家擦爪</small></span></button>
@@ -192,6 +204,7 @@
               <option value="distance">距离最近</option>
               <option value="rating">评分最高</option><option value="credit">信用分最高</option>
               <option value="price">价格最低</option>
+              <option value="favorite">收藏优先</option>
             </select>
           </label>
         </div>
@@ -224,6 +237,7 @@
           <a href="#history"><svg class="icon"><use href="#bag"/></svg>订单记录</a>
           <a href="#calendar"><svg class="icon"><use href="#calendar"/></svg>接单日历</a>
           <a href="#notifications"><svg class="icon"><use href="#bell"/></svg>消息中心<b class="notice-count" data-unread hidden></b></a>
+          <a href="#chat"><svg class="icon"><use href="#bubble"/></svg>聊天</a>
           <a href="#referral"><svg class="icon"><use href="#heart"/></svg>推荐官</a>
           <a href="./homes.html#mine"><svg class="icon"><use href="#calendar"/></svg>家庭预约</a>
           <a href="#sitter"><svg class="icon"><use href="#bag"/></svg>喂养师申请</a>

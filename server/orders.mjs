@@ -146,6 +146,34 @@ function validatePhoto(value) {
   throw new Invalid('请重新选择 JPG、PNG 或 WebP 图片。');
 }
 async function inquiry(db, uid, query, body, reply) {
+  if (!body && query.get('list') === '1') {
+    const rows = await db.prepare(`
+      SELECT i.id,
+        i.customer_id AS customerId,
+        i.sitter_id AS sitterId,
+        i.customer_paused AS customerPaused,
+        i.sitter_paused AS sitterPaused,
+        s.status AS sitterStatus,
+        json_extract(s.details,'$.name') AS sitterName,
+        (SELECT m.body FROM care_inquiry_messages m WHERE m.thread_id=i.id ORDER BY m.id DESC LIMIT 1) AS lastBody,
+        (SELECT m.created_at FROM care_inquiry_messages m WHERE m.thread_id=i.id ORDER BY m.id DESC LIMIT 1) AS lastAt,
+        (SELECT n.read_at FROM member_inbox n WHERE n.account_id=? AND n.kind='inquiry'
+          AND n.destination='#conversation/'||i.id LIMIT 1) AS readAt
+      FROM care_inquiries i
+      JOIN sitter_applications s ON s.account_id=i.sitter_id
+      WHERE ? IN (i.customer_id,i.sitter_id)
+      ORDER BY COALESCE(lastAt,0) DESC, i.id DESC LIMIT 100`)
+      .bind(uid,uid).all();
+    return reply({accountId:uid,items:rows.results.map(row=>({
+      id:row.id,
+      peer:row.customerId===uid ? (row.sitterName || '喂养师') : '宠物主人 · '+row.id.slice(0,5).toUpperCase(),
+      lastBody:row.lastBody || '还没有消息，先打个招呼吧',
+      lastAt:row.lastAt || 0,
+      unread:row.readAt===null && row.lastAt>0,
+      paused:Boolean(row.customerId===uid ? row.customerPaused : row.sitterPaused),
+      available:row.sitterStatus==='approved' && !Boolean(row.customerId===uid ? row.customerPaused : row.sitterPaused)
+    }))});
+  }
   const target = body ? body.target : query.get('target');
   const thread = body ? body.thread : query.get('thread');
   if (Boolean(target)===Boolean(thread)) throw new Invalid('请选择一位喂养师或一条会话。');
@@ -471,8 +499,8 @@ async function notifications(db, uid, query, body, reply) {
     WHEN n.kind IN ('home_review','identity','incident','sitter_review','report','share_review') THEN 'system' ELSE 'orders' END`;
   const before = cursor(query.get('before')), time = cursor(query.get('time'));
   const [stats, rows] = await db.batch([
-    db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox
-      WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL`).bind(uid),
+    db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox n
+      WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL AND (?='all' OR ${group}=?)`).bind(uid,category,category),
     db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
         n.due_at AS createdAt,n.read_at AS readAt,r.details
       FROM member_inbox n LEFT JOIN care_notifications c ON c.id=n.care_id LEFT JOIN care_requests r ON r.id=c.request_id

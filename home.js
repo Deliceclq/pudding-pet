@@ -207,6 +207,8 @@ function render() {
     matches([p.city,p.area,p.name,p.bio,p.tag,...kinds(p).map(k=>services[k].name)]));
   renderHomes(list.length);
   const sorts = {
+    favorite: (a,b) => Number(favorites.has(b.id))-Number(favorites.has(a.id)) || Number(!!b.live)-Number(!!a.live) ||
+      (b.avgRating ?? b.rating ?? 0) - (a.avgRating ?? a.rating ?? 0) || (b.completedCount ?? b.count ?? 0) - (a.completedCount ?? a.count ?? 0),
     rating: (a,b) => Number(!!b.live)-Number(!!a.live) || (b.avgRating ?? b.rating ?? 0) - (a.avgRating ?? a.rating ?? 0),
     credit: (a,b) => (b.creditScore ?? -1) - (a.creditScore ?? -1),
     distance: (a,b) => (a.live ? Infinity : a.km) - (b.live ? Infinity : b.km),

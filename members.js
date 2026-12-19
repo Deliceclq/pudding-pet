@@ -13,6 +13,7 @@ const memberCenter = (() => {
   titles['#calendar'] = '接单日历';
   titles['#history'] = '订单记录';
   titles['#notifications'] = '消息中心';
+  titles['#chat'] = '聊天';
   titles['#referral'] = '爪邻推荐官';
   titles['#order'] = '订单详情';
   const inquiryRoute = () => {
@@ -627,8 +628,8 @@ const memberCenter = (() => {
   const orderId = () => (/^#order\/([0-9a-f-]{36})$/.exec(location.hash) || [])[1];
   const currentPage = () => orderId() ? '#order' : location.hash;
   const chatOpen = order => ['matched','in_progress'].includes(order.status);
-  const categories={all:'全部',chat:'聊天',orders:'订单',system:'系统'};
-  let category='all';
+  const categories={orders:'订单与服务',chat:'历史聊天提醒',system:'系统提醒'};
+  let category='orders';
   let inbox = null;
   let inboxVersion = 0;
 
@@ -652,11 +653,32 @@ const memberCenter = (() => {
       ${title('消息中心',inbox.unread ? '<button class="link-edit" data-action="read-all">全部标为已读</button>' : '')}
       <div class="inbox-filters" role="group" aria-label="消息分类">${Object.entries(categories).map(([key,label])=>
         `<button data-action="filter-notices" data-filter="${key}" aria-pressed="${key===category}">${label}</button>`).join('')}</div>
-      <p>${inbox.unread?'共 '+inbox.unread+' 条未读 · ':''}上门服务和家庭预约会在前一天开始提醒。</p>
+      <p>${inbox.unread?'共 '+inbox.unread+' 条未读 · ':''}这里集中显示订单进度、服务提醒和审核结果。聊天请进入独立的聊天窗口。</p>
       <div class="notice-list">${items || '<div class="member-empty"><img src="./images/friends.svg" alt="" width="170"><h3>暂时没有消息</h3><p>接单申请、订单进度和新消息都会出现在这里。</p><a class="link-edit" href="#requests">查看照护需求</a></div>'}</div>
       ${inbox.more?'<button class="link-edit more" data-action="older-notices">查看更多消息</button>':''}
       <p id="notice-sync" role="status"></p>
     </section>`;
+  }
+  function chatThreads(items=[]) {
+    const current=inquiryRoute()?.thread || inquiryRoute()?.target;
+    if (!items.length) return '<div class="chat-thread-empty"><span>'+icon('bubble')+'</span><strong>还没有聊天</strong><small>在喂养师资料里点击「先聊聊」，就能开始咨询。</small><a class="link-edit" href="#discover">去找喂养师</a></div>';
+    return items.map(item=>`<a class="chat-thread ${item.id===current?'active':''} ${item.unread?'unread':''}" href="#conversation/${esc(item.id)}">
+      <span class="chat-thread-avatar">${icon('person')}</span><span class="chat-thread-copy"><strong>${esc(item.peer)}</strong><small>${esc(item.lastBody)}</small></span>
+      <span class="chat-thread-meta">${item.unread?'<b>新</b>':''}${item.lastAt?`<time>${timestamp(item.lastAt)}</time>`:''}</span>
+    </a>`).join('');
+  }
+  function chatPage() {
+    return `<section class="member-box chat-hub"><div class="chat-hub-heading"><div><p class="eyebrow">爪邻私聊</p><h2>聊天</h2><small>下单前先聊细节，确认订单后继续沟通服务安排</small></div><a class="link-edit" href="#notifications">查看订单提醒</a></div>
+      <div class="chat-hub-grid"><aside class="chat-threads" aria-label="聊天对象"><div class="chat-threads-title"><strong>最近聊天</strong><button class="link-edit" data-action="refresh-chats">刷新</button></div><div id="chat-threads" role="list"></div></aside>
+      <div id="chat-panel" class="chat-panel"><div class="chat-placeholder">${icon('bubble')}<strong>选择一位邻里开始聊天</strong><small>你的咨询会保留在这里，方便随时回来继续沟通。</small></div></div></div></section>`;
+  }
+  async function loadChatThreads() {
+    const box=$('#chat-threads');
+    if (!box) return;
+    try {
+      const result=await request('inquiries?list=1');
+      if (box.isConnected) box.innerHTML=chatThreads(result.items||[]);
+    } catch { if (box.isConnected) box.innerHTML='<p class="chat-thread-error">聊天列表暂时无法加载，点击刷新重试。</p>'; }
   }
   function referralPage() {
     const r=data.referral||{}, p=r.promoter;
@@ -677,7 +699,7 @@ const memberCenter = (() => {
     const last = inbox && inbox.items[inbox.items.length-1];
     const path = older ? 'notifications?before='+last.id+'&time='+last.createdAt :
       payload ? 'notifications/read' : 'notifications';
-    const selected=location.hash==='#notifications'?category:'all';
+    const selected=location.hash==='#notifications'?category:'orders';
     const result = await request(path+(selected==='all'?'':(path.includes('?')?'&':'?')+'category='+selected),payload);
     result.category=selected;
     if (serial !== inboxVersion) return;
@@ -813,13 +835,14 @@ const memberCenter = (() => {
       <div>${m.photo?`<img src="${esc(m.photo)}" alt="照护照片" loading="lazy">`:''}${m.body?`<p>${esc(m.body)}</p>`:''}</div>
     </div>`).join('');
   }
+  const emojiPickerMarkup = () => `<div class="emoji-picker" hidden>${['😊','🐱','🐶','❤️','👍','😂','🥰','🙏','🎉','✨','👏','💚'].map(e=>`<button type="button" data-emoji="${e}">${e}</button>`).join('')}</div>`;
   function composer(order) {
     if (!chatOpen(order)) return `<p class="chat-note">${order.status==='open' ?
       '可在喂养师申请旁点「先聊聊」。确认后，在这里沟通上门安排。' : '订单'+requestStates[order.status]+'，聊天记录仅供查看。'}</p>`;
     return `<form id="chat-form">
       <textarea aria-label="订单消息" maxlength="500" rows="2" placeholder="聊聊上门安排，或分享毛孩子的近况…"></textarea>
       <div id="chat-preview" hidden><img alt="待发送照片"><button type="button" class="remove">移除照片</button></div>
-      <div class="chat-controls"><label class="picker">${icon('plus')}添加照片<input type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <div class="chat-controls"><div class="chat-tools"><button type="button" class="emoji-toggle" aria-label="选择表情">😊</button>${emojiPickerMarkup()}<label class="picker">${icon('plus')}添加照片<input type="file" accept="image/jpeg,image/png,image/webp"></label></div>
         <button class="member-cta" type="submit">发送消息</button></div>
       <p role="alert" id="chat-error"></p>
       <p class="chat-note">仅订单双方可见。请勿发送电话、门牌号、门锁密码等敏感信息，照片也请注意遮挡。</p>
@@ -882,13 +905,13 @@ const memberCenter = (() => {
         <div id="composer">${composer(order)}</div>
       </section>${recordsSection(order)}${reviewsSection(order)}`;
   }
-  function connectInquiry(chat) {
+  function connectInquiry(chat, mount=body) {
     const questions = [
       ['问档期','你好，想约上门照护，请问这几天还有哪些时段可以接单？'],
       ['问费用','你好，想了解一下每次服务包含哪些内容，多只宠物怎么收费？'],
       ['聊照护','我家毛孩子有点怕生，你一般会怎么和它熟悉起来？']
     ];
-    body.innerHTML=`<section class="member-box chat inquiry">
+    mount.innerHTML=`<section class="member-box chat inquiry">
       <div class="inquiry-bar"><a href="#notifications" class="link-edit">‹ 消息中心</a>
         <button class="link-edit" id="refresh-inquiry">刷新</button></div>
       ${title(esc(chat.peer),'<button class="link-edit" id="pause-inquiry"></button>')}
@@ -901,8 +924,8 @@ const memberCenter = (() => {
       <p id="chat-sync" role="status"></p>
       <form id="chat-form">
         ${chat.customer?`<div class="inquiry-prompts">${questions.map(([label],i)=>`<button type="button" data-prompt="${i}">${label}</button>`).join('')}</div>`:''}
-        <textarea aria-label="咨询消息" maxlength="500" required rows="2" placeholder="输入想说的话…"></textarea>
-        <div class="chat-controls"><span>仅双方可见 · 文字咨询</span><button class="member-cta" type="submit">发送消息</button></div>
+      <textarea aria-label="咨询消息" maxlength="500" required rows="2" placeholder="输入想说的话…"></textarea>
+        <div class="chat-controls"><div class="chat-tools"><button type="button" class="emoji-toggle" aria-label="选择表情">😊</button>${emojiPickerMarkup()}<span>仅双方可见 · 文字咨询</span></div><button class="member-cta" type="submit">发送消息</button></div>
         <p role="alert" id="chat-error"></p>
         <p class="chat-note">请勿发送电话、详细门牌或门锁密码，谨防私下转账。</p>
       </form>
@@ -912,6 +935,7 @@ const memberCenter = (() => {
     const log=$('.messages'), form=$('#chat-form'), field=form.querySelector('textarea');
     const pause=$('#pause-inquiry'), older=$('#older-inquiry'), refresh=$('#refresh-inquiry');
     const send=form.querySelector('[type=submit]'), error=$('#chat-error'), sync=$('#chat-sync');
+    const emojiToggle=form.querySelector('.emoji-toggle'), emojiPicker=form.querySelector('.emoji-picker');
     const active=()=>chat===data?.inquiry && form.isConnected;
     const address=()=>chat.thread?{thread:chat.thread}:inquiryRoute();
     let reading=false, writing=false, again=false;
@@ -986,6 +1010,8 @@ const memberCenter = (() => {
       if (!value) { error.textContent='请输入咨询内容。'; field.focus(); return; }
       write({...address(),body:value});
     };
+    emojiToggle.onclick=()=>{ emojiPicker.hidden=!emojiPicker.hidden; };
+    emojiPicker.querySelectorAll('[data-emoji]').forEach(btn=>btn.onclick=()=>{ field.value=(field.value+btn.dataset.emoji).slice(0,field.maxLength); field.focus(); emojiPicker.hidden=true; });
     form.querySelectorAll('[data-prompt]').forEach(btn=>btn.onclick=()=>{
       if (writing) return;
       const text=questions[btn.dataset.prompt][1];
@@ -1015,6 +1041,7 @@ const memberCenter = (() => {
     const send = chat.querySelector('[type=submit]');
     const preview = $('#chat-preview');
     const alert = $('#chat-error');
+    const emojiToggle=chat.querySelector('.emoji-toggle'), emojiPicker=chat.querySelector('.emoji-picker');
     let jpg = '', running = false;
     function selectPhoto(value) {
       jpg = value;
@@ -1024,6 +1051,8 @@ const memberCenter = (() => {
       picker.value = '';
     }
     preview.querySelector('button').onclick = () => selectPhoto('');
+    emojiToggle.onclick=()=>{emojiPicker.hidden=!emojiPicker.hidden;};
+    emojiPicker.querySelectorAll('[data-emoji]').forEach(btn=>btn.onclick=()=>{field.value=(field.value+btn.dataset.emoji).slice(0,field.maxLength);field.focus();emojiPicker.hidden=true;});
     picker.onchange = async () => {
       if (!picker.files[0]) return;
       send.disabled = picker.disabled = true;
@@ -1151,7 +1180,9 @@ const memberCenter = (() => {
     sidebar.innerHTML = `<div class="member-avatar">${art(p.avatar)}</div><div><strong>${esc(p.nickname)}</strong>
       <small>账号　${esc(user.username)}</small></div>`;
     if (data.inquiry) {
-      connectInquiry(data.inquiry);
+      body.innerHTML=chatPage();
+      connectInquiry(data.inquiry,$('#chat-panel'));
+      loadChatThreads();
     } else if (data.order) {
       body.innerHTML = orderPage(data.order);
       const log = $('.messages');
@@ -1160,6 +1191,7 @@ const memberCenter = (() => {
       connectRecordsReviews();
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (location.hash==='#notifications') body.innerHTML = noticePage();
+    else if (location.hash==='#chat') { body.innerHTML=chatPage(); loadChatThreads(); }
     else if (location.hash==='#referral') body.innerHTML = referralPage();
     else if (location.hash==='#orders') body.innerHTML = boardPage();
     else if (location.hash==='#calendar') body.innerHTML = calendarPage();
@@ -1516,6 +1548,7 @@ const memberCenter = (() => {
     if (!btn || saving) return;
     const pet = data && data.pets[btn.dataset.index];
     switch (btn.dataset.action) {
+      case 'refresh-chats': return loadChatThreads();
       case 'apply-referral':
         return request('referral',{action:'apply'}).then(()=>reload()).catch(e=>toast(e.message));
       case 'copy-referral': {

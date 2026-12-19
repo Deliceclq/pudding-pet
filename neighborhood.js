@@ -52,7 +52,7 @@ window.neighborhood = (() => {
     const badge=$('.paw-dock [data-unread]');
     if(!user){badge.hidden=true;return;}
     try{
-      const result=await api(id?'notifications/read':'notifications',id?{id}:undefined);
+      const result=await api(id?'notifications/read':'notifications?category=orders',id?{id}:undefined);
       if(version!==badgeVersion)return;
       badge.hidden=!result.unread;
       badge.textContent=result.unread>99?'99+':result.unread;
