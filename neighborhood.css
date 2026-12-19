@@ -32,7 +32,7 @@
  .top #notice-link,.in-inbox .member-layout aside{display:none}
  .in-inbox .member-layout{grid-template-columns:minmax(0,1fr)}
  #toast{bottom:calc(94px + env(safe-area-inset-bottom,0px))}
- .paw-dock{position:fixed;inset:auto 0 0;width:100%;display:grid!important;grid-template-columns:repeat(6,1fr);z-index:8;
+ .paw-dock{position:fixed;inset:auto 0 0;width:100%;display:grid!important;grid-template-columns:repeat(5,1fr);z-index:8;
    background:#fffefa;border-top:1px solid #e8e9e0;box-shadow:0 -5px 25px #122c2009;padding:6px 0 calc(6px + env(safe-area-inset-bottom,0px))}
  .paw-dock a,.paw-dock button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-height:51px;position:relative;color:#657369;font-weight:500;font-size:12px;line-height:18px;text-decoration:none}
  .paw-dock svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}

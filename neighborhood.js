@@ -19,7 +19,7 @@ window.neighborhood = (() => {
     <div class="paw-dock" role="navigation" aria-label="底部导航">
       ${link('home','首页','top')}${link('orders','接单','orders')}
       <button type="button" data-publish aria-haspopup="dialog">${icon('publish')}发布</button>
-      ${link('inbox','消息','notifications')}${link('chat','聊天','chat')}${link('me','我的','me')}
+      ${link('chat','聊天','chat')}${link('me','我的','me')}
     </div>
     <dialog id="create-sheet" aria-labelledby="create-title">
       <div><h2 id="create-title">今天想做什么？</h2><button aria-label="关闭发布菜单">×</button></div>
