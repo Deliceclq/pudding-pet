@@ -60,7 +60,12 @@ async function publish(db,uid,b,reply) {
   const details={title:str(b.title,32),city:str(b.city,20),area:str(b.area,32),intro:str(b.intro,500,5),
     rules:str(b.rules,300,3),services:[...new Set(each(b.services,15,0).map(s=>str(s,18)))],
     capacity:integer(b.capacity,1,cafe?16:8),start,end,slots,plans,accepted,animals,
-    care:cafe?'':str(b.care,300,4)};
+    care:cafe?'':str(b.care,300,4),
+    space:cafe?'':str(b.space||'',30,0),presence:cafe?'':str(b.presence||'',30,0),
+    household:cafe?'':str(b.household||'',30,0),otherPets:cafe?'':str(b.otherPets||'',30,0),
+    facilities:cafe?[]:[...new Set(each(b.facilities||[],10,0).map(s=>str(s,30)))],
+    preferences:cafe?[]:[...new Set(each(b.preferences||[],10,0).map(s=>str(s,30)))],
+    emergency:cafe?'':str(b.emergency||'',300,0)};
   check(!JSON.stringify(details).includes(address),'公开信息中不能包含详细住址。');
   const q=b.qualification;
   check(q && ['商铺','商务公寓','办公','住宅','其他'].includes(q.use) &&
@@ -175,7 +180,9 @@ async function reserve(db,uid,b,reply) {
   const units=plan.exclusive?d.capacity:count;
   const total=plan.cents*(plan.exclusive?1:count)*periods(start,end).length;
   const details={kind:home.kind,title:d.title,city:d.city,area:d.area,plan,count,animals,
-    name:str(b.name,24),note:str(b.note,300,cafe?0:3),rules:d.rules,care:d.care};
+    name:str(b.name,24),note:str(b.note,300,cafe?0:3),rules:d.rules,care:d.care,
+    stayConditions:cafe?null:{space:d.space||'',presence:d.presence||'',household:d.household||'',otherPets:d.otherPets||'',
+      facilities:Array.isArray(d.facilities)?d.facilities.slice(0,10):[],preferences:Array.isArray(d.preferences)?d.preferences.slice(0,10):[],emergency:d.emergency||''}};
   const row=await db.prepare(`INSERT INTO home_bookings(id,home_id,guest,arrival,departure,slot,units,total,details)
     SELECT ?,id,?,?,?,?,?,?,? FROM reviewed_homes WHERE id=? AND status='approved' AND version=? AND ${room}
       AND NOT EXISTS (SELECT 1 FROM home_bookings WHERE home_id=? AND guest=? AND status IN ('pending','confirmed')

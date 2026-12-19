@@ -129,3 +129,6 @@ footer.wrap{margin-top:46px;padding-block:22px 40px;border-top:1px solid var(--l
 .safety .hero{padding:26px}.safety .hero img{width:31%}
 @media(max-width:740px){.safety .hero img{display:none}nav{font-size:13px;gap:4px}nav a{white-space:nowrap}}
 @media(max-width:360px){nav{font-size:12px}}
+
+.stay-facts { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 14px; }
+.stay-facts span { padding:7px 10px; border-radius:10px; background:var(--pale); color:var(--accent); font-size:13px; }

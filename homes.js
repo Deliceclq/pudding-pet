@@ -9,6 +9,8 @@
   const cash=n=>n?'¥'+(n/100).toFixed(2).replace(/\.?0+$/,''):'免费';
   const labels={safety:'安全保障中心',cafe:'去我家撸猫',stay:'家庭寄宿',cat:'猫咪',dog:'狗狗',other:'其他',approved:'开放中',paused:'已暂停',pending:'待确认',confirmed:'已确认',cancelled:'已取消',declined:'未接待',completed:'已完成',rejected:'未通过'};
   const opts={cafe:['手冲咖啡','桌游','零食','茶饮','投影','拍照','猫玩具','安静阅读','游戏机'],stay:['独立房间','封窗防逃','遛狗','每日照片','视频报平安','可喂药','接送','夜间陪伴']};
+  const stayFacilities=['空调','电梯','宠物活动区','独立猫砂区','附近有公园','无烟家庭'];
+  const stayPreferences=['接受幼宠','接受老年宠物','接受未绝育宠物','接受大型犬','接受需喂药宠物'];
   const art=k=>'./images/'+(k==='stay'?'stay-pup':'coffee-cat')+'.svg';
   const nameOf=k=>k==='stay'?'发布寄宿家庭':'开放我家撸猫';
   const login=()=> './login.html?page=homes&next='+encodeURIComponent(location.hash||'#cafe');
@@ -77,6 +79,7 @@
       <div class="image"><img loading="lazy" alt="" src="${esc(photo(r))}"><small>${r.demo?'示例 · 可试算':r.score?'★ '+r.score:'新开放'}</small></div>
       <div class="pad"><div class="meta">${esc(d.city)} · ${esc(d.area)}　 ${range(d)}</div>
       <h3>${esc(d.title)}</h3><p>${cafe?esc(d.animals.slice(0,3).map(p=>p.name).join('、'))+' 等 '+d.animals.length+' 只猫':d.accepted.map(k=>labels[k]).join(' / ')+' · 最多 '+d.capacity+' 只'}</p>
+      ${!cafe&&[d.space,d.presence,d.otherPets].filter(Boolean).length?tags([d.space,d.presence,d.otherPets].filter(Boolean)):''}
       ${tags(d.services.slice(0,4))}<div class="line"><b>${price(p,cafe)}${d.plans.length>1?' 起':''}</b><strong>${cafe?'看场次':'看档期'} →</strong></div></div></a>`;
   }
   function directory(kind,items) {
@@ -128,7 +131,7 @@
       <article class="box story"><img class="cover" src="${esc(photo(r))}" alt="">
         <div class="pad"><div class="meta">${esc(d.city)} · ${esc(d.area)}　${r.demo?'示例家庭':r.reviews?'★ '+r.score+' · '+r.reviews+' 条评分':'新开放'}</div>
         <h1>${esc(d.title)}</h1>${r.demo?'':'<a href="#safety">✓ 房主已面核 · 场地资料已审核</a>'}<p>${esc(d.intro)}</p>${tags(d.services)}
-        ${!cafe?`<h2>可接待${d.accepted.map(k=>labels[k]).join('、')}</h2><p>${esc(d.care)}</p>`:''}
+        ${!cafe?`<h2>可接待${d.accepted.map(k=>labels[k]).join('、')}</h2><p>${esc(d.care)}</p>${[d.space,d.presence,d.household,d.otherPets].filter(Boolean).length?`<h2>住家与照护条件</h2><div class="stay-facts">${[d.space,d.presence,d.household,d.otherPets].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:''}${d.facilities?.length?`<p><strong>环境设施</strong>　${d.facilities.map(esc).join(' · ')}</p>`:''}${d.preferences?.length?`<p><strong>接待偏好</strong>　${d.preferences.map(esc).join(' · ')}</p>`:''}${d.emergency?`<p><strong>异常处理</strong>　${esc(d.emergency)}</p>`:''}`:''}
         ${d.animals.length?`<h2>${cafe?'今天谁来迎宾':'家里的原住民'}</h2><div class="animals">${d.animals.map((p,i)=>`<div><img src="./images/${p.species==='dog'?'stay-pup':'coffee-cat'}.svg" alt=""><div><strong>${esc(p.name)}</strong> · ${esc(p.breed||labels[p.species])}<p>${esc(p.character||'请先征得房主同意再互动')}</p></div></div>`).join('')}</div>`:''}
         <h2>${cafe?'和猫咪的约定':'入住约定'}</h2><p>${esc(d.rules)}</p>
         <div id="visitor-reviews"></div>
@@ -233,12 +236,15 @@
       <section class="box pad"><h2>02　${cafe?'谁来当猫店长？':'接待条件与照护'}</h2>
       ${cafe?'':`<h3>可接待的宠物</h3><div class="checks">${['cat','dog'].map(s=>`<label><input type="checkbox" name="accepted" value="${s}" ${d.accepted?.includes(s)?'checked':''}>${labels[s]}</label>`).join('')}</div>
         ${area('疫苗、驱虫、隔离与相处要求','care',4,300,'是否独立房间、疫苗证明、可接待的体型和性格')}
+        <div class="pair"><label>宠物活动空间<select name="space"><option value="">未填写</option>${['独立房间','公共空间','独立房间+公共活动区'].map(x=>`<option ${d.space===x?'selected':''}>${x}</option>`).join('')}</select></label><label>陪伴时间<select name="presence"><option value="">未填写</option>${['全天有人','白天有人','仅早晚在家'].map(x=>`<option ${d.presence===x?'selected':''}>${x}</option>`).join('')}</select></label></div>
+        <div class="pair"><label>家中成员<select name="household"><option value="">未填写</option>${['无儿童或老人','有儿童','有老人','有儿童和老人'].map(x=>`<option ${d.household===x?'selected':''}>${x}</option>`).join('')}</select></label><label>其他宠物<select name="otherPets"><option value="">未填写</option>${['无其他宠物','有猫','有狗','有其他宠物'].map(x=>`<option ${d.otherPets===x?'selected':''}>${x}</option>`).join('')}</select></label></div>
         <h3>家里的原住民（选填）</h3>`}
       <div id="pets-choice">${pets.length||cafe?petChoices(pets,d.animals):''}</div>
       <p>仅公开所选宠物的名字、类型、品种和性格。<a href="./#pets" target="_blank" rel="noopener">管理宠物 ↗</a> <button id="reload-pets" type="button">刷新档案</button></p>
       <h3>我能提供</h3>
       <div class="checks">${opts[kind].map(s=>`<label><input type="checkbox" name="services" value="${s}" ${d.services?.includes(s)?'checked':''}>${s}</label>`).join('')}</div>
       <label>其他服务（选填，用顿号分隔）<input name="more" maxlength="100" value="${esc(d.services?.filter(s=>!opts[kind].includes(s)).join('、'))}"></label>
+      ${cafe?'':`<h3>环境设施</h3><div class="checks">${stayFacilities.map(x=>`<label><input type="checkbox" name="stayFacilities" value="${x}" ${d.facilities?.includes(x)?'checked':''}>${x}</label>`).join('')}</div><h3>接待偏好</h3><div class="checks">${stayPreferences.map(x=>`<label><input type="checkbox" name="stayPreferences" value="${x}" ${d.preferences?.includes(x)?'checked':''}>${x}</label>`).join('')}</div><label>异常或紧急情况怎么处理（选填）<textarea rows="2" name="emergency" maxlength="300" placeholder="例如联系谁、是否同意送医、如何通知主人">${esc(d.emergency||'')}</textarea></label>`}
       ${area('接待约定','rules',3,300,cafe?'请勿强抱，猫咪休息时不互动，零食是否包含在套餐里？':'自备主粮、接送时间、就医安排、退订规则等')}</section>
       <section class="box pad"><h2>03　开放时间与收费</h2>
       <div class="pair"><label>${cafe?'开放首日':'最早入住'}<input type="date" name="start" min="${day()}" max="${day(180)}" required value="${d.start>=day()?d.start:day(1)}"></label>
@@ -304,6 +310,7 @@
         return {name:n.value,cents:Math.round(Number(m.value)*100),exclusive:row.querySelector('select')?.selectedIndex===1};
       });
       const services=data.getAll('services').concat(data.get('more').split(/[、,，]/).map(s=>s.trim()).filter(Boolean));
+      values.facilities=data.getAll('stayFacilities'); values.preferences=data.getAll('stayPreferences');
       await api('homes/publish',{...values,id:edit?.id,version:edit?.version,kind,slots,plans,services,qualification,capacity:Number(values.capacity),
         petIds:data.getAll('petIds'),accepted:data.getAll('accepted'),cover,agree:true});
       msg('已提交，审核结果可在我的发布中查看');location.hash='mine';
@@ -322,7 +329,7 @@
       ${r.hosting?'<p>预约人账号 · '+(r.visitorVerified?'已当面核验':'未核验')+'</p>':''}
       <p>${esc(d.name)}${d.note?' 留言　'+esc(d.note):''}</p>
       ${d.animals.map(p=>`<p>${esc(petsText(p))}</p>`).join('')}
-      <details><summary>接待约定</summary><p>${esc(d.rules)} ${esc(d.care)}</p></details>
+      <details><summary>接待约定</summary><p>${esc(d.rules)} ${esc(d.care)}</p>${d.stayConditions?`<h4>预约时的居住条件</h4><div class="stay-facts">${[d.stayConditions.space,d.stayConditions.presence,d.stayConditions.household,d.stayConditions.otherPets].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div>${d.stayConditions.facilities?.length?`<p><strong>环境设施</strong>　${d.stayConditions.facilities.map(esc).join(' · ')}</p>`:''}${d.stayConditions.preferences?.length?`<p><strong>接待偏好</strong>　${d.stayConditions.preferences.map(esc).join(' · ')}</p>`:''}${d.stayConditions.emergency?`<p><strong>异常处理</strong>　${esc(d.stayConditions.emergency)}</p>`:''}`:''}</details>
       <div class="actions">
       ${!r.hosting&&r.status==='confirmed'&&(!r.paymentStatus||['pending','failed'].includes(r.paymentStatus))?action('pay','在线支付','btn'):''}
       ${r.paymentStatus?`<span class="payment-state" data-payment-id="${r.paymentId||''}" data-amount-cents="${r.paymentAmountCents||0}">资金状态：${({pending:'待支付',paid:'已支付',held:'平台托管中',released:'服务完成待结算',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'已取消'}[r.paymentStatus]||r.paymentStatus)}</span>`:''}
