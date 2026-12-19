@@ -11,7 +11,7 @@
   const date = seconds => seconds ? new Intl.DateTimeFormat('zh-CN',{
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
-  const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
+  const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回', paid:'已人工打款', cancelled:'已取消'};
   const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
   const tips = {
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
@@ -22,6 +22,7 @@
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
     reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。',
     reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',exceptions:'集中查看逾期打卡、举报、改期和爽约。处理前请核对订单沟通与服务记录，结果会保留在原订单中。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。',
+    withdrawals:'查看喂养师提交的提现申请。平台只记录申请和人工处理状态，不会自动转账。确认线下打款后再标记为已人工打款。',
     'referral-promoters':'审核推荐官申请。通过后才会公开推荐码，推荐关系只允许一层。','referral-rewards':'审核好友完成首单产生的奖励。审核通过后人工发放，再标记为已发放。',support:'查看用户提交的客服留言。回复会保留在工单中，安全反馈仍建议同时走安全保障中心。'
   };
   const columns = {
