@@ -4,7 +4,7 @@
   const get = id => document.getElementById(id);
   const account = get('account');
   const memberPage = () => ['#new-request','#me','#pets','#requests','#orders','#history','#calendar','#sitter','#notifications','#chat','#referral'].includes(location.hash) ||
-    /^#(order|consult|conversation)\/[0-9a-f-]{36}$/.test(location.hash);
+    /^#(order|consult|conversation|chat)\/[0-9a-f-]{36}$/.test(location.hash);
   // GitHub Pages 保持访客浏览，登录时转到与接口同源的站点。
   const liveSite = 'https://pudding-pet.pudding-pet.workers.dev/';
   if (location.hostname.endsWith('.github.io') || location.protocol === 'file:') {

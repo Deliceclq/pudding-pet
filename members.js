@@ -17,7 +17,7 @@ const memberCenter = (() => {
   titles['#referral'] = '爪邻推荐官';
   titles['#order'] = '订单详情';
   const inquiryRoute = () => {
-    const match=/^#(consult|conversation)\/([0-9a-f-]{36})$/.exec(location.hash);
+    const match=/^#(consult|conversation|chat)\/([0-9a-f-]{36})$/.exec(location.hash);
     return match && (match[1]==='consult'?{target:match[2]}:{thread:match[2]});
   };
   const memberPage = () => location.hash==='#new-request' || Boolean(orderId() || inquiryRoute()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
@@ -662,7 +662,7 @@ const memberCenter = (() => {
   function chatThreads(items=[]) {
     const current=inquiryRoute()?.thread || inquiryRoute()?.target;
     if (!items.length) return '<div class="chat-thread-empty"><span>'+icon('bubble')+'</span><strong>还没有聊天</strong><small>在喂养师资料里点击「先聊聊」，就能开始咨询。</small><a class="link-edit" href="#discover">去找喂养师</a></div>';
-    return items.map(item=>`<a class="chat-thread ${item.id===current?'active':''} ${item.unread?'unread':''}" href="#conversation/${esc(item.id)}">
+    return items.map(item=>`<a class="chat-thread ${item.id===current?'active':''} ${item.unread?'unread':''}" href="#chat/${esc(item.id)}">
       <span class="chat-thread-avatar">${icon('person')}</span><span class="chat-thread-copy"><strong>${esc(item.peer)}</strong><small>${esc(item.lastBody)}</small></span>
       <span class="chat-thread-meta">${item.unread?'<b>新</b>':''}${item.lastAt?`<time>${timestamp(item.lastAt)}</time>`:''}</span>
     </a>`).join('');
@@ -727,7 +727,7 @@ const memberCenter = (() => {
       const n=inbox.items.find(item=>item.id===Number(btn.dataset.notice));
       if (!n) return;
       if (n.kind==='inquiry' && /^#conversation\/[0-9a-f-]{36}$/.test(n.destination)) {
-        location.hash=n.destination;
+        location.hash=n.destination.replace('#conversation/','#chat/');
         return;
       }
       if (!n.readAt) await syncInbox({id:n.id});
@@ -912,7 +912,7 @@ const memberCenter = (() => {
       ['聊照护','我家毛孩子有点怕生，你一般会怎么和它熟悉起来？']
     ];
     mount.innerHTML=`<section class="member-box chat inquiry">
-      <div class="inquiry-bar"><a href="#notifications" class="link-edit">‹ 消息中心</a>
+      <div class="inquiry-bar"><a href="#chat" class="link-edit">‹ 返回聊天</a><a href="#notifications" class="link-edit inquiry-notices">订单提醒</a>
         <button class="link-edit" id="refresh-inquiry">刷新</button></div>
       ${title(esc(chat.peer),'<button class="link-edit" id="pause-inquiry"></button>')}
       <p class="inquiry-info">下单前咨询 · 聊天不会锁定档期或生成订单</p>
@@ -944,7 +944,7 @@ const memberCenter = (() => {
       pause.textContent=chat.paused?'恢复咨询':'暂停咨询';
       form.hidden=!chat.available;
       $('#inquiry-off').textContent=chat.available?'':chat.paused?'你已暂停咨询，恢复后双方才能继续发送。':'当前咨询已暂停，仍可查看历史消息。';
-      if (chat.thread && inquiryRoute()?.target) history.replaceState(null,'','#conversation/'+chat.thread);
+      if (chat.thread && inquiryRoute()?.target) history.replaceState(null,'','#chat/'+chat.thread);
       if (chat.noticeId && !document.hidden) {
         const id=chat.noticeId;
         syncInbox({id}).then(()=>{if(chat.noticeId===id)chat.noticeId=null;}).catch(()=>{});
@@ -1261,7 +1261,7 @@ const memberCenter = (() => {
     document.body.classList.toggle('in-history',active && ['#history','#calendar'].includes(location.hash));
     document.body.classList.toggle('in-visit',active && Boolean(orderId()));
     if (location.hash!=='#history' && !orderId()) historyFilter='all';
-    document.body.classList.toggle('in-inbox',active && (location.hash==='#notifications' || Boolean(inquiryRoute())));
+    document.body.classList.toggle('in-inbox',active && (location.hash==='#notifications' || location.hash==='#chat' || Boolean(inquiryRoute())));
     if (!active) {
       sidebar.replaceChildren();
       body.replaceChildren();
@@ -1271,7 +1271,7 @@ const memberCenter = (() => {
       return;
     }
     document.querySelectorAll('.member-tabs a').forEach(a => {
-      if (a.hash === (orderId() ? '#history' : inquiryRoute() ? '#notifications' : location.hash)) a.setAttribute('aria-current','page');
+      if (a.hash === (orderId() ? '#history' : inquiryRoute() ? (location.hash.startsWith('#chat/') ? '#chat' : '#notifications') : location.hash)) a.setAttribute('aria-current','page');
       else a.removeAttribute('aria-current');
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
