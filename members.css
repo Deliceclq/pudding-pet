@@ -189,6 +189,12 @@
 .match-score { color:#b45b29; white-space:nowrap; }
 .sitter-recommend-actions { grid-column:2/-1; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
 .sitter-recommend-actions .link-edit { font-size:13px; }
+.support-history { display:grid; gap:10px; }
+.support-history > .member-title { margin-bottom:0; }
+.support-ticket-mini { display:grid; gap:4px; padding:11px 13px; border:1px solid var(--line); border-radius:12px; background:#fbfdf9; }
+.support-ticket-mini span { display:flex; justify-content:space-between; gap:10px; }
+.support-ticket-mini small { color:var(--muted); font-size:12px; }
+.support-ticket-mini p { margin:0; color:#315b50; font-size:13px; white-space:pre-wrap; }
 @media(max-width:850px) {
   .in-history .member-layout aside { display:none; }
   .in-history .member-layout { grid-template-columns:minmax(0,1fr); }

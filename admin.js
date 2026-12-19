@@ -12,7 +12,7 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励'};
+  const titles = {shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',credits:'信用明细', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
   const tips = {
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
     identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
@@ -22,7 +22,7 @@
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
     reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。',
     reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。',
-    'referral-promoters':'审核推荐官申请。通过后才会公开推荐码，推荐关系只允许一层。','referral-rewards':'审核好友完成首单产生的奖励。审核通过后人工发放，再标记为已发放。'
+    'referral-promoters':'审核推荐官申请。通过后才会公开推荐码，推荐关系只允许一层。','referral-rewards':'审核好友完成首单产生的奖励。审核通过后人工发放，再标记为已发放。',support:'查看用户提交的客服留言。回复会保留在工单中，安全反馈仍建议同时走安全保障中心。'
   };
   const columns = {
     shares:['服务','评分','评价','申请时间','状态','操作'],
@@ -36,7 +36,7 @@
     events:['提交人','订单与宠物','事件','说明','发生时间','信用处理'],
     credits:['喂养师','信用分','完成','评价','平均评分','退出','爽约','改期','操作'],
     'referral-promoters':['账号','推荐码','状态','提交时间','审核意见','操作'],
-    'referral-rewards':['推荐官','推荐码','好友','奖励','状态','提交时间','操作']
+    'referral-rewards':['推荐官','推荐码','好友','奖励','状态','提交时间','操作'],support:['提交人','问题类型','标题','描述','状态','更新时间','操作']
   };
   const panel = get('detail');
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('pudding-account') : null;
@@ -200,6 +200,7 @@
       '<button class="inspect" data-index="'+index+'">订单异常</button>'];
     if (view==='referral-promoters') return [esc(row.username),'<strong>'+esc(row.code)+'</strong>',badge(row.status),date(row.submittedAt),esc(row.feedback||'—'),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='referral-rewards') return [esc(row.username),esc(row.code),esc(row.invitee), '¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='support') return [esc(row.username),esc(row.category),esc(row.subject),esc(row.body),'<span class="pill '+row.status+'">'+({pending:'待处理',handling:'处理中',resolved:'已解决'}[row.status]||row.status)+'</span>',date(row.updatedAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     const d=row.details;
     const reviewable=row.status==='pending' && row.username!==user.username;
     return [
@@ -214,6 +215,7 @@
     for (const name of ['pending','approved','users','pets']) get('stat-'+name).textContent=result.stats[name];
     get('badge').hidden=!result.stats.pending;
     get('badge').textContent=result.stats.pending;
+    if (view==='support') { const open=result.items.filter(item=>item.status==='pending').length; get('support-badge').hidden=!open; get('support-badge').textContent=open; }
     if (view==='reports') { const open=result.items.filter(item=>item.status==='open').length; get('report-badge').hidden=!open; get('report-badge').textContent=open; }
     const last=Math.max(1,Math.ceil(result.total/result.size));
     if (page>last) {page=last; load();return;}
@@ -258,11 +260,11 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市'}[view];
+    get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && !view.startsWith('referral-');
-    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]); b.hidden=view==='homes'&&b.dataset.status==='withdrawn' || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status) || view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status) || !['reports','events','referral-promoters','referral-rewards'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
+    get('filters').hidden=view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='support' && !view.startsWith('referral-');
+    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]); b.hidden=view==='homes'&&b.dataset.status==='withdrawn' || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status) || view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status) || view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status) || !['reports','events','support','referral-promoters','referral-rewards'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
     if(view==='incidents'){
       document.querySelectorAll('#filters button').forEach(b=>{
         const options={...caseLabels,all:'全部'};
@@ -311,6 +313,7 @@
     if (view==='homes') return showHome(row);
     if (view==='events') return showCredit(row);
     if (view==='reports') return showReport(row);
+    if (view==='support') return showSupport(row);
     if (view==='referral-promoters') return showReferralPromoter(row);
     if (view==='referral-rewards') return showReferralReward(row);
     active=row;
@@ -353,6 +356,15 @@
       try{await request('admin/referral-review',{accountId:user.id,id:row.id,decision:btn.dataset.reward,note});clearDetail();toast('推广奖励已处理');load();}
       catch(e){toast(e.message);btn.disabled=false;} finally{sending=false;}
     });
+  }
+  function showSupport(row) {
+    active=row; get('detail-title').textContent='客服工单';
+    const state={pending:'待处理',handling:'处理中',resolved:'已解决'};
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.subject)+'</strong><span class="pill '+row.status+'">'+state[row.status]+'</span></div><dl>'+
+      '<dt>提交人</dt><dd>'+esc(row.username)+'</dd><dt>问题类型</dt><dd>'+esc(row.category)+'</dd><dt>联系方式</dt><dd>'+esc(row.contact||'未填写')+'</dd><dt>提交时间</dt><dd>'+date(row.createdAt)+'</dd><dt>问题描述</dt><dd>'+esc(row.body)+'</dd><dt>当前回复</dt><dd>'+esc(row.reply||'暂无')+'</dd></dl>'+
+      '<form id="support-review"><label>客服回复<textarea name="reply" maxlength="1200" rows="5" placeholder="写给用户的处理结果或下一步指引">'+esc(row.reply||'')+'</textarea></label><label>更新状态<select name="status"><option value="handling" '+(row.status==='handling'?'selected':'')+'>处理中</option><option value="resolved" '+(row.status==='resolved'?'selected':'')+'>已解决</option></select></label><p role="alert"></p><button class="primary" type="submit">保存客服处理</button></form>';
+    get('review').hidden=true; get('report-review').hidden=true; get('credit-review').hidden=true; panel.showModal(); panel.scrollTop=0;
+    const form=get('support-review'); form.onsubmit=async event=>{event.preventDefault();if(sending)return;const button=form.querySelector('button'),error=form.querySelector('[role=alert]');sending=button.disabled=true;error.textContent='';try{await request('admin/support-action',{accountId:user.id,id:row.id,status:form.elements.status.value,reply:form.elements.reply.value});clearDetail();toast('客服工单已更新');load();}catch(e){error.textContent=e.message;}finally{sending=button.disabled=false;}};
   }
   get('results').onclick=event=>{
     if (event.target.id==='clear') {get('query').value='';search();return;}

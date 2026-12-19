@@ -5,6 +5,7 @@ import { directory, homeCover, homeRoute } from './homes.mjs';
 import { memberRoute } from './members.mjs';
 import { adminRoute } from './admin.mjs';
 import { orderRoute, sitterRoute } from './orders.mjs';
+import { createTicket, myTickets, adminSupport } from './support.mjs';
 const COOKIE = '__Host-pudding';
 const TTL = 7 * 24 * 3600;
 const ROUNDS = 100000; // Workers Web Crypto 的 PBKDF2 上限，另使用独立的 Worker Secret。
@@ -86,6 +87,21 @@ async function route(request, env) {
     return error('请从本站发起请求。', 403);
   }
   if (path==='/api/public-reviews') return request.method==='GET'?publicReviews(url,DB,reply):error('请求方法错误。',405);
+  if (path === '/api/support') {
+    if (request.method === 'GET') {
+      const key = await sessionKey(request);
+      const accountId = key && (await DB.prepare('SELECT account_id AS id FROM sessions WHERE token_hash=? AND expires_at>?').bind(key,now).first())?.id;
+      return accountId ? myTickets(DB,accountId,reply) : reply({accountId:null,items:[]});
+    }
+    if (request.method !== 'POST' || origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || '')) return error('请从本站提交客服留言。',403);
+    if (!(await env.IP_LIMIT.limit({key:'support:' + (request.headers.get('cf-connecting-ip') || 'local')})).success) return limited();
+    const body = await readBody(request, 12000);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return error('请求内容无效或过大。',400);
+    let accountId = null;
+    const key = await sessionKey(request);
+    if (key) accountId = (await DB.prepare('SELECT account_id AS id FROM sessions WHERE token_hash=? AND expires_at>?').bind(key,now).first())?.id || null;
+    return createTicket(DB,body,reply,accountId);
+  }
   if (path==='/api/homes' || path==='/api/homes/cover') {
     if (request.method!=='GET') return error('请求方法错误。',405);
     return path==='/api/homes' ? directory(url,DB,reply) : homeCover(url,DB,reply);
@@ -118,7 +134,7 @@ async function route(request, env) {
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review'].includes(path) :
+    const write = admin ? ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review','/api/admin/support-action'].includes(path) :
       !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
         path === '/api/checkin-photo' || (path === '/api/referral' && request.method === 'GET') || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
@@ -132,6 +148,8 @@ async function route(request, env) {
       if (path==='/api/admin/share-review') return moderateShare(DB,user,await readBody(request),reply);
       if (path==='/api/admin/safety') return safetyRoute(path,env,user,await readBody(request),reply);
       if (path==='/api/admin/home-review') return homeRoute(url,DB,user,await readBody(request),reply);
+      if (path==='/api/admin/support-action') return adminSupport(url,DB,user,await readBody(request),reply);
+      if (path==='/api/admin/support') return adminSupport(url,DB,user,null,reply);
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
     const bucket = ['/api/messages','/api/inquiries'].includes(path) ? 'chat:' : path === '/api/service-records' ? 'record:' :

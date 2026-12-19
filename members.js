@@ -84,6 +84,7 @@ const memberCenter = (() => {
     const status = statuses[data.application && data.application.status] || '未申请';
     const earnings = data.earnings || {};
     const credit = data.credit || {};
+    const tickets = (data.supportTickets || []).slice(0,3);
     const previews = data.pets.slice(0,3).map(pet => `
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
     return `<section class="member-box">
@@ -134,6 +135,10 @@ const memberCenter = (() => {
     <section class="member-box">
       ${title('安全保障中心','<a class="link-edit" href="./homes.html#safety">查看与申请 →</a>')}
       <p>实名核验、房主资质、出行安全与预约反馈</p>
+    </section>
+    <section class="member-box support-history">
+      ${title('客服记录','<button class="link-edit" data-action="open-support">联系官方客服</button>')}
+      ${tickets.length ? tickets.map(t=>`<div class="support-ticket-mini"><span><strong>${esc(t.subject)}</strong><small>${esc(t.category)} · ${esc({pending:'待处理',handling:'处理中',resolved:'已解决'}[t.status]||t.status)}</small></span>${t.reply?`<p>${esc(t.reply)}</p>`:''}</div>`).join('') : '<p>还没有客服留言，需要帮助时可以直接联系我们。</p>'}
     </section>
     <section class="member-box account-foot">
       <button data-action="favorites">${icon('heart')}我的收藏 ${favorites.size} ${icon('arrow')}</button>
@@ -1236,6 +1241,7 @@ const memberCenter = (() => {
       ]);
       model.earnings = earnings;
       model.credit = credit;
+      if (page==='#me') model.supportTickets = (await fetch('/api/support',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))?.items || [];
       model.orderCenter = center;
       if (id) {
         model.order = extra.order;
@@ -1577,6 +1583,7 @@ const memberCenter = (() => {
       }
       case 'reload': return reload();
       case 'favorites': return $('#saved').click();
+      case 'open-support': return document.querySelector('#support-fab')?.click();
       case 'profile': return editProfile();
       case 'add': return editPet();
       case 'edit': return editPet(pet);

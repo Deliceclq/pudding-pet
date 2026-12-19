@@ -23,6 +23,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0014_visits.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0015_inquiries.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0016_referrals.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0017_support.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {

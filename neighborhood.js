@@ -28,6 +28,38 @@ window.neighborhood = (() => {
       <a href="${places}#new/stay"><strong>接待寄宿</strong><small>介绍家里的环境、可住日期和每晚价格</small></a>
       <a href="${places}#new/cafe"><strong>邀请大家来撸猫</strong><small>发布合规场地、开放时间和活动安排</small></a>
     </dialog>`);
+  document.body.insertAdjacentHTML('beforeend',`
+    <button type="button" class="support-fab" id="support-fab" aria-label="联系官方客服"><span>◌</span>官方客服</button>
+    <dialog id="support-sheet" aria-labelledby="support-title">
+      <div class="support-head"><div><p class="support-kicker">爪邻里服务中心</p><h2 id="support-title">联系官方客服</h2></div><button type="button" class="support-close" aria-label="关闭客服窗口">×</button></div>
+      <p class="support-intro">遇到登录、订单、服务或安全问题，都可以留言。工作日会尽快处理。</p>
+      <form id="support-form" method="post">
+        <label>问题类型<select name="category"><option>使用问题</option><option>订单帮助</option><option>账号登录</option><option>安全反馈</option><option>合作建议</option><option>其他</option></select></label>
+        <label>问题标题<input name="subject" maxlength="80" required minlength="2" placeholder="例如：订单页面打不开"></label>
+        <label>问题描述<textarea name="body" rows="5" maxlength="1200" required minlength="5" placeholder="请描述遇到的情况，避免填写密码、门锁密码或详细住址"></textarea></label>
+        <div class="support-double"><label>你的称呼<input name="name" maxlength="40" placeholder="可选"></label><label>方便联系的方式<input name="contact" maxlength="100" placeholder="可选"></label></div>
+        <p class="support-note">平台不会通过客服索要密码或要求私下转账。</p><p class="support-error" role="alert"></p>
+        <button class="support-submit" type="submit">提交给官方客服</button>
+      </form>
+      <p class="support-success" hidden>留言已收到，我们会在后台处理。你可以继续浏览爪邻里。</p>
+    </dialog>`);
+  const supportFab=$('#support-fab'), supportSheet=$('#support-sheet'), supportForm=$('#support-form');
+  const supportClose=()=>supportSheet.close?supportSheet.close():supportSheet.removeAttribute('open');
+  supportFab.onclick=()=>{supportForm.hidden=false;supportSheet.querySelector('.support-success').hidden=true;supportSheet.showModal?supportSheet.showModal():supportSheet.setAttribute('open','');};
+  supportSheet.querySelector('.support-close').onclick=supportClose;
+  supportSheet.onclick=event=>{if(event.target===supportSheet)supportClose();};
+  supportForm.onsubmit=async event=>{
+    event.preventDefault();
+    const button=supportForm.querySelector('button[type=submit]'),error=supportForm.querySelector('.support-error');
+    const fields=new FormData(supportForm); button.disabled=true;error.textContent='';
+    try{
+      const response=await fetch('/api/support',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(fields))});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.message||'提交失败，请稍后重试。');
+      supportForm.reset();supportForm.hidden=true;supportSheet.querySelector('.support-success').hidden=false;
+    }catch(error){supportForm.querySelector('.support-error').textContent=error.message;}
+    finally{button.disabled=false;}
+  };
   const sheet=$('#create-sheet');
   const close=()=>sheet.close?sheet.close():sheet.removeAttribute('open');
   sheet.onclick=e=>{if(e.target.closest('a,button')||e.target===sheet) close();};
