@@ -97,6 +97,25 @@ export async function adminRoute(url, db, user, body, reply) {
       return reply({accountId:user.id,items:rows.results,total:rows.results.length});
     } catch (error) { if (String(error.message).includes('no such table')) return reply({accountId:user.id,items:[],total:0}); throw error; }
   }
+  if (route === 'withdrawals') {
+    try {
+      if (body) {
+        if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['approved','rejected','paid','cancelled'].includes(body.decision)) return reply(invalid('请检查提现处理参数。'),400);
+        const note=text(body.note,300,'处理说明') ?? '';
+        const result=await db.prepare(`UPDATE sitter_withdrawals SET status=?,note=?,reviewed_by=?,reviewed_at=unixepoch(),paid_at=CASE WHEN ?='paid' THEN unixepoch() ELSE paid_at END
+          WHERE id=? AND status IN ('pending','approved') AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+          RETURNING id,status,amount_cents AS amountCents`).bind(body.decision,note,user.id,body.decision,body.id,user.id,user.startedAt).first();
+        return result ? reply({accountId:user.id,withdrawal:result}) : reply(invalid('提现申请已变化或无权处理。'),409);
+      }
+      const status=url.searchParams.get('status')||'pending';
+      if (!['all','pending','approved','paid','rejected','cancelled'].includes(status)) return reply(invalid('状态筛选无效。'),400);
+      const rows=await db.prepare(`SELECT w.id,w.account_id AS accountId,a.display_name AS username,w.amount_cents AS amountCents,w.status,w.note,
+        w.created_at AS createdAt,w.reviewed_at AS reviewedAt,w.paid_at AS paidAt
+        FROM sitter_withdrawals w JOIN accounts a ON a.id=w.account_id
+        ${status==='all'?'':'WHERE w.status=?'} ORDER BY w.created_at DESC LIMIT 200`).bind(...(status==='all'?[]:[status])).all();
+      return reply({accountId:user.id,items:rows.results,total:rows.results.length});
+    } catch (error) { if (String(error.message).includes('no such table')) return reply({accountId:user.id,items:[],total:0}); throw error; }
+  }
   if (route === 'restriction') {
     if (!body || body.accountId!==user.id || typeof body.target!=='string' || !['block','revoke'].includes(body.action)) return reply(invalid('请检查账号限制参数。'),400);
     const target=await db.prepare('SELECT id FROM accounts WHERE username=? OR id=?').bind(body.target,body.target).first();

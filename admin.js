@@ -12,7 +12,7 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回'};
-  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
+  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
   const tips = {
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
     identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
@@ -37,6 +37,7 @@
     events:['提交人','订单与宠物','事件','说明','发生时间','信用处理'],
     credits:['喂养师','信用分','完成','评价','平均评分','退出','爽约','改期','操作'],
     settlements:['订单','主人','喂养师','总额','平台服务费','喂养师应结','状态','操作'],
+    withdrawals:['申请账号','提现金额','状态','申请时间','处理时间','操作'],
     'referral-promoters':['账号','推荐码','状态','提交时间','审核意见','操作'],
     'referral-rewards':['推荐官','推荐码','好友','奖励','状态','提交时间','操作'],support:['提交人','问题类型','标题','描述','状态','更新时间','操作']
   };
@@ -206,6 +207,7 @@
       row.avgRating == null ? '—' : Number(row.avgRating).toFixed(2),row.cancelledCount+' 次',row.noShowCount+' 次',row.rescheduleCount+' 次',
       '<button class="inspect" data-index="'+index+'">订单异常</button>'];
     if (view==='settlements') return [esc(row.petName||row.requestId),esc(row.owner),esc(row.sitter),'¥'+(row.grossCents/100).toFixed(2),'¥'+(row.platformFeeCents/100).toFixed(2),'¥'+(row.sitterCents/100).toFixed(2),badge(row.status),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='withdrawals') return [esc(row.username),'¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),date(row.reviewedAt||row.paidAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='referral-promoters') return [esc(row.username),'<strong>'+esc(row.code)+'</strong>',badge(row.status),date(row.submittedAt),esc(row.feedback||'—'),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='referral-rewards') return [esc(row.username),esc(row.code),esc(row.invitee), '¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='support') return [esc(row.username),esc(row.category),esc(row.subject),esc(row.body),'<span class="pill '+row.status+'">'+({pending:'待处理',handling:'处理中',resolved:'已解决'}[row.status]||row.status)+'</span>',date(row.updatedAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
@@ -290,10 +292,29 @@
     get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',exceptions:'订单、宠物或参与人',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='settlements' && view!=='support' && !view.startsWith('referral-'));
+    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='settlements' && view!=='withdrawals' && view!=='support' && !view.startsWith('referral-'));
     get('list').hidden=view==='dashboard';
     get('dashboard').hidden=view!=='dashboard';
-    document.querySelectorAll('#filters button').forEach(b=>{ b.textContent=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):view==='exceptions'?({all:'全部',overdue_checkin:'逾期未打卡',report:'待处理举报',reschedule:'待响应改期',no_show:'爽约记录'}[b.dataset.status]||''):view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]); b.hidden=view==='dashboard'||view==='settlements'||(view==='homes'&&b.dataset.status==='withdrawn') || view==='exceptions'&&!['all','overdue_checkin','report','reschedule','no_show'].includes(b.dataset.status) || view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status) || view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status) || view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status) || view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status) || view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status) || !['reports','events','exceptions','settlements','support','referral-promoters','referral-rewards'].includes(view)&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status); });
+    document.querySelectorAll('#filters button').forEach(b=>{
+      const withdrawalLabels={pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消',all:'全部'};
+      const withdrawalStates=Object.keys(withdrawalLabels);
+      const standardStates=['pending','approved','rejected','withdrawn','all'];
+      const label=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):
+        view==='exceptions'?({all:'全部',overdue_checkin:'逾期未打卡',report:'待处理举报',reschedule:'待响应改期',no_show:'爽约记录'}[b.dataset.status]||''):
+        view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):
+        view==='withdrawals'?withdrawalLabels[b.dataset.status]:({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]);
+      b.textContent=label||'';
+      b.hidden=view==='dashboard'||view==='settlements'||
+        (view==='withdrawals'&&!withdrawalStates.includes(b.dataset.status)) ||
+        (view==='homes'&&b.dataset.status==='withdrawn') ||
+        (view==='exceptions'&&!['all','overdue_checkin','report','reschedule','no_show'].includes(b.dataset.status)) ||
+        (view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status)) ||
+        (view==='events'&&!['all','cancelled','reschedule_requested','reschedule_accepted','reschedule_rejected','no_show'].includes(b.dataset.status)) ||
+        (view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status)) ||
+        (view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status)) ||
+        (view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status)) ||
+        (!['reports','events','exceptions','settlements','withdrawals','support','referral-promoters','referral-rewards'].includes(view)&&!standardStates.includes(b.dataset.status));
+    });
     if(view==='incidents'){
       document.querySelectorAll('#filters button').forEach(b=>{
         const options={...caseLabels,all:'全部'};
@@ -305,7 +326,7 @@
     document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
     load();
   }
-  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.view==='events'||b.dataset.view==='exceptions'||b.dataset.view==='settlements'?'all':b.dataset.status); });
+  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.view==='events'||b.dataset.view==='exceptions'||b.dataset.view==='settlements'?'all':b.dataset.view==='withdrawals'?'pending':b.dataset.status); });
   document.querySelectorAll('#filters button').forEach(b=>{ b.onclick=()=>navigate(view,b.dataset.status,true); });
   function search() {query=get('query').value.trim();page=1;load();}
   get('search').onsubmit=event=>{event.preventDefault();search();};
@@ -336,6 +357,7 @@
     if(view==='exceptions')return showException(row);
     if(view==='users')return showUserRestriction(row);
     if(view==='settlements')return showSettlement(row);
+    if(view==='withdrawals')return showWithdrawal(row);
     if (view==='credits') {
       get('query').value=query=row.username;
       return navigate('events','all',true);
@@ -392,6 +414,14 @@
     get('content').innerHTML='<div class="applicant"><strong>'+esc(row.petName||row.requestId)+'</strong>'+badge(row.status)+'</div><dl>'+field('订单编号',row.requestId)+field('主人',row.owner)+field('喂养师',row.sitter)+field('订单总额','¥'+(row.grossCents/100).toFixed(2))+field('平台服务费','¥'+(row.platformFeeCents/100).toFixed(2))+field('喂养师应结','¥'+(row.sitterCents/100).toFixed(2))+field('创建时间',date(row.createdAt))+field('处理备注',row.note)+'</dl><p class="note">这是内部结算台账，不代表已经收款或付款。确认人工发放后再标记为已发放。</p><div class="decisions">'+(row.status==='pending'?'<button class="outline" data-settlement="held">暂缓结算</button><button class="primary" data-settlement="approved">确认可结算</button>':row.status==='approved'?'<button class="primary" data-settlement="paid">标记已人工发放</button>':'')+'</div>';
     get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
     get('content').querySelectorAll('[data-settlement]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/settlements',{accountId:user.id,id:row.id,decision:btn.dataset.settlement,note:''});clearDetail();toast('结算台账已更新');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
+  }
+  function showWithdrawal(row) {
+    active=row;
+    const state={pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消'};
+    get('detail-title').textContent='提现申请';
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.username)+'</strong><span class="pill '+row.status+'">'+state[row.status]+'</span></div><dl><dt>提现金额</dt><dd>¥'+(row.amountCents/100).toFixed(2)+'</dd><dt>申请时间</dt><dd>'+date(row.createdAt)+'</dd><dt>处理备注</dt><dd>'+esc(row.note||'—')+'</dd></dl><p class="note">请核对喂养师的线下收款信息后再进行人工打款。平台不会在此页面自动转账。</p>'+(row.status==='pending'?'<label>处理备注<textarea id="withdrawal-note" maxlength="300" rows="3"></textarea></label><div class="decisions"><button class="reject" data-withdrawal="rejected">驳回申请</button><button class="primary" data-withdrawal="approved">批准提现</button></div>':row.status==='approved'?'<button class="primary" data-withdrawal="paid">标记已人工打款</button>':'');
+    get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
+    get('content').querySelectorAll('[data-withdrawal]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/withdrawals',{accountId:user.id,id:row.id,decision:btn.dataset.withdrawal,note:get('withdrawal-note')?.value.trim()||''});clearDetail();toast('提现申请已处理');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
   }
   function showReferralPromoter(row) {
     active=row; get('detail-title').textContent='推荐官申请';

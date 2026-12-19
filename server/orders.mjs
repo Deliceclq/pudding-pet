@@ -314,12 +314,29 @@ async function earnings(db, uid, reply) {
     settlements=settlementRows.results;
     totals=summary.results[0] || totals;
   } catch { /* migration may still be pending */ }
+  let withdrawals=[];
+  try { withdrawals=(await db.prepare(`SELECT id,amount_cents AS amountCents,status,note,created_at AS createdAt,reviewed_at AS reviewedAt,paid_at AS paidAt
+    FROM sitter_withdrawals WHERE account_id=? ORDER BY created_at DESC LIMIT 50`).bind(uid).all()).results; } catch { /* migration pending */ }
+  const reservedCents=withdrawals.filter(row=>['pending','approved'].includes(row.status)).reduce((sum,row)=>sum+row.amountCents,0);
+  const availableCents=Math.max(0,Number(totals.earnedCents||0)-reservedCents);
   return reply({accountId:uid,isSitter:items.length>0,completedCount:completed.length,
     estimatedIncome:completed.reduce((sum,item)=>sum+(item.budget||0),0),pendingCount:pending.length,
     monthCompletedCount:monthCompleted.length,monthEstimatedIncome:monthCompleted.reduce((sum,item)=>sum+(item.budget||0),0),
     settlementRate:10,settlementCents:Number(totals.totalCents||0),totalEarnedCents:Number(totals.totalCents||0),
     earnedCents:Number(totals.earnedCents||0),pendingSettlementCents:Number(totals.pendingCents||0),
-    paidCents:Number(totals.paidCents||0),monthEarnedCents:Number(totals.monthCents||0),settlements});
+    paidCents:Number(totals.paidCents||0),monthEarnedCents:Number(totals.monthCents||0),settlements,
+    withdrawals,withdrawalReservedCents:reservedCents,availableWithdrawalCents:availableCents});
+}
+async function requestWithdrawal(db,uid,body,reply) {
+  const amount=integer(body.amountCents,100,99999999,'提现金额');
+  const note=text(body.note,300,'提现备注');
+  const rows=await db.prepare(`SELECT COALESCE(SUM(CASE WHEN s.status IN ('approved','paid') THEN s.sitter_cents ELSE 0 END),0) AS earned,
+      COALESCE((SELECT SUM(amount_cents) FROM sitter_withdrawals WHERE account_id=? AND status IN ('pending','approved')),0) AS reserved
+    FROM care_settlements s JOIN care_offers o ON o.request_id=s.request_id AND o.status='accepted'
+    WHERE o.sitter_id=?`).bind(uid,uid).first();
+  if (!rows || amount>Number(rows.earned||0)-Number(rows.reserved||0)) return invalid('提现金额超过当前可提现余额。',reply,409);
+  const result=await db.prepare(`INSERT INTO sitter_withdrawals(account_id,amount_cents,note) VALUES(?,?,?) RETURNING id,amount_cents AS amountCents,status,created_at AS createdAt`).bind(uid,amount,note).first();
+  return result ? reply({accountId:uid,withdrawal:result},201) : invalid('提现申请未提交，请稍后重试。',reply,409);
 }
 async function credit(db, uid, reply) {
   const stats = await creditStats(db, [uid]);
@@ -982,6 +999,7 @@ export async function orderRoute(url, db, uid, body, reply) {
       return await scheduleEvent(db,uid,body,path.split('/').pop(),reply);
     if (path === '/api/order-center') return await orderCenter(db,uid,reply,url.searchParams);
     if (path === '/api/earnings') return await earnings(db,uid,reply);
+    if (path === '/api/withdrawals') return await requestWithdrawal(db,uid,body,reply);
     if (path === '/api/credit') return await credit(db,uid,reply);
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
     if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply,url.searchParams);
