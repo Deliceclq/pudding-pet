@@ -698,11 +698,13 @@ const memberCenter = (() => {
 
   function badges() {
     const unread = inbox && inbox.unread || 0;
-    $('#notice-link').hidden = !user;
-    $('#notice-link').setAttribute('aria-label','消息中心，' + unread + ' 条未读');
+    const noticeLink = $('#notice-link');
+    noticeLink.hidden = !user;
+    noticeLink.setAttribute('aria-label','消息中心，' + unread + ' 条未读');
     document.querySelectorAll('[data-unread]').forEach(el=>{
       el.hidden = !unread;
       el.textContent = unread > 99 ? '99+' : unread;
+      el.setAttribute('aria-label', unread ? `有 ${unread > 99 ? '99+' : unread} 条未读消息` : '没有未读消息');
     });
   }
   function noticePage() {
@@ -1262,7 +1264,7 @@ const memberCenter = (() => {
   setInterval(poll,12000);
   setInterval(()=>{
     if (user && !document.hidden && !['#notifications','#requests'].includes(location.hash)) syncInbox().catch(()=>{});
-  },30000);
+  },10000);
   document.addEventListener('visibilitychange',poll);
 
   function draw() {
@@ -1736,7 +1738,9 @@ const memberCenter = (() => {
       category='all';
       inbox = null;
       badges();
-      if (user && location.hash!=='#notifications') syncInbox().catch(()=>{});
+      // Always fetch once after login. This keeps the red badge correct even
+      // when the account opens directly on the message center.
+      if (user) syncInbox().catch(()=>{});
       sidebar.replaceChildren();
       data = null;
       route();

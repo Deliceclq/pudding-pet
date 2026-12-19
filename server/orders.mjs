@@ -917,8 +917,14 @@ async function offer(db, uid, body, reply) {
     AND details=? AND NOT ${conflictSQL}
     ON CONFLICT(request_id,sitter_id) DO NOTHING RETURNING id`)
     .bind(id,uid,message,requestId,uid,sitter.city,JSON.stringify(sitter.services),order.details,uid,requestId,JSON.stringify(planOf(parse(order.details)))).first();
-  return created ? reply({offer:{id,requestId,message,status:'pending'}},201) :
-    invalid('请检查接单日历、服务范围和申请状态，确认所有时段均可接单。',reply,409);
+  if (!created) return invalid('请检查接单日历、服务范围和申请状态，确认所有时段均可接单。',reply,409);
+  // Keep the owner-facing alert explicit as well as trigger-backed. This is
+  // idempotent and protects new deployments where the inbox migration may be
+  // present while an older database trigger is temporarily unavailable.
+  await db.prepare(`INSERT INTO care_notifications(account_id,request_id,kind)
+    SELECT owner_id,id,'offer' FROM care_requests WHERE id=?
+    ON CONFLICT(account_id,request_id,kind) DO NOTHING`).bind(requestId).run();
+  return reply({offer:{id,requestId,message,status:'pending'}},201);
 }
 
 async function inviteSitter(db, uid, body, reply) {

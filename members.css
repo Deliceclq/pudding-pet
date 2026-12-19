@@ -236,6 +236,11 @@
 #notice-link { position:relative; display:grid; place-items:center; width:38px; height:38px; color:var(--dark); background:var(--mint); border-radius:50%; }
 #notice-link b { position:absolute; right:-6px; top:-6px; }
 .notice-count { display:inline-grid; place-items:center; min-width:20px; padding-inline:5px; height:20px; border-radius:16px; background:#cb3f5d; color:white; font-size:12px; }
+#notice-link .notice-count:not([hidden]), .member-tabs .notice-count:not([hidden]) {
+  box-shadow:0 0 0 3px #fffefa, 0 4px 12px #cb3f5d55;
+  animation:notice-pulse 1.8s ease-in-out infinite;
+}
+@keyframes notice-pulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.08); } }
 .notice-list { display:grid; gap:10px; margin-top:20px; }
 .notice-list button { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:14px; padding:16px; border:1px solid var(--line); border-radius:16px; text-align:left; }
 .notice-list button.unread { background:#f1fbf8; border-color:#d4efe9; }
@@ -460,6 +465,9 @@
   .pet-heading .pet-portrait { width:62px; height:62px; border-radius:17px; }
   .member-tabs a { font-size:13px; gap:3px; }
   #editor .double { gap:8px; }
+}
+@media(prefers-reduced-motion: reduce) {
+  #notice-link .notice-count:not([hidden]), .member-tabs .notice-count:not([hidden]) { animation:none; }
 }
 @media(max-width:380px) {
   .member-tabs a { font-size:12px; }
