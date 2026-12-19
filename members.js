@@ -35,6 +35,13 @@ const memberCenter = (() => {
     '杭州':['西湖区','拱墅区','上城区','滨江区','萧山区','余杭区','临平区','钱塘区','富阳区','临安区'],
     '北京':['海淀区','朝阳区','东城区','西城区','丰台区','石景山区','通州区','顺义区','昌平区','大兴区','房山区','门头沟区','怀柔区','平谷区','密云区','延庆区']
   };
+  const cityList = Object.keys(serviceRegions);
+  const cityOptions = (selected = '') => {
+    const values = selected && !cityList.includes(selected) ? [selected, ...cityList] : cityList;
+    return `<option value="">请选择城市</option>${values.map(city => `<option value="${esc(city)}" ${city === selected ? 'selected' : ''}>${esc(city)}</option>`).join('')}`;
+  };
+  const citySelect = (name, label, selected = '', attrs = '') =>
+    `<label>${label}<select name="${name}" ${attrs}>${cityOptions(selected)}</select></label>`;
   const regionSelect = (name,label,selected,attrs='') => `<label>${label}<select name="${name}" ${attrs}></select></label>`;
   const avatars = { cat: '猫咪', dog: '狗狗', paw: '爪印', logo: '爪邻里' };
   const statuses = { pending: '待审核', approved: '已通过', rejected: '未通过', withdrawn: '已撤回' };
@@ -623,7 +630,7 @@ const memberCenter = (() => {
       <fieldset><legend>选择宠物 · 同类可多选</legend><div class="pick pet-picks">
         ${pets.map((p,i)=>`<label><input type="checkbox" name="petIds" value="${p.id}" data-species="${p.species}" ${i===0?'checked':''}><span>${art(p.species)}${esc(p.name)}</span></label>`).join('')}
       </div><p id="pet-tip" class="auth-hint" hidden>还没有对应的宠物档案，先到「我的宠物」添加。</p></fieldset>
-      <div class="double">${input('city','服务城市',profile().city,'required maxlength="24" placeholder="例如，深圳"')}${input('area','区县或商圈','','required maxlength="40" placeholder="例如，南山区"')}</div>
+      <div class="double">${citySelect('city','服务城市',profile().city,'required')}${regionSelect('area','区县或商圈','','required')}</div>
       ${choices('mode','服务日期 · 未来 90 天内',{range:'连续日期',select:'指定日期'},'range')}
       <div id="visit-range" class="double">${input('start','开始日期',requestDate(),dateRange)}${input('end','结束日期（含）',requestDate(),dateRange)}</div>
       <div id="visit-picker" hidden></div>
@@ -640,6 +647,15 @@ const memberCenter = (() => {
           visits:plan,budget:Number(fields.get('budget')),note:fields.get('note')};
       });
     const start=form.elements.start,end=form.elements.end,picker=$('#visit-picker');
+    const city=form.elements.city,areaField=form.elements.area;
+    function updateRegions() {
+      const regions=serviceRegions[city.value]||[];
+      areaField.innerHTML=regions.map(area=>`<option value="${esc(area)}">${esc(area)}</option>`).join('');
+      if (!regions.length) areaField.innerHTML='<option value="">请先选择服务城市</option>';
+      areaField.disabled=!regions.length;
+    }
+    city.onchange=updateRegions;
+    updateRegions();
     function update(event) {
       if (event?.target===start && start.value && end.value<start.value) end.value=start.value;
       end.min=start.value || requestDate();
@@ -1453,7 +1469,7 @@ const memberCenter = (() => {
     openEditor('编辑个人资料',`
       ${choices('avatar','选择头像',avatars,p.avatar,false,true)}
       ${input('nickname','昵称',p.nickname,'required maxlength="24"')}
-      ${input('city','常住城市',p.city,'placeholder="例如，上海" maxlength="24"')}
+      ${citySelect('city','常住城市',p.city)}
       ${area('bio','个人简介',p.bio,'介绍一下自己和家里的小伙伴',160)}
       <p class="auth-hint">修改昵称不会更改登录账号。昵称会向已确认的喂养师展示。</p>`,
       '保存资料','profile', fields => Object.fromEntries(fields));
@@ -1560,7 +1576,7 @@ const memberCenter = (() => {
     openEditor((a && a.status) === 'pending' ? '修改喂养师申请' : '申请成为喂养师',`
       <p class="tips">填写可服务的片区即可，请不要填写门牌号、证件号码或联系方式。</p>
       ${input('name','希望大家怎么称呼你 *',d.name || (data.profile && data.profile.nickname) || '','required maxlength="24"')}
-      <div class="double"><label>服务城市 *<select name="city" required>${Object.keys(serviceRegions).map(city=>`<option value="${city}" ${(d.city||p.city)===city?'selected':''}>${city}</option>`).join('')}</select></label>
+      <div class="double">${citySelect('city','服务城市 *',d.city||p.city,'required')}
         ${regionSelect('area','服务区域 *',d.area,'required')}</div>
       ${input('radius','服务半径（公里）*',d.radius || 3,'type="number" required min="1" max="30" inputmode="numeric"')}
       ${choices('services','服务项目 * · 可多选',{cat:'上门喂猫',dog:'上门遛狗'},d.services || [],true)}

@@ -11,6 +11,19 @@
   const opts={cafe:['手冲咖啡','桌游','零食','茶饮','投影','拍照','猫玩具','安静阅读','游戏机'],stay:['独立房间','封窗防逃','遛狗','每日照片','视频报平安','可喂药','接送','夜间陪伴']};
   const stayFacilities=['空调','电梯','宠物活动区','独立猫砂区','附近有公园','无烟家庭'];
   const stayPreferences=['接受幼宠','接受老年宠物','接受未绝育宠物','接受大型犬','接受需喂药宠物'];
+  const cityList=['深圳','上海','杭州','北京'];
+  const cityRegions={
+    '深圳':['南山区','福田区','罗湖区','宝安区','龙岗区','龙华区','盐田区','坪山区','光明区','大鹏新区'],
+    '上海':['徐汇区','静安区','长宁区','黄浦区','普陀区','虹口区','杨浦区','浦东新区','闵行区','宝山区','嘉定区','金山区','松江区','青浦区','奉贤区','崇明区'],
+    '杭州':['西湖区','拱墅区','上城区','滨江区','萧山区','余杭区','临平区','钱塘区','富阳区','临安区'],
+    '北京':['海淀区','朝阳区','东城区','西城区','丰台区','石景山区','通州区','顺义区','昌平区','大兴区','房山区','门头沟区','怀柔区','平谷区','密云区','延庆区']
+  };
+  const cityOptions=(selected='')=>{
+    const values=selected&&!cityList.includes(selected)?[selected,...cityList]:cityList;
+    return `<option value="">请选择城市</option>${values.map(city=>`<option value="${esc(city)}" ${city===selected?'selected':''}>${esc(city)}</option>`).join('')}`;
+  };
+  const citySelect=(name,label,selected='')=>`<label>${label}<select name="${name}" required>${cityOptions(selected)}</select></label>`;
+  const areaSelect=(name,label,city,selected='')=>`<label>${label}<select name="${name}" required>${(cityRegions[city]||[]).concat(selected&&!cityRegions[city]?.includes(selected)?[selected]:[]).map(area=>`<option value="${esc(area)}" ${area===selected?'selected':''}>${esc(area)}</option>`).join('')}</select></label>`;
   const art=k=>'./images/'+(k==='stay'?'stay-pup':'coffee-cat')+'.svg';
   const nameOf=k=>k==='stay'?'发布寄宿家庭':'开放我家撸猫';
   const login=()=> './login.html?page=homes&next='+encodeURIComponent(location.hash||'#cafe');
@@ -226,7 +239,7 @@
       <form id="publish" autocomplete="off">
       <section class="box pad"><h2>01　给你家起个名字</h2>
       ${field('展示名称','title',32,cafe?'例　橘子和它的桌游搭子':'例　小狗的花园假期')}
-      <div class="pair">${field('所在城市','city',20,'上海')}${field('公开区域','area',32,'徐汇区 · 徐家汇')}</div>
+      <div class="pair">${citySelect('city','所在城市',d.city||me.profile?.city)}${areaSelect('area','公开区域',d.city||me.profile?.city,d.area)}</div>
       ${field('详细地址 · 仅确认的预约人可见','address',120,'街道、小区和门牌，不要填写门禁密码',4)}
       ${area('房主寄语','intro',5,500,cafe?'猫咪的小脾气、你想和猫友们一起做什么？':'介绍居住环境、白天陪伴时间和照护经验')}
       <label>环境封面（选填）<input type="file" accept="image/jpeg,image/png,image/webp" id="upload"></label>
@@ -274,6 +287,17 @@
       <p role="alert"></p><button class="btn" type="submit">提交家庭审核</button></section></form></div>`;
     let cover=edit?.cover||'';
     const form=$('#publish'),send=form.querySelector('[type=submit]');
+    const city=form.elements.city, areaField=form.elements.area;
+    function updateAreas(){
+      const areas=cityRegions[city.value]||[];
+      const values=areas.concat(d.area&&!areas.includes(d.area)?[d.area]:[]);
+      areaField.innerHTML=values.map(area=>`<option value="${esc(area)}">${esc(area)}</option>`).join('');
+      if (!areas.length) areaField.innerHTML='<option value="">请先选择城市</option>';
+      areaField.disabled=!areas.length;
+      if (areas.includes(d.area)) areaField.value=d.area;
+    }
+    city.onchange=updateAreas;
+    updateAreas();
     $('#upload').onchange=async e=>{
       const file=e.target.files[0]; if(!file)return;
       send.disabled=$('#erase').disabled=e.target.disabled=true;

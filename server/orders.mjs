@@ -5,6 +5,7 @@ const requestStates = {
 };
 const offerStates = { pending: '待确认', accepted: '已确认', rejected: '未选中', withdrawn: '已撤回' };
 const services = ['cat', 'dog'];
+const cities = ['深圳','上海','杭州','北京'];
 const slots = ['上午', '下午', '晚上'];
 const cancelReasons = ['行程有变','已找到其他安排','无法按时服务','宠物或家庭情况变化','其他'];
 class Invalid extends Error {}
@@ -51,7 +52,7 @@ function validDate(value) {
 }
 function requestFields(data, pet) {
   const service = choice(data.service, services, '服务项目');
-  const city = text(data.city, 24, '服务城市', 1);
+  const city = choice(text(data.city, 24, '服务城市', 1), cities, '服务城市');
   const area = text(data.area, 40, '服务区域', 1);
   if (!validDate(data.date)) throw new Invalid('服务日期需为未来 90 天内的有效日期。');
   const slot = choice(data.slot, slots, '上门时段');
