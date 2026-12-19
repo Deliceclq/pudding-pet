@@ -110,8 +110,8 @@ async function orderAmount(db, uid, type, id) {
       FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
       WHERE r.id=? AND r.owner_id=?`).bind(id,uid).first();
     if (!row) return null;
-    const d=JSON.parse(row.details), total=Number(d.budget||0)*100*(Array.isArray(d.visits)?d.visits.length:1);
-    return {type,id,payerId:row.payerId,payeeId:row.payeeId,total,status:row.status,allowed:['matched','in_progress']};
+    const d=JSON.parse(row.details), tip=Number(d.tip||0)*100, total=Number(d.budget||0)*100*(Array.isArray(d.visits)?d.visits.length:1)+tip;
+    return {type,id,payerId:row.payerId,payeeId:row.payeeId,total,tip,status:row.status,allowed:['matched','in_progress']};
   }
   if (type === 'home') {
     const row = await db.prepare(`SELECT b.id,b.guest AS payerId,b.status,b.total,h.host AS payeeId
@@ -137,7 +137,7 @@ async function createPayment(db, uid, body, reply, env, request) {
     }
     return reply({accountId:uid,payment:existing,paymentReady:adapterReady(env),message:adapterReady(env)?'支付单已创建，请继续完成微信支付。':'平台尚未启用真实支付渠道，暂不能收款。'});
   }
-  const amount=cents(order.total), fee=Math.floor(amount*10/100), payee=amount-fee;
+  const amount=cents(order.total), fee=Math.floor((amount-(order.tip||0))/10), payee=amount-fee;
   const created=await db.prepare(`INSERT INTO payment_orders(order_type,order_id,payer_id,payee_id,amount_cents,platform_fee_cents,payee_cents,provider,note)
     VALUES(?,?,?,?,?,?,?,?,?) RETURNING ${paymentReturning}`).bind(type,id,uid,order.payeeId,amount,fee,payee,adapterReady(env)?'wechat':'unconfigured','等待支付渠道配置').first();
   if (!adapterReady(env)) return reply({accountId:uid,paymentReady:false,payment:created,message:'平台尚未启用真实支付渠道，暂不能收款。'});

@@ -105,13 +105,13 @@ test('拒绝跨站请求、无效输入与超限请求', async t => {
 });
 
 async function members(t) {
-  const { db, call } = setup();
+  const { db, call, env } = setup();
   t.after(() => db.close());
   const a = await call('register', {username:'蓝莓饼干',password:randomBytes(20).toString('hex')}, 201);
   const b = await call('register', {username:'芝士小猫',password:randomBytes(20).toString('hex')}, 201);
   const as = (member, path, body, code = 200) =>
     call(path,body && { accountId:member.user.id,...body },code,member.cookie);
-  return { db, call, a, b, as };
+  return { db, call, a, b, as, env };
 }
 const pet = { name:'胖橘',species:'cat',birth:'2021-08',sex:'公',breed:'田园猫',weight:5.2,notes:'别让它溜出门' };
 const application = {
@@ -1419,4 +1419,188 @@ test('常用时间仅匹配周末和所选时段，日历覆盖，账号限制�
   db.prepare("INSERT INTO account_restrictions(account_id,reason) VALUES(?,'暂停发布')").run(a.user.id);
   assert.deepEqual(await inbox(),[]);
   assert.equal((await as(b,'requests?board=1')).matches,0);
+});
+
+test('超时自动转派不重发，浏览按人去重，提醒、点名与已申请互不干扰',async t=>{
+  const {db,env,a,b,as,call,fields}=await orderFixture(t);
+  const sitters=[b], date=dayFromNow(5);
+  for(let i=0;i<5;i++){
+    const u=await call('register',{username:'接单员'+i,password:randomBytes(24).toString('hex')},201);
+    await as(u,'application',application);
+    db.prepare("UPDATE sitter_applications SET status='approved',reviewed_at=unixepoch() WHERE account_id=?").run(u.user.id);
+    sitters.push(u);
+  }
+  for(const u of sitters)await as(u,'calendar',{date,slots:['上午'],capacity:1});
+  const id=(await as(a,'requests',{...fields,area:'长宁区',date},201)).request.id;
+  const detail=async()=> (await as(a,'request-detail?id='+id)).order.dispatch;
+  const waiting=()=>db.prepare("SELECT sitter_id FROM care_dispatches WHERE request_id=? AND state='waiting'").all(id).map(r=>r.sitter_id);
+  const first=waiting();
+  const s=sitters.find(u=>u.user.id===first[0]);
+  const notice=(await as(s,'notifications')).items.find(n=>n.requestId===id);
+  await as(s,'notifications/read',{id:notice.id});
+  await as(a,'dispatch/view',{ids:[notice.id]});
+  assert.equal((await detail()).viewed,0);
+  for(let i=0;i<2;i++)await as(s,'dispatch/view',{ids:[notice.id]});
+  assert.equal((await detail()).viewed,1);
+  const sitterId=db.prepare("SELECT id FROM sitter_applications WHERE account_id=?").get(s.user.id).id;
+  await as(a,'request-invites',{requestId:id,sitterId},201);
+  db.prepare('UPDATE care_requests SET created_at=unixepoch()-1810 WHERE id=?').run(id);
+  db.prepare('UPDATE care_dispatches SET sent_at=unixepoch()-901 WHERE request_id=?').run(id);
+  await worker.scheduled({},env);
+  await worker.scheduled({},env);
+  assert.equal(waiting().length,3);
+  assert.deepEqual(waiting().filter(id=>first.includes(id)),[s.user.id]);
+  assert.equal((await detail()).invited,5);
+  assert.equal((await detail()).delayed,1);
+  assert.equal((await as(a,'notifications')).items.filter(n=>n.requestId===id&&n.kind==='dispatch_nudge').length,1);
+  const offer=(await as(s,'offers',{requestId:id},201)).offer;
+  db.prepare('UPDATE care_dispatches SET sent_at=unixepoch()-901 WHERE request_id=?').run(id);
+  await worker.scheduled({},env);
+  assert.equal(waiting().length,0);
+  assert.equal((await detail()).applicants,1);
+  const expired=db.prepare("SELECT a.id FROM care_dispatches d JOIN sitter_applications a ON a.account_id=d.sitter_id WHERE d.request_id=? AND d.state='expired' LIMIT 1").get(id);
+  await as(a,'request-invites',{requestId:id,sitterId:expired.id},201);
+  assert.equal(waiting().length,1);
+  assert.equal((await detail()).invited,5);
+  await as(a,'requests/raise',{id,budget:100},409);
+  await as(a,'requests/confirm',{requestId:id,offerId:offer.id});
+  assert.equal(await detail(),null);
+  assert.ok(!(await as(a,'notifications')).items.some(n=>n.requestId===id&&n.kind==='dispatch_nudge'));
+});
+
+test('偏好、加急优先和提高预算触发匹配，管理员只能协助邀请符合条件的其他人',async t=>{
+  const {a,b,call,as,db,fields}=await orderFixture(t);
+  const date=dayFromNow(2), base={...fields,date,area:'长宁区'};
+  await as(b,'calendar',{date,slots:['上午','下午'],capacity:2});
+  const pref={action:'preferences',minimum:75,service:'cat',multiday:false};
+  await as(b,'dispatch',{...pref,minimum:-1},400);
+  await as(b,'dispatch',pref);
+  const id=(await as(a,'requests',{...base,urgent:true},201)).request.id;
+  const multi=(await as(a,'requests',{...base,budget:90,visits:[{date,slot:'上午'},{date,slot:'下午'}]},201)).request.id;
+  const board=async()=>as(b,'requests?board=1');
+  assert.equal((await board()).dispatch.items.length,0);
+  assert.equal((await board()).opportunities[0].id,id);
+  await as(b,'requests/raise',{id,budget:81},409);
+  await as(a,'requests/raise',{id,budget:49},409);
+  await as(a,'requests/raise',{id,budget:80});
+  assert.deepEqual((await board()).dispatch.items.map(r=>r.id),[id]);
+  await as(b,'dispatch',{...pref,service:'dog'});
+  assert.equal((await board()).dispatch.items.length,0);
+  await as(b,'admin/dispatch',null,403);
+  const admin=await call('register',{username:'匹配协助员',password:randomBytes(24).toString('hex')},201);
+  db.prepare("INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1),(?,1)").run(a.user.id,admin.user.id);
+  const candidates=async()=> (await as(admin,'admin/dispatch?id='+multi)).candidates;
+  assert.deepEqual(await candidates(),[]);
+  db.prepare("UPDATE dispatch_settings SET multiday=1,service='' WHERE sitter_id=?").run(b.user.id);
+  const sitterId=(await candidates())[0].id;
+  await as(a,'admin/dispatch',{id:multi,sitterId},409);
+  await as(admin,'admin/dispatch',{id:multi,sitterId},201);
+  await as(admin,'admin/dispatch',{id:multi,sitterId},409);
+  assert.ok((await board()).dispatch.items.find(r=>r.id===multi).assisted);
+  const offer=(await as(b,'offers',{requestId:multi},201)).offer;
+  await as(a,'requests/confirm',{requestId:multi,offerId:offer.id});
+  const result=await as(admin,'admin/dispatch?status=all&q=长宁');
+  assert.equal(result.total,1);
+  assert.equal(result.metrics.matched,1);
+  assert.equal(result.metrics.dispatched,2);
+  assert.equal(result.items[0].invited,1);
+});
+
+test('整单小费只加一次，支付和完单结算免佣，部分退款后金额一致',async t=>{
+  const {db,a,b,as,fields}=await orderFixture(t,0);
+  for(const tip of [-1,1.1,'9',1000])await as(a,'requests',{...fields,tip},400);
+  const visits=['上午','下午'].map(slot=>({slot,date:fields.date}));
+  const {request}=await as(a,'requests',{...fields,tip:15,visits},201);
+  assert.equal(request.details.totalBudget,115);
+  const id=request.id;
+  const offer=(await as(b,'offers',{requestId:id},201)).offer;
+  await as(a,'requests/confirm',{requestId:id,offerId:offer.id});
+  const {payment}=await as(a,'payments/create',{orderType:'care',orderId:id});
+  assert.deepEqual([payment.amountCents,payment.payeeCents,payment.platformFeeCents],[11500,10500,1000]);
+  const calendar=await as(b,'calendar?month='+fields.date.slice(0,7));
+  assert.equal(calendar.estimated,115);
+  assert.deepEqual(calendar.visits.map(v=>v.tip),[15,0]);
+  db.prepare("UPDATE payment_orders SET status='held' WHERE id=?").run(payment.id);
+  for(const visit of visits)await as(b,'checkins',{requestId:id,report:'服务结束',...visit},201);
+  await as(a,'requests/complete',{id});
+  const ledger=()=>db.prepare("SELECT * FROM service_ledger WHERE request_id=?").get(id);
+  assert.equal(ledger().sitter_cents,10500);
+  assert.equal(ledger().status,'pending');
+  db.prepare("INSERT INTO payment_refunds(payment_id,requester_id,amount_cents,reason,status) VALUES(?,?,2000,'测试退款','processed')").run(payment.id,a.user.id);
+  assert.equal(ledger().sitter_cents,8550);
+  assert.equal(ledger().platform_fee_cents,950);
+});
+
+test('联系人隔离、宠物异常双向提醒、钥匙交接不可越权或跳步，取消后删除紧急电话',async t=>{
+  const {db,a,b,as,call,id,apply,confirm,detail}=await orderFixture(t);
+  const c=await call('register',{username:'安全核查员',password:randomBytes(24).toString('hex')},201);
+  const safety=(u,body,status)=>as(u,'care-safety',{requestId:id,...body},status);
+  const contact={action:'contact',phone:'13900000000',label:'家人',consent:true};
+  await safety(a,contact,409);
+  await confirm(await apply());
+  await safety(a,{...contact,consent:false},400);
+  await safety(b,contact,409);
+  await safety(a,contact);
+  assert.equal((await as(b,detail)).order.safety.contact.phone,contact.phone);
+  for(const path of ['requests','order-center','notifications','requests?board=1'])
+    assert.ok(!JSON.stringify(await as(b,path)).includes(contact.phone));
+  await as(c,detail,null,404);
+  const key=(u,step,status)=>safety(u,{action:'key',step},status);
+  await key(c,1,409);
+  await key(a,1);
+  await key(a,2,409);
+  await key(b,3,409);
+  await key(b,2);
+  const alert={action:'alert',type:'受伤或误食',message:'发现误食，已前往医院'};
+  await safety(c,alert,409);
+  await safety(b,{...alert,message:contact.phone},400);
+  await safety(b,alert);
+  await safety(b,alert,409);
+  assert.ok((await as(a,'notifications')).items.some(n=>n.kind==='pet_alert'&&n.requestId===id));
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1)').run(c.user.id);
+  const reports=await as(c,'admin/reports?status=open');
+  assert.equal(reports.items[0].category,'safety');
+  assert.equal(reports.items[0].petAlert,alert.type);
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1)').run(a.user.id);
+  await as(a,'admin/report',{id:reports.items[0].id,status:'resolved',note:'当事人处理'},409);
+  await as(c,'admin/report',{id:reports.items[0].id,status:'resolved',note:'已联系双方'});
+  assert.equal((await as(a,detail)).order.safety.alerts[0].status,'resolved');
+  await as(a,'requests/cancel',{id});
+  assert.equal(db.prepare('SELECT count(*) AS n FROM care_contacts').get().n,0);
+  await safety(a,contact,409);
+  await key(b,3);
+  await key(a,4);
+  assert.equal((await as(b,detail)).order.safety.keys.length,4);
+});
+
+test('主页按完单家庭统计复购，服务案例不公开姓名和订单内容，认证标识可撤回',async t=>{
+  const ctx=await orderFixture(t), {db,a,b,call,as,apply,confirm,id}=ctx;
+  await confirm(await apply());
+  for(let i=0;i<2;i++){
+    const order=i?await matchNext(ctx):id;
+    await as(b,'requests/start',{id:order});
+    await as(b,'service-records',{requestId:order,body:'私人记录请勿公开'},201);
+    await as(a,'requests/complete',{id:order});
+  }
+  const target=(await call('sitters',null,200)).items[0].id;
+  const profile=async()=> (await call('sitters?target='+target,null,200)).items[0];
+  const p=await profile();
+  assert.equal(p.history.repeatFamilies,1);
+  assert.equal(p.history.families,1);
+  assert.equal(p.history.cases.length,2);
+  assert.equal(p.history.cases[0].records,1);
+  for(const field of [id,a.user.id,b.user.id,'私人记录请勿公开',a.user.username])assert.ok(!JSON.stringify(p).includes(field));
+  const action={action:'public-identity',show:true,consent:true};
+  await as(b,'care-safety',action,409);
+  db.prepare("INSERT INTO identity_checks(id,member,status) VALUES(?,?,'approved')").run(crypto.randomUUID(),b.user.id);
+  assert.equal((await profile()).verification,null);
+  await as(b,'care-safety',action);
+  assert.equal((await profile()).verification,'inPerson');
+  db.prepare("UPDATE identity_checks SET status='rejected' WHERE member=?").run(b.user.id);
+  assert.equal((await profile()).verification,null);
+  db.prepare("INSERT INTO identity_checks(id,member,status) VALUES(?,?,'approved')").run(crypto.randomUUID(),b.user.id);
+  assert.equal((await profile()).verification,null);
+  await as(b,'care-safety',action);
+  await as(b,'care-safety',{...action,show:false});
+  assert.equal((await profile()).verification,null);
 });

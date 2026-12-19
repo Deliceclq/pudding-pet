@@ -547,7 +547,7 @@
     const s=online?.status||'unavailable';
     const labels={ready:'待核验',pending:'核验中',starting:'正在发起',verified:'已通过',failed:'未通过',expired:'已过期',unavailable:'待开通'};
     const intro={unavailable:'线上核验服务尚未开通。请勿向客服或其他用户发送身份证号、证件照片或人脸照片。',
-      verified:'服务商已确认本次身份核验结果。仅本人可在这里查看线上核验状态。',
+      verified:'服务商已确认本次身份核验结果。只有你能查看办理记录。审核通过的喂养师可在个人中心选择是否公开核验标识。',
       pending:'请在服务商页面完成核验，返回后点下方按钮查询。核验链接 15 分钟内有效，过期后可重新发起。',
       starting:'正在准备核验链接，请稍后刷新进度。'};
     return `<section class="box pad" id="online-identity">
@@ -580,6 +580,10 @@
         <p>仅你与平台管理员可见。平台无法提供即时救援。</p>
         <p role="alert"></p><button class="btn" type="submit">提交反馈</button>
       </form>`:''}
+      <section class="box pad"><h2>上门服务安全</h2>
+        <p>确认接单后，在订单详情中设置紧急联系人、核对钥匙交接或上报宠物异常。遇到急症请先联系宠物医院和主人，平台无法提供即时救援。</p>
+        <a class="btn" href="./#history">查看我的订单 →</a>
+      </section>
       ${onlineCard(data?.online)}
       <section class="box pad"><div class="heading"><h2>房主当面核验</h2><b>${name[identity?.status]||'未核验'}</b></div>
         <p>房主需通过核验才能开放，访客可自愿申请。管理员会在此发送面核安排。见面时请出示本人有效证件原件和现场动态码。</p>

@@ -70,10 +70,12 @@ function applicationFields(data) {
 }
 
 async function readCenter(db, uid) {
-  const [profile, pets, application] = await db.batch([
+  const [profile, pets, application, identity] = await db.batch([
     db.prepare('SELECT nickname,city,avatar,bio FROM member_profiles WHERE account_id=?').bind(uid),
     db.prepare('SELECT id,version,details FROM pets WHERE account_id=? ORDER BY created_at,id').bind(uid),
-    db.prepare('SELECT id,status,submitted_at AS submittedAt,reviewed_at AS reviewedAt,feedback,details FROM sitter_applications WHERE account_id=?').bind(uid)
+    db.prepare('SELECT id,status,submitted_at AS submittedAt,reviewed_at AS reviewedAt,feedback,details FROM sitter_applications WHERE account_id=?').bind(uid),
+    db.prepare(`SELECT EXISTS(SELECT 1 FROM identity_checks WHERE member=? AND status='approved') AS inPerson,
+      EXISTS(SELECT 1 FROM sitter_public_identity WHERE account_id=?) AS sharing`).bind(uid,uid)
   ]);
   let restriction=null;
   try { restriction=await db.prepare("SELECT reason,expires_at AS expiresAt FROM account_restrictions WHERE account_id=? AND status='active' AND (expires_at IS NULL OR expires_at>unixepoch())").bind(uid).first(); } catch { /* migration pending */ }
@@ -83,7 +85,7 @@ async function readCenter(db, uid) {
     profile: profile.results[0] || null,
     pets: pets.results.map(({id, version, details}) => ({ ...JSON.parse(details), id, version })),
     application: item ? { ...item, details: JSON.parse(item.details) } : null,
-    restriction: restriction || null
+    identity:identity.results[0],restriction: restriction || null
   };
 }
 

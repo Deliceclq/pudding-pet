@@ -105,12 +105,6 @@ function dayString(offset = 0) {
   return [date.getFullYear(),date.getMonth()+1,date.getDate()].map(n => String(n).padStart(2,'0')).join('-');
 }
 
-function performance(p) {
-  if (!p.live) return '';
-  const rating = p.avgRating == null ? '暂无评分' : Number(p.avgRating).toFixed(2) + ' 分';
-  const reliability = p.reliabilityRate == null ? '履约表现待积累' : '履约率 ' + Number(p.reliabilityRate) + '%';
-  return `<div class="performance-strip"><span class="performance-score">${p.creditScore == null ? '信用分暂无' : '信用分 '+Number(p.creditScore)}</span><span>${rating} · ${p.reviewCount??0} 条评价</span><span>完成 ${p.completedCount??0} 单</span><span>接单 ${p.serviceCount??p.completedCount??0} 次</span><span>${reliability}</span></div>`;
-}
 function meta(p) {
   if (p.live) return `<div class="meta live-meta"><strong>${p.creditScore == null?'信用分暂无':'信用分 '+Number(p.creditScore)+' · '+html(p.creditLabel||'')}</strong>
     <span>${p.avgRating == null?'暂无评分':Number(p.avgRating).toFixed(2)+' 分'} · ${p.reviewCount??0} 条评价</span>
@@ -135,7 +129,7 @@ function card(p, index) {
         <span class="distance">${icon('pin')}${html(p.area)} · ${p.live?'服务半径 '+p.radius:p.km} km</span>
       </div>
       ${meta(p)}
-      ${performance(p)}
+      ${p.live?`<div class="proof-tags"><span>${p.accepting===false?'休息中':'在线接单'}</span>${p.verification?'<span>✓ '+(p.verification==='online'?'线上实名已核验':'已当面核验')+'</span>':''}</div>`:''}
       <p class="blurb">${html(p.bio)}</p>
       ${tags(p)}
       ${p.live && p.tags?.length ? `<p class="credit-line">${p.tags.map(html).join(' · ')}</p>` : ''}
@@ -262,23 +256,73 @@ function showSaved() {
   openPanel('我的收藏', entries || '<p class="empty">点击喂养师照片上的爱心，就能收藏到这里。</p><button class="primary" data-browse>去找喂养师</button>');
 }
 
-function showProfile(p) {
+function sitterBanner(p) {
+  return `<div class="neighbour-bio">
+    <img src="./images/order-${p.avatar==='dog'||(!p.cat&&p.dog)?'dog':'cat'}.svg" alt="">
+    <div><strong>${html(p.city)} · ${html(p.area)}</strong><small>服务半径 ${Number(p.radius)||'—'} 公里 · ${p.accepting===false?'休息中':'在线接单'}</small>
+      <div class="proof-tags"><span>✓ 喂养师审核通过</span>${p.verification?`<span>✓ ${p.verification==='online'?'线上实名已核验':'已当面核验'}</span>`:''}</div>
+    </div>
+  </div>`;
+}
+function repeatRate(h){
+  return !h?'—':h.families?Math.round(100*h.repeatFamilies/h.families)+'%':'待积累';
+}
+function caseHistory(h){
+  const rate=repeatRate(h);
+  return `<div class="repeat-metric"><div><strong>${rate}</strong> 家庭复购率</div>
+      <span>${h.families} 个家庭中，${h.repeatFamilies} 个完成过至少 2 单</span></div>
+    <h3>近期服务案例</h3>
+    ${h.cases.length?h.cases.map(c=>`<div class="real-case">
+      <img src="./images/order-${c.service==='dog'?'dog':'cat'}.svg" alt="">
+      <div><strong>${services[c.service].name} · ${c.visits} 次上门</strong>
+        <small>${c.checkins} 次打卡 · ${c.records} 条照护记录</small></div><b>已完成</b></div>`).join(''):
+      '<p>还没有完成的服务。可以先聊聊养宠经验和照护习惯。</p>'}`;
+}
+async function loadSitterProfile(id,box){
+  try {
+    const response=await fetch('/api/sitters?target='+encodeURIComponent(id),{cache:'no-store'});
+    if(!response.ok)throw new Error();
+    const {items}=await response.json(),item=items[0];
+    if(!box.isConnected||!panel.open)return;
+    if(!item || item.id!==id)throw new Error();
+    if(box.id==='sitter-loading') {
+      showProfile({...item,live:true,id:'live-'+id.slice(0,8),target:id,tag:item.creditLabel,cat:item.catPrice,dog:item.dogPrice,bio:item.experience},item.history);
+    } else {
+      const banner=content.querySelector('.neighbour-bio');
+      if(banner)banner.outerHTML=sitterBanner({...item,cat:item.catPrice,dog:item.dogPrice});
+      content.querySelector('#sitter-repeat').textContent=repeatRate(item.history);
+      box.innerHTML=caseHistory(item.history);
+    }
+  } catch {
+    if(box.isConnected)box.textContent='服务资料暂时无法读取，请稍后再试。';
+  }
+}
+function showSitterById(id){
+  const p=people.find(item=>item.target===id);
+  if(p)return showProfile(p);
+  openPanel('喂养师主页','<div id="sitter-loading">正在加载服务资料…</div>');
+  loadSitterProfile(id,$('#sitter-loading'));
+}
+function showProfile(p,history) {
   const photo = p.live ? './images/logo.svg' : './images/' + p.id + '.jpg';
   openPanel(p.name, `
-    ${p.live ? `<div class="consult-area">${icon('pin')}${html(p.city)} · ${html(p.area)}</div>${meta(p)}` :
+    ${p.live ? sitterBanner(p) :
       `<img class="dialog-pic" src="${photo}" alt="">
       <div class="row">${meta(p)}<span class="distance">${html(p.city)} · ${html(p.area)}</span></div>`}
     ${p.live?`<a class="consult-link" href="#consult/${html(p.target)}">${icon('bubble')}先聊聊<span>问档期、问价格 ${icon('arrow')}</span></a>`:''}
-    ${p.live?`<section class="sitter-performance"><h3>服务表现</h3><div class="performance-grid"><div><strong>${p.creditScore == null ? '—' : Number(p.creditScore)}</strong><span>${html(p.creditLabel||'信用分')}</span></div><div><strong>${p.avgRating == null ? '—' : Number(p.avgRating).toFixed(2)}</strong><span>平均评分</span></div><div><strong>${p.completedCount??0}</strong><span>完成订单</span></div><div><strong>${p.serviceCount??p.completedCount??0}</strong><span>累计接单</span></div><div><strong>${p.reliabilityRate == null ? '待积累' : Number(p.reliabilityRate)+'%'}</strong><span>履约表现</span></div></div>${p.tags?.length?`<p class="performance-tags">常见评价　${p.tags.map(html).join(' · ')}</p>`:'<p class="performance-note">完成服务后，主人评价会逐步形成公开表现。</p>'}</section>`:''}
-    <p>${html(p.bio)}</p>${tags(p)}
+    ${p.live?`<section class="sitter-performance"><h3>服务表现</h3><div class="performance-grid"><div><strong>${p.creditScore == null ? '—' : Number(p.creditScore)}</strong><span>${html(p.creditLabel||'信用分')}</span></div><div><strong>${p.avgRating == null ? '—' : Number(p.avgRating).toFixed(2)}</strong><span>均分 · ${p.reviewCount||0} 条</span></div><div><strong>${p.completedCount??0}</strong><span>完成订单</span></div><div><strong>${p.serviceCount??p.completedCount??0}</strong><span>累计接单</span></div><div><strong>${p.reliabilityRate == null ? '待积累' : Number(p.reliabilityRate)+'%'}</strong><span>履约表现</span></div><div><strong id="sitter-repeat">${repeatRate(history)}</strong><span>家庭复购率</span></div></div>${p.tags?.length?`<p class="performance-tags">常见评价　${p.tags.map(html).join(' · ')}</p>`:'<p class="performance-note">完成服务后，主人评价会逐步形成公开表现。</p>'}</section>`:''}
+    ${p.live?'<h3>我的照护经验</h3>':''}<p>${html(p.bio)}</p>${tags(p)}
     ${kinds(p).map(k => `<h3>${services[k].name} · ¥${p[k]} / 次</h3><p>${services[k].plan}</p>`).join('')}
     ${p.live ? `<p>可服务时间 · ${html(p.days.join('、'))} · ${html(p.times.join('、'))}</p>
-      ${p.tags?.length ? `<p class="credit-line">常见评价 · ${p.tags.map(html).join('、')}</p>` : ''}` : ''}
+      <div id="case-history">${history?caseHistory(history):'正在加载服务案例…'}</div>` : ''}
     ${p.live?'<div id="sitter-reviews"></div>':''}
     <p class="tips">${p.live?'每次约 30 分钟。实际档期以接单确认为准，发布的需求对同城匹配的喂养师可见。':'这是示例资料，可预览服务流程。'}</p>
     <div class="panel-actions"><button class="secondary" data-fav="${p.id}" aria-pressed="${favorites.has(p.id)}">${favorites.has(p.id) ? '已收藏' : '收藏'}</button>
     ${p.live?'<a class="primary" href="#new-request">发布照护需求</a>':`<button class="primary" data-plan="${p.id}">预约预览${icon('arrow')}</button>`}</div>`);
-  if(p.live)window.neighborhood?.reviews($('#sitter-reviews'),p.target);
+  if(p.live){
+    window.neighborhood?.reviews($('#sitter-reviews'),p.target);
+    if(!history)loadSitterProfile(p.target,$('#case-history'));
+  }
 }
 
 function dateField(date) {
@@ -455,6 +499,8 @@ document.addEventListener('click', event => {
     state.date = '';
     if (panel.open) panel.close();
     render();
+  } else if (data.sitterHome) {
+    showSitterById(data.sitterHome);
   } else if (data.profile) {
     showProfile(find(data.profile));
   } else if (data.plan) {

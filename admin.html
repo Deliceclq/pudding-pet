@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex,nofollow">
   <title>管理后台 · 爪邻里</title>
   <link rel="icon" href="./images/logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./admin.css?v=18">
-  <script src="./admin.js?v=19" defer></script>
+  <link rel="stylesheet" href="./admin.css?v=19">
+  <script src="./admin.js?v=20" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -42,6 +42,7 @@
       <a class="brand" href="./"><img src="./images/logo.svg" alt="">爪邻里</a>
       <div class="section-name">管理后台</div>
       <nav aria-label="管理后台">
+        <button data-view="dispatch" data-status="all"><svg><use href="#clock"/></svg>派单管理</button>
         <button data-view="dashboard"><svg><use href="#history"/></svg>运营看板</button>
         <button data-view="applications"><svg><use href="#check"/></svg>喂养师审核<b id="badge" hidden></b></button>
         <button data-view="identities"><svg><use href="#users"/></svg>实名核验</button>
@@ -92,6 +93,7 @@
         </div>
         <p class="dashboard-note">看板只展示聚合数据，详细订单、用户资料和审核操作仍在对应菜单中处理。</p>
       </section>
+      <section id="dispatch-metrics" hidden aria-label="派单统计"></section>
       <section id="list">
         <div class="tools">
           <div id="filters" role="group" aria-label="申请状态">

@@ -4,6 +4,7 @@
   "compatibility_date": "2026-03-01",
   "workers_dev": true,
   "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
   "assets": {
     "directory": "./.dist",
     "run_worker_first": ["/api/*"]

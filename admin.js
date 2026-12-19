@@ -12,8 +12,9 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回', paid:'已人工打款', cancelled:'已取消', held:'托管中', released:'已释放', refund_pending:'退款审核中', partially_refunded:'部分退款', refunded:'已退款', failed:'失败', processed:'已处理'};
-  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',payments:'支付托管',refunds:'退款申请',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
+  const titles = {dispatch:'派单管理',dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',payments:'支付托管',refunds:'退款申请',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
   const tips = {
+    dispatch:'派单邀请 15 分钟未响应时尝试转派。仅显示首个服务日期未过的待接订单。',
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
     identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
     incidents:'处理家庭预约安全问题。意见仅向提交人显示。紧急情况请优先报警或联系急救。',
@@ -26,6 +27,7 @@
     'referral-promoters':'审核推荐官申请。通过后才会公开推荐码，推荐关系只允许一层。','referral-rewards':'审核好友完成首单产生的奖励。审核通过后人工发放，再标记为已发放。',support:'查看用户提交的客服留言。回复会保留在工单中，安全反馈仍建议同时走安全保障中心。'
   };
   const columns = {
+    dispatch:['宠物与服务','区域','首次上门','每次预算','邀请 / 查看 / 申请','已等待','操作'],
     shares:['服务','评分','评价','申请时间','状态','操作'],
     identities:['申请账号','申请时间','状态','审核人','操作'],
     incidents:['提交账号','家庭','类别','状态','更新时间','操作'],
@@ -187,6 +189,10 @@
   }
   function cells(row,index) {
     const inspect='<button class="inspect" data-index="'+index+'">查看处理</button>';
+    if(view==='dispatch')return [esc(row.pet)+' · '+(row.service==='cat'?'喂猫':'遛狗')+(row.urgent?' <b>加急</b>':''),
+      esc(row.city)+' '+esc(row.area),esc(row.day)+' '+esc(row.slot)+' · 共 '+row.visits+' 次','¥'+row.budget,
+      [row.invited,row.viewed,row.applicants].join(' / '),Math.floor(row.age/60)+' 分钟',
+      row.applicants?'待主人确认':`<button class="inspect" data-index="${index}">协助匹配</button>`];
     if(view==='shares')return [esc(row.title),row.rating+' 星',esc(row.body),date(row.submittedAt),badge(row.status),inspect];
     if(view==='identities')return [esc(row.username),date(row.created),badge(row.status),esc(row.reviewer||'—'),inspect];
     if(view==='incidents')return [esc(row.username),esc(row.title),esc(row.category),caseLabels[row.status],date(row.updated),inspect];
@@ -196,9 +202,9 @@
     if (view==='users') return [esc(row.username),esc(row.nickname||'—'),row.isAdmin?'管理员':'普通用户',
       row.pets+' 只',badge(row.status),row.restrictionStatus?'<span class="pill rejected">已限制</span>':'正常',date(row.createdAt),'<button class="inspect" data-index="'+index+'">管理限制</button>'];
     if (view==='reviews') return [esc(row.username),badge(row.status),esc(row.feedback||'—'),esc(row.reviewer||'历史记录'),date(row.reviewedAt)];
-    if (view==='reports') return [esc(row.reporter),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗')),esc(reportLabels[row.category]||row.category),esc(row.body),'<span class="pill '+row.status+'">'+reportStatuses[row.status]+'</span>',date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='reports') return [esc(row.reporter),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗')),row.petAlert?'<strong class="pill open">宠物异常</strong>':esc(reportLabels[row.category]||row.category),esc(row.body),'<span class="pill '+row.status+'">'+reportStatuses[row.status]+'</span>',date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='exceptions') {
-      const kind={overdue_checkin:'逾期未打卡',report:'待处理举报',reschedule:'待响应改期',no_show:'爽约记录'}[row.anomalyType]||row.anomalyType;
+      const kind={overdue_checkin:'逾期未打卡',report:row.petAlert?'宠物异常':'待处理举报',reschedule:'待响应改期',no_show:'爽约记录'}[row.anomalyType]||row.anomalyType;
       const status=row.anomalyType==='report'?(reportStatuses[row.status]||row.status):row.anomalyType==='reschedule'?'等待对方响应':row.anomalyType==='overdue_checkin'?'待核实':'待核实';
       return [esc(kind),esc((row.petName||'订单')+' · '+(row.service==='cat'?'喂猫':'遛狗'))+'<small>'+esc(row.requestId)+'</small>',esc([row.owner,row.sitter].filter(Boolean).join(' / ')),esc((row.serviceDate||'')+' '+(row.slot||'')),esc(row.body||row.extra||'—'),'<span class="pill open">'+esc(status)+'</span>','<button class="inspect" data-index="'+index+'">查看处理</button>'];
     }
@@ -225,6 +231,7 @@
     ];
   }
   function draw(result) {
+    if(view==='dispatch')dispatchMetrics(result.metrics);
     const headers=columns[view];
     items=result.items;
     for (const name of ['pending','approved','users','pets']) get('stat-'+name).textContent=result.stats[name];
@@ -294,7 +301,9 @@
     status=filter;
     page=1;
     if (!keepQuery) query=get('query').value='';
-    get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',exceptions:'订单、宠物或参与人',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
+    get('dispatch-metrics').hidden=view!=='dispatch';
+    get('dispatch-metrics').replaceChildren();
+    get('query').placeholder={dispatch:'订单编号、宠物或区域',shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',exceptions:'订单、宠物或参与人',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
     get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='settlements' && view!=='payments' && view!=='refunds' && view!=='withdrawals' && view!=='support' && !view.startsWith('referral-'));
@@ -322,6 +331,13 @@
         (view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status)) ||
         (!['reports','events','exceptions','settlements','payments','refunds','withdrawals','support','referral-promoters','referral-rewards'].includes(view)&&!standardStates.includes(b.dataset.status));
     });
+    if(view==='dispatch'){
+      get('filters').hidden=false;
+      document.querySelectorAll('#filters button').forEach(b=>{
+        const label={pending:'超时无人申请',all:'全部待接'}[b.dataset.status];
+        b.hidden=!label;b.textContent=label||'';
+      });
+    }
     if(view==='incidents'){
       document.querySelectorAll('#filters button').forEach(b=>{
         const options={...caseLabels,all:'全部'};
@@ -357,8 +373,46 @@
       get('confirm').scrollIntoView({block:'nearest'});
     }
   }
+  function dispatchMetrics(m){
+    const value=m.dispatched?Math.round(100*m.matched/m.dispatched)+'%':'—';
+    const elapsed=m.seconds==null?'—':m.seconds<60?m.seconds+' 秒':Math.round(m.seconds/60)+' 分';
+    get('dispatch-metrics').innerHTML=`<div class="dashboard-grid">
+      ${[['待接需求',m.open],['超 30 分钟无人申请',m.delayed],['派单成功率',value],['平均接单用时',elapsed]]
+        .map(([k,v])=>`<article><span>${k}</span><strong>${v}</strong></article>`).join('')}</div>
+      <p class="note">近 30 天发过邀请的 ${m.dispatched} 单中，${m.matched} 单已由主人确认人选。用时从发布算到确认，含后续取消的订单。</p>`;
+  }
+  async function assist(row){
+    active=row;
+    get('detail-title').textContent='协助匹配';
+    get('content').innerHTML=`<div class="applicant"><strong>${esc(row.pet)} · ${row.service==='cat'?'喂猫':'遛狗'}</strong>¥${row.budget}/次</div>
+      <p>${esc(row.city)} · ${esc(row.area)} · ${esc(row.day)} 起，共 ${row.visits} 次</p>
+      <p class="note">只邀请符合整单档期、报价和接单偏好的同区喂养师。系统会记录经办管理员，双方仍需自行确认。</p>
+      <div id="assist-list">正在核对档期…</div>`;
+    panel.showModal();panel.scrollTop=0;
+    const list=get('assist-list');
+    try{
+      const result=await request('admin/dispatch?id='+encodeURIComponent(row.id));
+      if(active!==row||result.accountId!==user?.id)return;
+      list.innerHTML=result.candidates.length?result.candidates.map((c,i)=>`<div class="assist-item"><strong>${esc(c.name)}</strong>
+        <span>${esc(c.area)} · ¥${c.price}/次</span><button class="inspect" data-candidate="${i}">发送邀请</button></div>`).join(''):
+        '<p>暂无可邀请人选。已有申请、邀请名额已满、本人参与或无合适人选时，无法补邀。</p>';
+      list.onclick=async e=>{
+        const btn=e.target.closest('[data-candidate]');
+        if(!btn||sending||active!==row)return;
+        const c=result.candidates[btn.dataset.candidate];
+        if(!confirm('确认以平台名义邀请「'+c.name+'」查看这笔需求？'))return;
+        sending=btn.disabled=get('dismiss').disabled=true;
+        try {
+          await request('admin/dispatch',{id:row.id,sitterId:c.id,accountId:user.id});
+          if(active===row){clearDetail();toast('已发送平台协助邀请');load();}
+        }catch(error){if(active===row)toast(error.message);}
+        finally{sending=btn.disabled=get('dismiss').disabled=false;}
+      };
+    }catch(error){if(active===row)list.textContent=error.message;}
+  }
   function show(row) {
     if (!row || sending) return;
+    if(view==='dispatch')return assist(row);
     if(view==='shares')return showShare(row);
     if(view==='identities'||view==='incidents')return showSafety(row);
     if(view==='exceptions')return showException(row);
@@ -700,7 +754,7 @@
     active=row;
     const field=(label,value)=>'<dt>'+label+'</dt><dd>'+esc(value)+'</dd>';
     get('content').innerHTML='<div class="applicant"><strong>'+esc(row.petName||'订单纠纷')+'</strong><span class="pill '+row.status+'">'+reportStatuses[row.status]+'</span></div><dl>'+
-      field('举报人',row.reporter)+field('订单编号',row.requestId)+field('举报类型',reportLabels[row.category]||row.category)+field('举报说明',row.body)+field('提交时间',date(row.createdAt))+field('处理备注',row.adminNote||'—')+'</dl>';
+      field('举报人',row.reporter)+field('订单编号',row.requestId)+field('举报类型',row.petAlert?'宠物异常 · '+row.petAlert:reportLabels[row.category]||row.category)+field('举报说明',row.body)+field('提交时间',date(row.createdAt))+field('处理备注',row.adminNote||'—')+'</dl>';
     get('review').hidden=true; get('report-review').hidden=row.status!=='open'; get('report-note').value=''; get('report-confirm').hidden=true; get('report-error').textContent='';
     panel.showModal(); panel.scrollTop=0;
   }

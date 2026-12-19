@@ -199,3 +199,10 @@ aside { overflow-y:auto }
 @media(max-width:980px){nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 .dashboard-link{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;border:0;background:none;color:inherit;padding:0;text-align:left;font:inherit;cursor:pointer}.dashboard-link:hover{color:var(--teal)}
+
+#dispatch-metrics {margin:18px 0}
+#dispatch-metrics .dashboard-grid article {padding:16px;background:linear-gradient(135deg,#e2f6ed,#fff9eb);border-radius:17px}
+#dispatch-metrics .dashboard-grid span {font-size:13px}
+#dispatch-metrics .dashboard-grid strong {font-size:24px}
+.assist-item {display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:15px 0;border-bottom:1px solid #deebe7}
+#assist-list {margin-top:15px}

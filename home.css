@@ -341,9 +341,28 @@ form .row { margin-top: 20px; }
 .performance-strip .performance-score { color:#0d7168; font-weight:700; }
 .sitter-performance { margin:14px 0 18px; padding:14px; border-radius:15px; background:#f1faf6; border:1px solid #d9eee4; }
 .sitter-performance h3 { margin:0 0 10px; font-size:16px; color:#175e50; }
-.performance-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:7px; }
+.performance-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
 .performance-grid div { display:grid; gap:3px; padding:9px 5px; border-radius:10px; background:#fff; text-align:center; }
 .performance-grid strong { color:#126f63; font-size:18px; }
 .performance-grid span { color:#6b817b; font-size:11px; }
 .performance-tags,.performance-note { margin:10px 0 0; color:#54716b; font-size:12px; }
 @media(max-width:550px) { .performance-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .performance-strip { gap:4px 9px; } }
+
+.neighbour-bio,.real-case,.repeat-metric,.proof-tags {display:flex;align-items:center;gap:12px}
+.neighbour-bio {padding:15px;border-radius:20px;background:linear-gradient(120deg,#e4f5e9,#fff6da);color:#214e3e}
+.neighbour-bio img {width:70px;transform:rotate(-7deg)}
+.neighbour-bio small,.real-case small {display:block;color:#516e62;margin-top:5px;font-size:13px}
+.proof-tags {flex-wrap:wrap;gap:5px;margin-top:8px}
+.proof-tags span {background:#def3e4;padding:4px 8px;color:#18634b;border-radius:10px;font-size:12px;font-weight:600}
+.neighbour-bio .proof-tags span {background:#ffffffc4}
+.real-case {padding:13px 0;border-bottom:1px solid #e0eee6;font-size:14px}
+.real-case img {width:43px}
+.real-case b {font-size:12px;color:#367659;margin-left:auto;white-space:nowrap}
+.repeat-metric {background:#fff4d7;justify-content:space-between;padding:14px;border-radius:14px;flex-wrap:wrap;margin:16px 0;color:#78491a;font-size:13px}
+.repeat-metric strong {font-size:21px}
+@media(max-width:550px){
+  .neighbour-bio img {width:52px}
+  .neighbour-bio {padding:12px;gap:8px}
+  #panel .performance-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .repeat-metric {gap:4px}
+}

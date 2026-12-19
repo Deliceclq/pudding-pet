@@ -1,5 +1,6 @@
 import { publicReviews, shareReview, moderateShare } from './public-reviews.mjs';
 // Cloudflare Workers + D1. 只接受同源请求，不向网页脚本返回会话令牌。
+import { sweepDispatch } from './dispatch.mjs';
 import { safetyRoute } from './safety.mjs';
 import { directory, homeCover, homeRoute } from './homes.mjs';
 import { memberRoute } from './members.mjs';
@@ -120,7 +121,7 @@ async function route(request, env) {
   const safety=path==='/api/safety'||path==='/api/safety/action';
   const member = path==='/api/review-share' || safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw', '/api/referral'].includes(path);
   const orders = ['/api/inquiries','/api/calendar','/api/checkins','/api/checkin-photo','/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
-    '/api/offers','/api/dispatch','/api/request-invites','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
+    '/api/offers','/api/dispatch','/api/dispatch/view','/api/requests/raise','/api/care-safety','/api/request-invites','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
     '/api/service-records','/api/reviews','/api/reports','/api/order-center','/api/earnings','/api/withdrawals','/api/credit',
     '/api/payments','/api/payments/create','/api/refunds'].includes(path);
@@ -145,7 +146,7 @@ async function route(request, env) {
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? (['/api/admin/settlements','/api/admin/withdrawals','/api/admin/payments','/api/admin/refunds'].includes(path) ? request.method==='POST' : ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review','/api/admin/support-action','/api/admin/restriction'].includes(path)) :
+    const write = admin ? (['/api/admin/dispatch','/api/admin/settlements','/api/admin/withdrawals','/api/admin/payments','/api/admin/refunds'].includes(path) ? request.method==='POST' : ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review','/api/admin/support-action','/api/admin/restriction'].includes(path)) :
       !((homes && (['/api/homes/mine','/api/homes/edit','/api/homes/stay-photo'].includes(path) || (path==='/api/homes/chat' && request.method==='GET') || (path==='/api/homes/closures' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
         path === '/api/checkin-photo' || path === '/api/payments' || (path === '/api/refunds' && request.method === 'GET') || (path === '/api/reports' && request.method === 'GET') || (path === '/api/referral' && request.method === 'GET') || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
@@ -164,7 +165,7 @@ async function route(request, env) {
       if (path==='/api/admin/payments' || path==='/api/admin/refunds') return adminPaymentRoute(url,DB,user,write?await readBody(request):null,reply,env);
       return adminRoute(url, DB, user, write ? await readBody(request) : null, reply);
     }
-    const bucket = ['/api/messages','/api/inquiries'].includes(path) ? 'chat:' : ['/api/service-records','/api/homes/stay'].includes(path) ? 'record:' :
+    const bucket = path==='/api/dispatch/view'?'dispatch-view:':['/api/messages','/api/inquiries'].includes(path) ? 'chat:' : ['/api/service-records','/api/homes/stay'].includes(path) ? 'record:' :
       path === '/api/reviews' ? 'review:' : path === '/api/reports' ? 'report:' : path === '/api/notifications/read' ? 'read:' : 'member:';
     if (write && !(await env.USER_LIMIT.limit({key:bucket + user.id})).success) return limited();
     if (path==='/api/review-share') return shareReview(DB,user.id,await readBody(request),reply);
@@ -254,6 +255,7 @@ async function route(request, env) {
 }
 
 export default {
+  async scheduled(_event,env) { await sweepDispatch(env.DB); },
   async fetch(request, env) {
     try { return await route(request, env); }
     catch { return error(strings.unavailable, 503); }

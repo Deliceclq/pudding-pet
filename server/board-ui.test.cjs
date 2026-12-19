@@ -142,6 +142,8 @@ test('真实资料入口、咨询快捷问题、刷新保留草稿、未读和�
     let result;
     if (path==='/api/sitters') result={items:[{id:target,name:'小橘姐姐',city:'上海',area:'静安区',catPrice:40,
       days:['周末'],times:['上午'],experience:'擅长照顾胆小的猫咪。'}]};
+    else if (path==='/api/sitters?target='+target) result={items:[{id:target,city:'上海',area:'静安区',catPrice:40,
+      accepting:false,verification:'inPerson',history:{families:4,repeatFamilies:2,cases:[{service:'cat',visits:3,checkins:2,records:1}]}}]};
     else if (path==='/api/inquiries') {
       writes.push(payload);
       if ('paused' in payload) { paused=payload.paused; result={paused}; }
@@ -169,6 +171,10 @@ test('真实资料入口、咨询快捷问题、刷新保留草稿、未读和�
   $('#panel .dismiss').click();
   await w.loadApprovedSitters();
   $('.visit[data-profile]').click();
+  await wait(()=>$('.real-case'));
+  assert.match($('.neighbour-bio').textContent,/休息中.*已当面核验/s);
+  assert.equal($('#sitter-repeat').textContent,'50%');
+  assert.match($('.real-case').textContent,/3 次上门.*2 次打卡/s);
   assert.equal($('.consult-link').hash,'#consult/'+target);
   $('.consult-link').click();
   await wait(()=>$('.inquiry'));
@@ -208,7 +214,7 @@ test('多宠连续上门和跳选日期、查看日历设置上限及服务打�
   const today=day(0);
   const visits=[{date:today,slot:'上午'},{date:today,slot:'下午'},{date:day(1),slot:'上午'}];
   const order={...cat,status:'matched',details:{...cat.details,date:today,visits},isOwner:false,
-    messages:[],events:[],reviews:[],records:[],checkins:[],today,owner:'邻居',sitter:'小明',canReschedule:true};
+    messages:[],events:[],reviews:[],records:[],checkins:[],today,owner:'邻居',sitter:'小明',canReschedule:true,safety:{contact:{label:'家人',phone:'13900000000'},keys:[{step:1,at:1000}],alerts:[]}};
   const base=w.fetch;
   w.fetch=async(path,opts={})=>{
     const payload=opts.body && JSON.parse(opts.body);
@@ -239,8 +245,13 @@ test('多宠连续上门和跳选日期、查看日历设置上限及服务打�
   if(day(3).slice(0,7)!==today.slice(0,7)) $('#visit-picker [data-month="1"]').click();
   $('#visit-picker [data-day="'+day(3)+'"]').click();
   assert.match($('#plan-total').textContent,/2 天 · 4 次.*240/);
+  set('[name=tip]','15');
+  $('[name=urgent][value=yes]').click();
+  assert.match($('#plan-total').textContent,/小费 ¥15.*合计 ¥255/);
   $('#save-member').click();
   await wait(()=>state.plan && !$('#editor').open);
+  assert.equal(state.plan.tip,15);
+  assert.equal(state.plan.urgent,true);
   assert.deepEqual(state.plan.petIds,['p1','p2']);
   assert.deepEqual(state.plan.visits.map(v=>v.date),[today,today,day(3),day(3)]);
   w.location.hash='#calendar';
@@ -253,6 +264,14 @@ test('多宠连续上门和跳选日期、查看日历设置上限及服务打�
   assert.equal(state.availability.capacity,2);
   $('.calendar-task').click();
   await wait(()=>$('.visit-progress'));
+  assert.equal($('.guard-phone').getAttribute('href'),'tel:13900000000');
+  assert.equal($('[data-action=safe-contact]'),null);
+  assert.ok($('[data-action=safe-key]'));
+  $('[data-action=safe-alert]').click();
+  assert.ok($('#editor').open);
+  assert.ok($('#member-form [name=type]').required);
+  $('#cancel-edit').click();
+  await wait(()=>!$('#member-form').children.length);
   assert.equal(all('[data-action=checkin]').length,2);
   $('[data-action=checkin]').click();
   set('[name=report]','喂食完成');
@@ -368,6 +387,13 @@ test('派单消息定位、底部红点、跳过、开关和提交申请，不�
   $('[role="switch"]').click();
   await wait(()=>$('[role="switch"][aria-checked=false]'));
   assert.equal(actions[1].enabled,false);
+  $('[data-action=dispatch-pref]').click();
+  $('#member-form [name=minimum]').value='70';
+  $('#member-form [name=multiple][value=no]').click();
+  $('#member-form [name=service]').value='cat';
+  $('#save-member').click();
+  await wait(()=>actions.length===3 && !$('#editor').open && $('[data-action=dispatch-refresh]'));
+  assert.deepEqual(actions[2],{action:'preferences',accountId:user.id,minimum:70,multiday:false,service:'cat'});
   q.items=[{...dog,source:'owner',invitation:'请来照顾小白',unread:true,noticeId:22}];
   $('[data-action="dispatch-refresh"]').click();
   await wait(()=>$('.dispatch-card'));

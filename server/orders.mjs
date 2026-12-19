@@ -1,3 +1,5 @@
+import { progress } from './dispatch.mjs';
+import { careSafety,safetyDetails } from './care-safety.mjs';
 import { creditStats, publicCredit } from './credit.mjs';
 
 const requestStates = {
@@ -152,6 +154,8 @@ async function detail(db, uid, query, reply) {
     canReschedule: Boolean(participant && ['matched','in_progress'].includes(row.status) && !reschedule),
     canRespondReschedule: Boolean(reschedule && reschedule.proposerId!==uid),
     canReview, sitterCredit, revieweeRole: isOwner ? '喂养师' : '主人' };
+  order.dispatch=isOwner&&row.status==='open'?await progress(db,id):null;
+  order.safety=row.sitterId?await safetyDetails(db,id,uid):null;
   return reply({accountId:uid,order});
 }
 
@@ -301,7 +305,7 @@ async function addReview(db, uid, body, reply) {
 
 async function earnings(db, uid, reply) {
   const rows = await db.prepare(`SELECT r.status,r.updated_at AS updatedAt,
-      CAST(json_extract(r.details,'$.budget') AS INTEGER)*COALESCE(json_array_length(r.details,'$.visits'),1) AS budget
+      CAST(json_extract(r.details,'$.budget') AS INTEGER)*COALESCE(json_array_length(r.details,'$.visits'),1)+COALESCE(json_extract(r.details,'$.tip'),0) AS budget
     FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.sitter_id=? AND o.status='accepted'
     UNION ALL SELECT CASE WHEN b.status='confirmed' THEN 'in_progress' ELSE b.status END,b.updated,b.total/100.0
     FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE h.host=? AND h.kind='stay' AND b.status IN ('confirmed','completed')`).bind(uid,uid).all();
@@ -540,6 +544,7 @@ const noticeTitles = {
   inquiry:'下单前咨询',
   support_reply:'客服已回复你的工单',
   visit_due:'今天有上门服务待打卡',visit_overdue:'有上门服务逾期未打卡',visit_done:'喂养师已打卡，查看照护报告',
+  dispatch_nudge:'还没有喂养师申请',handoff:'钥匙交接进度',pet_alert:'宠物异常提醒',
   dispatch:'自动派单 · 有适合你的新需求', invite:'宠物主人邀请你接单',
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
   in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息',
@@ -607,7 +612,7 @@ async function notifications(db, uid, query, body, reply) {
       (SELECT 1 FROM care_requests r WHERE r.id=care_dispatches.request_id AND json_extract(r.details,'$.date')<date('now','+8 hours'))`).bind(uid),
     db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox n
       WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL AND (?='all' OR ${group}=?)`).bind(uid,category,category),
-    db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
+    db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due','dispatch_nudge','pet_alert','handoff') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
         n.due_at AS createdAt,n.read_at AS readAt,r.details
       FROM member_inbox n LEFT JOIN care_notifications c ON c.id=n.care_id LEFT JOIN care_requests r ON r.id=c.request_id
       WHERE n.account_id=? AND n.due_at<=unixepoch() AND (?='all' OR ${group}=?) AND (n.due_at,n.id)<(?,?)
@@ -620,7 +625,7 @@ async function notifications(db, uid, query, body, reply) {
     const d = parse(details);
     const times=d.visits?.filter(v=>v.date===d.date).map(v=>v.slot).join('、') || d.slot;
     if (['dispatch','invite'].includes(n.kind)) return {...n,title:noticeTitles[n.kind],
-      body:[d.petName,d.service==='cat'?'上门喂猫':'上门遛狗',d.area,d.date,times,'¥'+d.budget+'/次'].join(' · ')};
+      body:[d.urgent?'加急':'',d.petName,d.service==='cat'?'上门喂猫':'上门遛狗',d.area,d.date,times,'¥'+d.budget+'/次',d.tip?'整单小费 ¥'+d.tip:''].filter(Boolean).join(' · ')};
     return {...n,title:noticeTitles[n.kind],body:[d.petName,d.service==='cat'?'上门喂猫':'上门遛狗',d.date,times].join(' · ')};
   });
   return reply({accountId:uid,...stats.results[0],dispatch:dispatches.results[0],items,more:rows.results.length>pageSize});
@@ -637,29 +642,33 @@ const pruneDispatches=(db,uid)=>db.prepare(`DELETE FROM care_dispatches WHERE si
   AND request_id IN (SELECT request_id FROM invalid_dispatches WHERE sitter_id=?)`).bind(uid,uid);
 const fillDispatches=(db,uid)=>db.prepare(`INSERT INTO care_dispatches(request_id,sitter_id,source)
   SELECT request_id,sitter_id,'auto' FROM auto_dispatch_pool WHERE sitter_id=?
-  ORDER BY first_day,created_at DESC,request_id
+  ORDER BY urgent DESC,first_day,created_at DESC,request_id
   LIMIT max(0,3-(SELECT count(*) FROM care_dispatches WHERE sitter_id=? AND state='waiting' AND source='auto'))`).bind(uid,uid);
 
 async function dispatchQueue(db,uid,sitter,focus='') {
   const [, ,settings,queue]=await db.batch([
     pruneDispatches(db,uid),fillDispatches(db,uid),
     db.prepare(`SELECT COALESCE((SELECT enabled FROM dispatch_settings WHERE sitter_id=?),1) AS enabled,
+      COALESCE((SELECT minimum FROM dispatch_settings WHERE sitter_id=?),0) AS minimum,
+      COALESCE((SELECT service FROM dispatch_settings WHERE sitter_id=?),'') AS service,
+      COALESCE((SELECT multiday FROM dispatch_settings WHERE sitter_id=?),1) AS multiday,
       EXISTS(SELECT 1 FROM account_restrictions WHERE account_id=? AND status='active'
-        AND (expires_at IS NULL OR expires_at>unixepoch())) AS blocked`).bind(uid,uid),
+        AND (expires_at IS NULL OR expires_at>unixepoch())) AS blocked`).bind(uid,uid,uid,uid,uid),
     db.prepare(`SELECT r.id,r.status,r.details,r.created_at AS createdAt,r.updated_at AS updatedAt,
-        d.source,d.message,n.id AS noticeId,n.read_at AS readAt
+        d.source,d.message,d.assisted_by IS NOT NULL AS assisted,
+        CASE WHEN d.source='auto' THEN max(0,d.sent_at+900-unixepoch()) END AS secondsLeft,n.id AS noticeId,n.read_at AS readAt
       FROM care_dispatches d JOIN care_requests r ON r.id=d.request_id
       JOIN care_notifications c ON c.request_id=d.request_id AND c.account_id=d.sitter_id
         AND c.kind=CASE WHEN d.source='owner' THEN 'invite' ELSE 'dispatch' END
       JOIN member_inbox n ON n.care_id=c.id
       WHERE d.sitter_id=? AND d.state='waiting' AND r.status='open'
-      ORDER BY (r.id=?) DESC,d.source DESC,json_extract(r.details,'$.date'),n.id DESC LIMIT 20`).bind(uid,focus)
+      ORDER BY (r.id=?) DESC,d.source DESC,COALESCE(json_extract(r.details,'$.urgent'),0) DESC,json_extract(r.details,'$.date'),n.id DESC LIMIT 20`).bind(uid,focus)
   ]);
-  const {enabled,blocked}=settings.results[0];
-  return {enabled:Boolean(enabled),blocked:Boolean(blocked),area:sitter.area,days:sitter.days,times:sitter.times,
+  const {enabled,blocked,minimum,service,multiday}=settings.results[0];
+  return {minimum,service,multiday:Boolean(multiday),enabled:Boolean(enabled),blocked:Boolean(blocked),area:sitter.area,days:sitter.days,times:sitter.times,
     prices:Object.fromEntries(sitter.services.map(k=>[k,sitter[k+'Price']])),
     items:queue.results.map(row=>({...publicDemand(row),source:row.source,invitation:row.message,
-      noticeId:row.noticeId,unread:!row.readAt}))};
+      noticeId:row.noticeId,unread:!row.readAt,secondsLeft:row.secondsLeft,assisted:Boolean(row.assisted)}))};
 }
 async function dispatchAction(db,uid,body,reply) {
   const sitter=await approvedApplication(db,uid);
@@ -667,6 +676,15 @@ async function dispatchAction(db,uid,body,reply) {
   if(body.action==='settings' && typeof body.enabled==='boolean') {
     await db.prepare(`INSERT INTO dispatch_settings(sitter_id,enabled) VALUES(?,?)
       ON CONFLICT(sitter_id) DO UPDATE SET enabled=excluded.enabled`).bind(uid,Number(body.enabled)).run();
+  } else if(body.action==='preferences') {
+    const minimum=integer(body.minimum,0,9999,'最低单次预算');
+    const service=choice(body.service,['',...sitter.services],'服务类型');
+    if(typeof body.multiday!=='boolean')throw new Invalid('请确认是否接受多次服务。');
+    await db.batch([
+      db.prepare('INSERT OR IGNORE INTO dispatch_settings(sitter_id,enabled) VALUES(?,1)').bind(uid),
+      db.prepare('UPDATE dispatch_settings SET minimum=?,service=?,multiday=? WHERE sitter_id=?')
+        .bind(minimum,service,Number(body.multiday),uid)
+    ]);
   } else if(body.action==='skip') {
     const skipped=await db.prepare(`UPDATE care_dispatches SET state='skipped'
       WHERE request_id=? AND sitter_id=? AND state='waiting' RETURNING request_id`)
@@ -718,7 +736,7 @@ async function listRequests(db, uid, reply, query) {
       AND (?='' OR EXISTS(SELECT 1 FROM care_visits v WHERE v.request_id=r.id AND v.day=?))
       AND (? IS NULL OR CAST(json_extract(r.details,'$.budget') AS INTEGER)<=?)
       AND json_extract(r.details,'$.date')>=date('now','+8 hours')
-      ORDER BY (rtrim(trim(json_extract(r.details,'$.area')),'区')=rtrim(?,'区')) DESC,
+      ORDER BY COALESCE(json_extract(r.details,'$.urgent'),0) DESC,(rtrim(trim(json_extract(r.details,'$.area')),'区')=rtrim(?,'区')) DESC,
         (json_extract(r.details,'$.budget')>=CASE json_extract(r.details,'$.service') WHEN 'cat' THEN ? ELSE ? END) DESC,
         json_extract(r.details,'$.date'),r.created_at DESC,r.id LIMIT ? OFFSET ?`).bind(
       uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,
@@ -908,12 +926,15 @@ async function calendar(db,uid,query,body,reply) {
   if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) throw new Invalid('月份无效。');
   const [days,rows]=await db.batch([
     db.prepare(`SELECT day AS date,slots,capacity,reason FROM sitter_availability WHERE sitter_id=? AND day BETWEEN ? AND ?`).bind(uid,month+'-01',month+'-31'),
-    db.prepare(`SELECT request_id AS id,day AS date,slot,pets,service,area,budget,status,checked_at AS checkedAt
-      FROM sitter_visits WHERE sitter_id=? AND day BETWEEN ? AND ? ORDER BY day,
+    db.prepare(`SELECT v.request_id AS id,v.day AS date,v.slot,v.pets,v.service,v.area,v.budget,v.status,v.checked_at AS checkedAt,
+        CASE WHEN v.day=json_extract(r.details,'$.date') AND v.slot=json_extract(r.details,'$.slot')
+          THEN COALESCE(json_extract(r.details,'$.tip'),0) ELSE 0 END AS tip
+      FROM sitter_visits v JOIN care_requests r ON r.id=v.request_id
+      WHERE v.sitter_id=? AND v.day BETWEEN ? AND ? ORDER BY v.day,
       CASE slot WHEN '上午' THEN 1 WHEN '下午' THEN 2 ELSE 3 END`).bind(uid,month+'-01',month+'-31')
   ]);
   return reply({accountId:uid,month,today:todayString(),days:days.results.map(d=>({...d,slots:parse(d.slots)})),
-    visits:rows.results,estimated:rows.results.reduce((sum,v)=>sum+v.budget,0)});
+    visits:rows.results,estimated:rows.results.reduce((sum,v)=>sum+v.budget+v.tip,0)});
 }
 
 async function addCheckin(db,uid,body,reply) {
@@ -962,11 +983,15 @@ async function createRequest(db, uid, body, reply) {
   if (pets.some(p=>p.species!==pets[0].species)) throw new Invalid('同一份需求请选择同类宠物。');
   const fields=pets.map(pet=>requestFields({...body,...visits?.[0]},pet));
   const details = fields[0];
+  if(body.urgent!=null && typeof body.urgent!=='boolean')throw new Invalid('请检查加急标记。');
+  if(body.urgent)details.urgent=true;
+  const tip=integer(body.tip??0,0,999,'整单小费');
+  if(tip)details.tip=tip;
   details.petName = pets.map(p=>p.name).join('、');
   details.petIds = pets.map(p=>p.id);
   if (visits) {
     details.visits=visits;
-    details.totalBudget=visits.length*details.budget;
+    details.totalBudget=visits.length*details.budget+tip;
   }
   checkPrivacy([details.city,details.area,details.petName,details.note].join('，'));
   const id = crypto.randomUUID();
@@ -1014,13 +1039,13 @@ async function inviteSitter(db, uid, body, reply) {
   const requestId=uuid(body.requestId,'需求编号'),target=uuid(body.sitterId,'喂养师编号');
   const message=text(body.message || '欢迎看看这条照护需求。',240,'邀请留言');
   checkPrivacy(message);
-  // A direct invitation may replace a still-pending automatic one, never an explicit skip.
+  // A direct invitation may replace a pending or timed-out automatic one, never an explicit skip.
   const row=await db.prepare(`INSERT INTO care_dispatches(request_id,sitter_id,source,message)
     SELECT c.request_id,c.sitter_id,'owner',? FROM dispatch_candidates c
     JOIN sitter_applications a ON a.account_id=c.sitter_id JOIN care_requests r ON r.id=c.request_id
     WHERE r.id=? AND r.owner_id=? AND a.id=?
-    ON CONFLICT(request_id,sitter_id) DO UPDATE SET source='owner',message=excluded.message,sent_at=unixepoch()
-      WHERE care_dispatches.source='auto' AND care_dispatches.state='waiting'
+    ON CONFLICT(request_id,sitter_id) DO UPDATE SET source='owner',state='waiting',assisted_by=NULL,message=excluded.message,sent_at=unixepoch()
+      WHERE care_dispatches.source='auto' AND care_dispatches.state IN ('waiting','expired')
     RETURNING request_id AS requestId`).bind(message,requestId,uid,target).first();
   return row ? reply({accountId:uid,invitation:row},201) : invalid('暂时无法邀请，请核对档期，或稍后查看申请。',reply,409);
 }
@@ -1087,6 +1112,28 @@ export async function orderRoute(url, db, uid, body, reply) {
     if (path.startsWith('/api/notifications')) return await notifications(db,uid,url.searchParams,body,reply);
     if (path === '/api/requests') return body ? await createRequest(db,uid,body,reply) : await listRequests(db,uid,reply,url.searchParams);
     if (path === '/api/offers') return await offer(db,uid,body,reply);
+    if(path==='/api/care-safety')return await careSafety(db,uid,body,reply,checkPrivacy);
+    if(path==='/api/dispatch/view'){
+      if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>20)throw new Invalid('请检查派单编号。');
+      const ids=body.ids.map(id=>integer(id,1,Number.MAX_SAFE_INTEGER,'提醒编号'));
+      await db.prepare(`UPDATE dispatch_receipts SET viewed_at=unixepoch()
+        WHERE sitter_id=? AND viewed_at IS NULL AND request_id IN (
+          SELECT c.request_id FROM member_inbox n JOIN care_notifications c ON c.id=n.care_id
+          WHERE n.account_id=? AND n.kind IN ('dispatch','invite') AND n.id IN (SELECT value FROM json_each(?)))`)
+        .bind(uid,uid,JSON.stringify(ids)).run();
+      return reply({accountId:uid,ok:true});
+    }
+    if(path==='/api/requests/raise'){
+      const budget=integer(body.budget,1,9999,'新预算'),id=uuid(body.id,'需求编号');
+      const changed=await db.prepare(`UPDATE care_requests SET details=json_set(details,'$.budget',?,'$.totalBudget',
+        ?*COALESCE(json_array_length(details,'$.visits'),1)+COALESCE(json_extract(details,'$.tip'),0)),updated_at=unixepoch()
+        WHERE id=? AND owner_id=? AND status='open' AND json_extract(details,'$.budget')<?
+        AND json_extract(details,'$.date')>=date('now','+8 hours')
+        AND NOT EXISTS(SELECT 1 FROM care_offers WHERE request_id=? AND status='pending')
+        AND NOT EXISTS(SELECT 1 FROM account_restrictions WHERE account_id=? AND status='active' AND (expires_at IS NULL OR expires_at>unixepoch()))
+        RETURNING id`).bind(budget,budget,id,uid,budget,id,uid).first();
+      return changed?reply({accountId:uid,id}):invalid('请提高预算，或刷新查看新申请和订单状态。',reply,409);
+    }
     if (path === '/api/dispatch') return await dispatchAction(db,uid,body,reply);
     if (path === '/api/request-invites') return await inviteSitter(db,uid,body,reply);
     return await updateRequest(db,uid,body,path.split('/').pop(),reply);
@@ -1100,13 +1147,42 @@ export async function sitterRoute(url, db, reply) {
   const city = (url.searchParams.get('city') || '').trim();
   const service = url.searchParams.get('service') || '';
   if (city.length > 24 || (service && !services.includes(service))) return invalid('筛选条件无效。',reply);
-  const rows = await db.prepare(`SELECT s.id,s.account_id AS accountId,s.details,p.avatar FROM sitter_applications s
-    LEFT JOIN member_profiles p ON p.account_id=s.account_id WHERE s.status='approved' ORDER BY s.reviewed_at DESC,s.id LIMIT 50`).bind().all();
+  const target=url.searchParams.get('target')||'';
+  if(target&&!/^[a-f0-9-]{36}$/.test(target))return invalid('请检查主页编号。',reply);
+  const rows = await db.prepare(`SELECT s.id,s.account_id AS accountId,s.details,p.avatar,
+      coalesce(ds.enabled,1) AS accepting,
+      CASE WHEN si.account_id IS NOT NULL THEN
+        CASE WHEN EXISTS(SELECT 1 FROM online_identity_flows f WHERE f.account_id=s.account_id AND f.status='verified') THEN 'online'
+          WHEN EXISTS(SELECT 1 FROM identity_checks i WHERE i.member=s.account_id AND i.status='approved') THEN 'inPerson' END
+        END AS verification
+    FROM sitter_applications s LEFT JOIN dispatch_settings ds ON ds.sitter_id=s.account_id
+    LEFT JOIN sitter_public_identity si ON si.account_id=s.account_id
+    LEFT JOIN member_profiles p ON p.account_id=s.account_id WHERE s.status='approved' AND (?='' OR s.id=?)
+    AND NOT EXISTS(SELECT 1 FROM account_restrictions x WHERE x.account_id=s.account_id AND x.status='active'
+      AND (x.expires_at IS NULL OR x.expires_at>unixepoch()))
+    ORDER BY s.reviewed_at DESC,s.id LIMIT 50`).bind(target,target).all();
   const credits = await creditStats(db, rows.results.map(row=>row.accountId));
+  let history;
+  if(target && rows.results.length) {
+    const sitter=rows.results[0].accountId;
+    const completed=` FROM care_requests r JOIN care_offers o ON o.request_id=r.id
+      WHERE o.sitter_id=? AND o.status='accepted' AND r.status='completed'`;
+    const [counts,cases]=await db.batch([
+      db.prepare(`SELECT count(*) AS families,count(*) FILTER(WHERE n>=2) AS repeatFamilies
+        FROM (SELECT r.owner_id,count(*) AS n${completed} GROUP BY r.owner_id)`).bind(sitter),
+      db.prepare(`SELECT json_extract(r.details,'$.service') AS service,
+        COALESCE(json_array_length(r.details,'$.visits'),1) AS visits,
+        (SELECT count(*) FROM care_checkins c WHERE c.request_id=r.id) AS checkins,
+        (SELECT count(*) FROM care_service_records s WHERE s.request_id=r.id) AS records
+        ${completed} ORDER BY r.updated_at DESC,r.id LIMIT 4`).bind(sitter)
+    ]);
+    history={...counts.results[0],cases:cases.results};
+  }
   const items = rows.results.map(row => {
     const d=parse(row.details);
     return {id:row.id,name:d.name,city:d.city,area:d.area,radius:d.radius,services:d.services,
       catPrice:d.catPrice,dogPrice:d.dogPrice,days:d.days,times:d.times,experience:d.experience,
+      accepting:Boolean(row.accepting),verification:row.verification,history,
       avatar:row.avatar || 'logo',...publicCredit(credits.get(row.accountId))};
   })
     .filter(item => (!city || item.city===city) && (!service || item.services.includes(service)));

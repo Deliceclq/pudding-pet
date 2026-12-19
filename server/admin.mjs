@@ -1,3 +1,4 @@
+import { adminDispatch } from './dispatch.mjs';
 import { creditStats } from './credit.mjs';
 // 除了 Worker 的会话校验，写入时再核对一次权限和申请版本。
 const size = 12;
@@ -20,7 +21,10 @@ async function handleReport(db, user, body, reply) {
   if (body.accountId !== user.id) return reply(invalid('登录账号已变化，请刷新页面。'),409);
   const result = await db.prepare(`UPDATE care_reports SET status=?,admin_note=?,handled_by=?,handled_at=unixepoch()
     WHERE id=? AND status='open' AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
-    RETURNING id,status,admin_note AS note,handled_at AS handledAt`).bind(body.status,note,user.id,body.id,user.id,user.startedAt).first();
+    AND (pet_alert IS NULL OR NOT EXISTS (
+      SELECT 1 FROM care_requests req LEFT JOIN care_offers o ON o.request_id=req.id AND o.status='accepted'
+      WHERE req.id=care_reports.request_id AND ? IN (req.owner_id,o.sitter_id)))
+    RETURNING id,status,admin_note AS note,handled_at AS handledAt`).bind(body.status,note,user.id,body.id,user.id,user.startedAt,user.id).first();
   return result ? reply({accountId:user.id,report:result}) : reply(invalid('举报已处理或你无权处理，请刷新后查看。'),409);
 }
 
@@ -75,6 +79,7 @@ async function review(db, user, body, reply) {
 
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
+  if(route==='dispatch')return adminDispatch(url,db,user,body,reply);
   if (route === 'settlements') {
     if (body) {
       if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['care','home'].includes(body.kind) ||
@@ -217,7 +222,7 @@ export async function adminRoute(url, db, user, body, reply) {
         json_extract(req.details,'$.petName') AS petName,json_extract(req.details,'$.service') AS service,
         json_extract(req.details,'$.date') AS serviceDate,json_extract(req.details,'$.slot') AS slot,
         owner.display_name AS owner,sitter.display_name AS sitter,reporter.display_name AS actor,
-        r.body,r.category AS extra,r.created_at AS createdAt,r.status,r.category,r.admin_note AS adminNote,
+        r.pet_alert AS petAlert,r.body,r.category AS extra,r.created_at AS createdAt,r.status,r.category,r.admin_note AS adminNote,
         NULL AS creditEvent,NULL AS decision,0 AS version,'' AS creditNote,NULL AS reviewedAt,'' AS reviewer,0 AS canReviewCredit
       FROM care_reports r JOIN care_requests req ON req.id=r.request_id
         JOIN accounts owner ON owner.id=req.owner_id JOIN accounts reporter ON reporter.id=r.reporter_id
@@ -353,7 +358,7 @@ export async function adminRoute(url, db, user, body, reply) {
     search = ['a.username','p.nickname'];
   } else {
     if (route === 'reports') {
-      fields = `r.id,r.request_id AS requestId,r.review_id AS reviewId,r.category,r.body,r.status,
+      fields = `r.id,r.request_id AS requestId,r.review_id AS reviewId,r.category,r.pet_alert AS petAlert,r.body,r.status,
         r.admin_note AS adminNote,r.created_at AS createdAt,r.handled_at AS handledAt,
         reporter.display_name AS reporter,owner.display_name AS owner,
         json_extract(req.details,'$.petName') AS petName,json_extract(req.details,'$.service') AS service,
@@ -362,7 +367,7 @@ export async function adminRoute(url, db, user, body, reply) {
       from = `care_reports r JOIN care_requests req ON req.id=r.request_id
         JOIN accounts reporter ON reporter.id=r.reporter_id JOIN accounts owner ON owner.id=req.owner_id
         LEFT JOIN care_reviews v ON v.id=r.review_id`;
-      order = 'r.created_at DESC,r.id DESC';
+      order = "(r.status='open' AND r.pet_alert IS NOT NULL) DESC,r.created_at DESC,r.id DESC";
       search = ['reporter.display_name','owner.display_name','r.body','r.category','json_extract(req.details,\'$.petName\')'];
       if (status !== 'all') { where.push('r.status=?'); params.push(status); }
     } else if (route === 'credits') {
