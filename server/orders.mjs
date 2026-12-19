@@ -549,7 +549,7 @@ async function syncVisitAlerts(db, uid) {
     LEFT JOIN care_checkins c ON c.request_id=v.request_id AND c.day=v.day AND c.slot=v.slot
     WHERE r.status IN ('matched','in_progress') AND v.day<=?
       AND c.id IS NULL AND ? IN (r.owner_id,o.sitter_id)
-    ORDER BY v.day,v.slot`).bind(today,uid,uid).all()).results;
+    ORDER BY v.day,v.slot`).bind(today,uid).all()).results;
   if (!rows.length) return;
   const statements = rows.map(row => {
     const kind = row.day < today ? 'visit_overdue' : 'visit_due';
@@ -653,6 +653,7 @@ async function listRequests(db, uid, reply, query) {
     for (const row of open.results) {
       const request = cleanRequest(row);
       delete request.details.petId;
+      delete request.details.petIds;
       const conflict = conflictHint(planOf(request.details),availability);
       const match = sitterMatch({...sitter,...ownCredit},request.details,conflict);
       scored.push({...request,conflict,hasOffer:Boolean(row.offerStatus),offerStatus:row.offerStatus,...match});
