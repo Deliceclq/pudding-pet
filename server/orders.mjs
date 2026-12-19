@@ -472,7 +472,7 @@ const noticeTitles = {
   inquiry:'下单前咨询',
   support_reply:'客服已回复你的工单',
   invite:'主人邀请你查看照护需求',
-  visit_due:'新一天的上门服务即将开始',visit_done:'喂养师已打卡，查看照护报告',
+  visit_due:'今天有上门服务待打卡',visit_overdue:'有上门服务逾期未打卡',visit_done:'喂养师已打卡，查看照护报告',
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
   in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息',
   record:'收到新的服务记录', review:'收到新的订单评价', reservation:'收到新预约', booking_confirmed:'预约已确认',
@@ -481,7 +481,39 @@ const noticeTitles = {
   incident:'安全反馈进度', sitter_review:'喂养师审核结果', report:'举报处理结果', sitter_exit:'喂养师已退出，请重新发布需求', share_review:'公开评价审核结果',
   reschedule_requested:'收到改期申请', reschedule_accepted:'改期已同意', reschedule_rejected:'改期未通过', no_show:'收到未赴约反馈'
 };
+
+// Migrations create upcoming reminders. Syncing on inbox open also catches
+// visits that became due while the member was offline.
+async function syncVisitAlerts(db, uid) {
+  const today = todayString();
+  const rows = (await db.prepare(`
+    SELECT v.request_id AS requestId,v.day,v.slot,
+      json_extract(r.details,'$.petName') AS petName
+    FROM care_visits v
+    JOIN care_requests r ON r.id=v.request_id
+    JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+    LEFT JOIN care_checkins c ON c.request_id=v.request_id AND c.day=v.day AND c.slot=v.slot
+    WHERE r.status IN ('matched','in_progress') AND v.day<=?
+      AND c.id IS NULL AND ? IN (r.owner_id,o.sitter_id)
+    ORDER BY v.day,v.slot`).bind(today,uid,uid).all()).results;
+  if (!rows.length) return;
+  const statements = rows.map(row => {
+    const kind = row.day < today ? 'visit_overdue' : 'visit_due';
+    const destination = '#order/' + row.requestId;
+    const summary = [row.petName || '宠物',row.day,row.slot].join(' · ');
+    return db.prepare(`
+      INSERT INTO member_inbox(account_id,kind,destination,summary,due_at)
+      SELECT ?,?,?,?,unixepoch()
+      WHERE NOT EXISTS(
+        SELECT 1 FROM member_inbox
+        WHERE account_id=? AND destination=? AND kind IN ('visit_due','visit_overdue')
+          AND instr(summary,?)>0 AND instr(summary,?)>0
+      )`).bind(uid,kind,destination,summary,uid,destination,row.day,row.slot);
+  });
+  await db.batch(statements);
+}
 async function notifications(db, uid, query, body, reply) {
+  await syncVisitAlerts(db,uid);
   if (body) {
     if (body.all === true) {
       await db.prepare(`UPDATE member_inbox SET read_at=unixepoch() WHERE account_id=?
@@ -766,6 +798,12 @@ async function addCheckin(db,uid,body,reply) {
       AND NOT EXISTS(SELECT 1 FROM care_reschedules WHERE request_id=v.request_id AND status='pending' AND old_date=v.day AND old_slot=v.slot)
     ON CONFLICT(request_id,day,slot) DO NOTHING RETURNING id,created_at AS createdAt`)
     .bind(uid,report,photo,id,uid,body.date,slot).first();
+  if (saved) await db.prepare(`DELETE FROM member_inbox
+    WHERE destination=? AND kind IN ('visit_due','visit_overdue')
+      AND instr(summary,?)>0 AND instr(summary,?)>0
+      AND account_id IN (SELECT owner_id FROM care_requests WHERE id=?
+        UNION SELECT sitter_id FROM care_offers WHERE request_id=? AND status='accepted')`)
+    .bind('#order/'+id,body.date,slot,id,id).run();
   return saved ? reply({accountId:uid,checkin:saved},201) :
     invalid('该时段已打卡、正在改期或不属于你的待办，请刷新订单。',reply,409);
 }

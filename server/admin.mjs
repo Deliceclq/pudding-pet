@@ -75,7 +75,7 @@ async function review(db, user, body, reply) {
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
   if (route === 'dashboard') {
-    const [accounts, pets, care, homes, careServices, publicReviews, ratings, cities] = await db.batch([
+    const [accounts, pets, care, homes, careServices, publicReviews, ratings, cities, overdueCheckins, openReports, pendingReschedules, noShowEvents] = await db.batch([
       db.prepare('SELECT COUNT(*) AS total FROM accounts'),
       db.prepare('SELECT COUNT(*) AS total FROM pets'),
       db.prepare(`SELECT COUNT(*) AS total,
@@ -99,6 +99,16 @@ export async function adminRoute(url, db, user, body, reply) {
         SELECT json_extract(details,'$.city') AS city FROM care_requests
         UNION ALL SELECT json_extract(details,'$.city') AS city FROM home_bookings
       ) WHERE city IS NOT NULL AND city<>'' GROUP BY city ORDER BY total DESC,city LIMIT 5`)
+      ,db.prepare(`SELECT COUNT(*) AS total
+        FROM care_visits v
+        JOIN care_requests r ON r.id=v.request_id
+        JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+        LEFT JOIN care_checkins c ON c.request_id=v.request_id AND c.day=v.day AND c.slot=v.slot
+        WHERE r.status IN ('matched','in_progress')
+          AND v.day<date('now','+8 hours') AND c.id IS NULL`)
+      ,db.prepare("SELECT COUNT(*) AS total FROM care_reports WHERE status='open'")
+      ,db.prepare("SELECT COUNT(*) AS total FROM care_reschedules WHERE status='pending'")
+      ,db.prepare("SELECT COUNT(*) AS total FROM care_order_events WHERE kind='no_show'")
     ]);
     const careRow=care.results[0]||{}, homeRow=homes.results[0]||{};
     const orderTotal=Number(careRow.total||0)+Number(homeRow.total||0);
@@ -110,7 +120,9 @@ export async function adminRoute(url, db, user, body, reply) {
       completedOrders:completed, cancelledOrders:Number(careRow.cancelled||0)+Number(homeRow.cancelled||0),
       completionRate:orderTotal?Math.round(completed/orderTotal*100):0, catOrders:serviceCounts.cat||0, dogOrders:serviceCounts.dog||0,
       pendingBookings:Number(homeRow.pending||0), approvedReviews:Number(publicReviews.results[0]?.total||0),
-      reviewCount:Number(ratings.results[0]?.total||0), averageRating:ratings.results[0]?.average==null?null:Number(ratings.results[0].average)
+      reviewCount:Number(ratings.results[0]?.total||0), averageRating:ratings.results[0]?.average==null?null:Number(ratings.results[0].average),
+      overdueCheckins:Number(overdueCheckins.results[0]?.total||0), openReports:Number(openReports.results[0]?.total||0),
+      pendingReschedules:Number(pendingReschedules.results[0]?.total||0), noShowEvents:Number(noShowEvents.results[0]?.total||0)
     },cities:cities.results||[]});
   }
   if (route === 'credit-review') return reviewCredit(db,user,body,reply);
