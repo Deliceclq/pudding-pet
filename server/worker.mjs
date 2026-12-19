@@ -92,7 +92,7 @@ async function route(request, env) {
   }
   const homes = path.startsWith('/api/homes/');
   const safety=path==='/api/safety'||path==='/api/safety/action';
-  const member = path==='/api/review-share' || safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw'].includes(path);
+  const member = path==='/api/review-share' || safety || homes || ['/api/me', '/api/profile', '/api/pets', '/api/pets/remove', '/api/application', '/api/application/withdraw', '/api/referral'].includes(path);
   const orders = ['/api/inquiries','/api/calendar','/api/checkins','/api/checkin-photo','/api/requests','/api/request-detail','/api/messages','/api/notifications','/api/notifications/read',
     '/api/offers','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
@@ -118,10 +118,10 @@ async function route(request, env) {
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety'].includes(path) :
+    const write = admin ? ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review'].includes(path) :
       !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
-        path === '/api/checkin-photo' || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
+        path === '/api/checkin-photo' || (path === '/api/referral' && request.method === 'GET') || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
     if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);
     if (write && (origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))) {
@@ -188,6 +188,14 @@ async function route(request, env) {
     statements.push(DB.prepare(
       'INSERT INTO accounts (id,username,display_name,password_salt,password_hash,iterations,created_at) VALUES (?,?,?,?,?,?,?)'
     ).bind(account.id, name, display, salt, hash, ROUNDS, now));
+    const referralCode = typeof form.referralCode === 'string' ? form.referralCode.trim().toUpperCase() : '';
+    if (referralCode) {
+      if (!/^[A-Z0-9]{6,16}$/.test(referralCode)) return error('推荐码格式无效。',400);
+      const promoter = await DB.prepare("SELECT account_id FROM referral_promoters WHERE code=? AND status='approved'").bind(referralCode).first();
+      if (!promoter || promoter.account_id === account.id) return error('推荐码无效或已停用。',400);
+      statements.push(DB.prepare(`INSERT INTO referral_invites(promoter_id,invitee_id,code)
+        VALUES(?,?,?)`).bind(promoter.account_id,account.id,referralCode));
+    }
   } else {
     const valid = await passwordMac(password, existing?.password_salt ?? random(16),
       existing?.iterations ?? ROUNDS, env.AUTH_PEPPER, existing?.password_hash ?? '00'.repeat(32));

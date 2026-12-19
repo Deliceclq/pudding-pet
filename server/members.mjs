@@ -81,6 +81,39 @@ export async function memberRoute(path, db, uid, data, reply) {
   const conflict = () => fail('资料已发生变化，请刷新后查看最新内容。', 409);
   const now = Math.floor(Date.now() / 1000);
   if (path === '/api/me') return reply(await readCenter(db, uid));
+  if (path === '/api/referral') {
+    const now = Math.floor(Date.now() / 1000);
+    const current = await db.prepare(`SELECT account_id AS accountId,code,status,submitted_at AS submittedAt,
+        reviewed_at AS reviewedAt,feedback FROM referral_promoters WHERE account_id=?`).bind(uid).first();
+    if (!data) {
+      const [invitees,rewards] = await db.batch([
+        db.prepare(`SELECT i.created_at AS createdAt,a.display_name AS username FROM referral_invites i
+          JOIN accounts a ON a.id=i.invitee_id WHERE i.promoter_id=? ORDER BY i.created_at DESC LIMIT 50`).bind(uid),
+        db.prepare(`SELECT r.id,r.amount_cents AS amountCents,r.status,r.created_at AS createdAt,
+          a.display_name AS username FROM referral_rewards r JOIN accounts a ON a.id=r.invitee_id
+          WHERE r.promoter_id=? ORDER BY r.created_at DESC LIMIT 50`).bind(uid)
+      ]);
+      return reply({accountId:uid,promoter:current,invitees:invitees.results,rewards:rewards.results,
+        totals:{invites:invitees.results.length,rewards:rewards.results.length,
+          approvedCents:rewards.results.filter(r=>['approved','paid'].includes(r.status)).reduce((n,r)=>n+r.amountCents,0),
+          pendingCents:rewards.results.filter(r=>r.status==='pending').reduce((n,r)=>n+r.amountCents,0)}});
+    }
+    if (data.accountId !== uid) return fail('当前账号已切换，请刷新页面。',409);
+    if (data.action === 'apply') {
+      if (current && ['pending','approved'].includes(current.status)) return conflict();
+      const code='PAW'+uid.replaceAll('-','').slice(0,8).toUpperCase();
+      const result=await db.prepare(`INSERT INTO referral_promoters(account_id,code,status,submitted_at)
+        VALUES(?,?,'pending',?) ON CONFLICT(account_id) DO UPDATE SET code=excluded.code,status='pending',
+        submitted_at=excluded.submitted_at,reviewed_at=NULL,reviewed_by=NULL,feedback='' RETURNING account_id AS accountId,code,status,submitted_at AS submittedAt`).bind(uid,code,now).first();
+      return result ? reply({accountId:uid,promoter:result},201) : conflict();
+    }
+    if (data.action === 'withdraw') {
+      const result=await db.prepare(`UPDATE referral_promoters SET status='withdrawn',reviewed_at=NULL,feedback=''
+        WHERE account_id=? AND status='pending' RETURNING account_id AS accountId,code,status`).bind(uid).first();
+      return result ? reply({accountId:uid,promoter:result}) : conflict();
+    }
+    return fail('推荐官操作无效。',400);
+  }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return fail('请检查提交内容或照片大小。', 400);
   if (data.accountId !== uid) return fail('当前账号已切换，请刷新页面。', 409);
   try {

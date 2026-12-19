@@ -3,7 +3,7 @@
 (() => {
   const get = id => document.getElementById(id);
   const account = get('account');
-  const memberPage = () => ['#new-request','#me','#pets','#requests','#orders','#history','#calendar','#sitter','#notifications'].includes(location.hash) ||
+  const memberPage = () => ['#new-request','#me','#pets','#requests','#orders','#history','#calendar','#sitter','#notifications','#referral'].includes(location.hash) ||
     /^#(order|consult|conversation)\/[0-9a-f-]{36}$/.test(location.hash);
   // GitHub Pages 保持访客浏览，登录时转到与接口同源的站点。
   const liveSite = 'https://pudding-pet.pudding-pet.workers.dev/';

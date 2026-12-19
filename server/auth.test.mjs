@@ -22,6 +22,7 @@ function setup() {
   db.exec(readFileSync(new URL('migrations/0013_inbox.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0014_visits.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('migrations/0015_inquiries.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('migrations/0016_referrals.sql', import.meta.url), 'utf8'));
   const limit = { limit: async () => ({ success: true }) };
   const env = {
     DB: {
@@ -225,6 +226,48 @@ test('账号私密资料、宠物增删改查和并发更新', async t => {
   assert.equal((await as(a,'me')).pets.length,1);
   await call('logout',{},200,a.cookie);
   await as(a,'me',null,401);
+});
+
+test('推荐官申请、邀请码绑定和完成首单奖励审核', async t => {
+  const {db,call,a,b,as}=await members(t);
+  const c=await call('register',{username:'被推荐用户',password:randomBytes(20).toString('hex')},201);
+  await as(a,'referral',{action:'apply'},201);
+  const pending=await as(a,'referral');
+  assert.equal(pending.promoter.status,'pending');
+  db.prepare('INSERT INTO admin_accounts(account_id,granted_at) VALUES(?,1)').run(b.user.id);
+  await as(b,'admin/referral-promoter-review',{accountIdTarget:a.user.id,decision:'approved',note:'资料已核验'});
+  const promoter=await as(a,'referral');
+  assert.equal(promoter.promoter.status,'approved');
+  assert.match(promoter.promoter.code,/^PAW[A-Z0-9]+$/);
+  await call('register',{username:'错误推荐码用户',password:randomBytes(20).toString('hex'),referralCode:'BAD999'},400);
+  const d=await call('register',{username:'真实推荐用户',password:randomBytes(20).toString('hex'),referralCode:promoter.promoter.code},201);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM referral_invites WHERE invitee_id=?').get(d.user.id).n,1);
+  const petId=(await as(c,'pets',pet,201)).pet.id;
+  const day=dayFromNow(4);
+  const fields={petId,service:'cat',city:'上海',area:'徐汇区',date:day,slot:'上午',budget:50,note:'请按时照护'};
+  const id=(await as(c,'requests',fields,201)).request.id;
+  await as(b,'application',application);
+  db.prepare("UPDATE sitter_applications SET status='approved',reviewed_at=unixepoch() WHERE account_id=?").run(b.user.id);
+  const offerId=(await as(b,'offers',{requestId:id,message:'可以照护'},201)).offer.id;
+  await as(c,'requests/confirm',{requestId:id,offerId});
+  await as(b,'requests/start',{id});
+  await as(c,'requests/complete',{id});
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM referral_rewards WHERE invitee_id=?').get(d.user.id).n,0);
+  // 完成订单必须由受邀账号本人产生，补一笔受邀账号订单验证触发器。
+  const pet2=(await as(d,'pets',pet,201)).pet.id;
+  const second=(await as(d,'requests',{...fields,petId:pet2,date:dayFromNow(5)},201)).request.id;
+  const offer2=(await as(b,'offers',{requestId:second,message:'可以照护'},201)).offer.id;
+  await as(d,'requests/confirm',{requestId:second,offerId:offer2});
+  await as(b,'requests/start',{id:second});
+  await as(d,'requests/complete',{id:second});
+  const reward=db.prepare('SELECT * FROM referral_rewards WHERE invitee_id=?').get(d.user.id);
+  assert.equal(reward.status,'pending');
+  const listed=await as(b,'admin/referral-rewards?status=pending');
+  assert.equal(listed.total,1);
+  await as(b,'admin/referral-review',{id:reward.id,decision:'approved',note:'订单已完成'});
+  await as(b,'admin/referral-review',{id:reward.id,decision:'paid',note:'人工已发放'});
+  assert.equal((await as(a,'referral')).rewards[0].status,'paid');
+  await as(a,'admin/referral-review',{id:reward.id,decision:'paid',note:'越权'},403);
 });
 
 test('申请修改、撤回、重提及人工审核，禁止跨账号操作和自行通过', async t => {

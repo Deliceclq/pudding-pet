@@ -6,6 +6,7 @@
   const title = get('login-title'), submit = get('login-submit'), error = get('login-error');
   const reveal = get('login-reveal'), tabs = [...document.querySelectorAll('[data-mode]')];
   const params = new URLSearchParams(location.search);
+  const referralCode = (params.get('ref') || '').trim().toUpperCase();
   const next = (() => {
     const value = params.get('next') || '#me';
     return /^#[a-z][a-z0-9/_-]*$/i.test(value) ? value : '#me';
@@ -50,7 +51,7 @@
     if (mode === 'register' && secret !== confirm.value) return setError('两次密码不一致，请重新确认。');
     setBusy(true); setError('');
     try {
-      await api(mode, {username:name, password:secret});
+      await api(mode, {username:name, password:secret, ...(mode==='register' && /^[A-Z0-9]{6,16}$/.test(referralCode) ? {referralCode} : {})});
       const session = await api('session');
       if (!session) throw new Error('登录成功但 Cookie 未保存，请允许本站使用 Cookie 后重试。');
       location.replace(destination);

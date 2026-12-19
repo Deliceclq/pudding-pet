@@ -52,6 +52,8 @@
         <button data-view="reports"><svg><use href="#shield"/></svg>订单纠纷<b id="report-badge" hidden></b></button>
         <button data-view="events"><svg><use href="#clock"/></svg>订单异常</button>
         <button data-view="credits"><svg><use href="#shield"/></svg>信用明细</button>
+        <button data-view="referral-promoters"><svg><use href="#users"/></svg>推荐官审核</button>
+        <button data-view="referral-rewards"><svg><use href="#history"/></svg>推广奖励</button>
       </nav>
       <a class="return" href="./#me"><svg><use href="#back"/></svg>个人中心</a>
     </aside>
@@ -74,7 +76,7 @@
             <button data-status="rejected">已驳回</button><button data-status="withdrawn">已撤回</button>
             <button data-status="cancelled">取消订单</button><button data-status="reschedule_requested">申请改期</button>
             <button data-status="reschedule_accepted">同意改期</button><button data-status="reschedule_rejected">拒绝改期</button>
-            <button data-status="no_show">爽约记录</button><button data-status="all">全部</button>
+            <button data-status="no_show">爽约记录</button><button data-status="paid">已发放</button><button data-status="all">全部</button>
           </div>
           <form id="search" role="search">
             <input type="search" maxlength="60" id="query" placeholder="账号、称呼或服务区域" aria-label="搜索内容">

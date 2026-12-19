@@ -13,6 +13,7 @@ const memberCenter = (() => {
   titles['#calendar'] = '接单日历';
   titles['#history'] = '订单记录';
   titles['#notifications'] = '消息中心';
+  titles['#referral'] = '爪邻推荐官';
   titles['#order'] = '订单详情';
   const inquiryRoute = () => {
     const match=/^#(consult|conversation)\/([0-9a-f-]{36})$/.exec(location.hash);
@@ -650,6 +651,20 @@ const memberCenter = (() => {
       <p id="notice-sync" role="status"></p>
     </section>`;
   }
+  function referralPage() {
+    const r=data.referral||{}, p=r.promoter;
+    const status={pending:'审核中',approved:'已通过',rejected:'未通过',withdrawn:'已撤回'};
+    const rows=(r.rewards||[]).map(x=>`<div class="referral-row"><span><strong>${esc(x.username||'好友')}</strong><small>${x.status==='pending'?'待审核':x.status==='approved'?'待发放':x.status==='paid'?'已发放':'已驳回'} · ¥${(x.amountCents/100).toFixed(2)}</small></span><time>${timestamp(x.createdAt)}</time></div>`).join('');
+    const canApply=!p||['rejected','withdrawn'].includes(p.status);
+    return `<section class="member-box referral-page">${title('爪邻推荐官','<a href="#me" class="link-edit">返回个人中心</a>')}
+      <div class="referral-hero"><strong>把靠谱的照护分享给朋友</strong><p>好友首次完成真实照护后，奖励进入人工审核。平台不自动打款，也不设置下级分销。</p></div>
+      ${p?.status==='approved'?`<div class="referral-code"><span>你的推荐码</span><strong>${esc(p.code)}</strong><div class="referral-actions"><button class="member-cta" data-action="copy-referral">复制分享文案</button><button class="secondary" data-action="download-referral-poster">下载推广海报</button></div><small id="referral-copy">分享链接：${esc(location.origin)}/login.html?ref=${esc(p.code)}</small></div>`:''}
+      ${p&&p.status!=='approved'?`<p class="tips">当前状态：${status[p.status]||p.status}${p.feedback?' · '+esc(p.feedback):''}</p>`:''}
+      ${canApply?'<button class="member-cta" data-action="apply-referral">申请成为推荐官</button>':''}
+      <div class="referral-stats"><div><strong>${r.totals?.invites||0}</strong><span>已邀请好友</span></div><div><strong>¥${((r.totals?.approvedCents||0)/100).toFixed(2)}</strong><span>已审核奖励</span></div><div><strong>¥${((r.totals?.pendingCents||0)/100).toFixed(2)}</strong><span>待审核奖励</span></div></div>
+      <h3>邀请记录</h3><div class="referral-list">${rows||'<p class="member-empty-text">审核通过后，好友完成服务产生的奖励会显示在这里。</p>'}</div>
+    </section>`;
+  }
   async function syncInbox(payload, older = false) {
     const serial = ++inboxVersion;
     const last = inbox && inbox.items[inbox.items.length-1];
@@ -1138,6 +1153,7 @@ const memberCenter = (() => {
       connectRecordsReviews();
       if (!document.hidden) markViewed(data.order,data.notices);
     } else if (location.hash==='#notifications') body.innerHTML = noticePage();
+    else if (location.hash==='#referral') body.innerHTML = referralPage();
     else if (location.hash==='#orders') body.innerHTML = boardPage();
     else if (location.hash==='#calendar') body.innerHTML = calendarPage();
     else if (location.hash==='#history') body.innerHTML = historyPage();
@@ -1161,7 +1177,7 @@ const memberCenter = (() => {
         page==='#orders' || consult ? {pets:[]} : request('me'),
         consult ? request('inquiries?'+new URLSearchParams(consult)) :
           id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
-          page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : null,
+          page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : page==='#referral' ? request('referral') : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
         page==='#me' ? request('earnings').catch(() => null) : null,
         page==='#me' ? request('credit').catch(() => null) : null
@@ -1174,6 +1190,7 @@ const memberCenter = (() => {
         model.notices = notices;
       }
       else if (consult) model.inquiry=extra;
+      else if (page==='#referral') model.referral=extra;
       else if (extra) model.requests = extra;
       if (page==='#calendar' && model.application?.status==='approved' && serial===revision)
         model.calendar=await request('calendar?month='+selectedDay.slice(0,7));
@@ -1484,6 +1501,19 @@ const memberCenter = (() => {
     if (!btn || saving) return;
     const pet = data && data.pets[btn.dataset.index];
     switch (btn.dataset.action) {
+      case 'apply-referral':
+        return request('referral',{action:'apply'}).then(()=>reload()).catch(e=>toast(e.message));
+      case 'copy-referral': {
+        const code=data.referral?.promoter?.code;
+        const text='我在爪邻里找靠谱的宠物照护，推荐码 '+code+'，注册后可以发布喂猫、遛狗需求。';
+        navigator.clipboard?.writeText(text).then(()=>toast('分享文案已复制')).catch(()=>toast(text));
+        return;
+      }
+      case 'download-referral-poster': {
+        const code=data.referral?.promoter?.code;
+        const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 1080 1440"><rect width="1080" height="1440" rx="60" fill="#fff1c9"/><circle cx="870" cy="190" r="160" fill="#ffd36e"/><path d="M0 1060 Q280 900 540 1080 T1080 1030 V1440H0Z" fill="#206b58"/><text x="90" y="180" font-size="42" font-family="sans-serif" font-weight="700" fill="#8a5a25">🐾 同城宠物互助社区</text><text x="90" y="340" font-size="86" font-family="sans-serif" font-weight="900" fill="#114d40">给毛孩子</text><text x="90" y="440" font-size="86" font-family="sans-serif" font-weight="900" fill="#114d40">找个好邻居</text><text x="90" y="540" font-size="34" font-family="sans-serif" fill="#49645e">上门喂猫 · 遛狗 · 家庭寄宿</text><rect x="90" y="690" width="900" height="250" rx="36" fill="#ffffff"/><text x="140" y="775" font-size="34" font-family="sans-serif" fill="#55716c">推荐码</text><text x="140" y="875" font-size="78" font-family="sans-serif" font-weight="900" letter-spacing="8" fill="#087b69">${code}</text><text x="90" y="1210" font-size="42" font-family="sans-serif" font-weight="700" fill="#fffbee">爪邻里 · 让照护发生在邻里之间</text></svg>`;
+        const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'})); const a=document.createElement('a'); a.href=url; a.download='爪邻里-推广海报.svg'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); toast('海报已下载'); return;
+      }
       case 'reload': return reload();
       case 'favorites': return $('#saved').click();
       case 'profile': return editProfile();

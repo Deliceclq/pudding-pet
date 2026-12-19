@@ -78,6 +78,41 @@ export async function adminRoute(url, db, user, body, reply) {
   if (route === 'review') return review(db,user,body,reply);
   if (route === 'report') return handleReport(db,user,body,reply);
   if (route === 'review-moderate') return moderateReview(db,user,body,reply);
+  if (route === 'referral-review') {
+    if (body?.accountId !== user.id || !['approved','rejected','paid'].includes(body.decision) || !Number.isSafeInteger(body.id)) return reply(invalid('请检查推荐审核参数。'),400);
+    const note=text(body.note,300,'处理说明') ?? '';
+    const result=body.decision==='paid'
+      ? await db.prepare(`UPDATE referral_rewards SET status='paid',reviewed_at=unixepoch(),reviewed_by=?,note=?
+          WHERE id=? AND status='approved' AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+          RETURNING id,status`).bind(user.id,note,body.id,user.id,user.startedAt).first()
+      : await db.prepare(`UPDATE referral_rewards SET status=?,reviewed_at=unixepoch(),reviewed_by=?,note=?
+          WHERE id=? AND status='pending' AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+          RETURNING id,status`).bind(body.decision,user.id,note,body.id,user.id,user.startedAt).first();
+    return result ? reply({accountId:user.id,reward:result}) : reply(invalid('奖励已处理或无权操作。'),409);
+  }
+  if (route === 'referral-promoter-review') {
+    if (body?.accountId !== user.id || !['approved','rejected'].includes(body.decision) || typeof body.accountIdTarget!=='string') return reply(invalid('请检查推荐官审核参数。'),400);
+    const note=text(body.note,300,'审核说明') ?? '';
+    const result=await db.prepare(`UPDATE referral_promoters SET status=?,reviewed_at=unixepoch(),reviewed_by=?,feedback=?
+      WHERE account_id=? AND status='pending' AND EXISTS(SELECT 1 FROM admin_accounts WHERE account_id=? AND granted_at<=?)
+      RETURNING account_id AS accountId,code,status`).bind(body.decision,user.id,note,body.accountIdTarget,user.id,user.startedAt).first();
+    return result ? reply({accountId:user.id,promoter:result}) : reply(invalid('申请已处理或无权操作。'),409);
+  }
+  if (route === 'referral-promoters' || route === 'referral-rewards') {
+    const status=url.searchParams.get('status')||'all';
+    const allowed=route==='referral-promoters'?['pending','approved','rejected','withdrawn','all']:['pending','approved','rejected','paid','all'];
+    if(!allowed.includes(status)) return reply(invalid('状态筛选无效。'),400);
+    const table=route==='referral-promoters'?'referral_promoters':'referral_rewards';
+    const rows=route==='referral-promoters'
+      ? await db.prepare(`SELECT p.account_id AS accountId,a.display_name AS username,p.code,p.status,p.submitted_at AS submittedAt,p.feedback
+          FROM referral_promoters p JOIN accounts a ON a.id=p.account_id ${status==='all'?'':'WHERE p.status=?'} ORDER BY p.submitted_at DESC LIMIT 100`).bind(...(status==='all'?[]:[status])).all()
+      : await db.prepare(`SELECT r.id,r.promoter_id AS promoterId,p.code,a.display_name AS username,
+          u.display_name AS invitee,r.amount_cents AS amountCents,r.status,r.created_at AS createdAt,r.note
+          FROM referral_rewards r JOIN referral_promoters p ON p.account_id=r.promoter_id
+          JOIN accounts a ON a.id=r.promoter_id JOIN accounts u ON u.id=r.invitee_id
+          ${status==='all'?'':'WHERE r.status=?'} ORDER BY r.created_at DESC LIMIT 100`).bind(...(status==='all'?[]:[status])).all();
+    return reply({accountId:user.id,items:rows.results,total:rows.results.length});
+  }
   if (!['applications','users','reviews','reports','events','credits','homes','identities','incidents','shares'].includes(route)) return reply(invalid('接口不存在。'),404);
   const q = (url.searchParams.get('q') || '').trim();
   const status = url.searchParams.get('status') || (route === 'reports' ? 'open' : route === 'events' ? 'all' : 'pending');
