@@ -146,7 +146,7 @@ async function route(request, env) {
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
     const write = admin ? (['/api/admin/settlements','/api/admin/withdrawals','/api/admin/payments','/api/admin/refunds'].includes(path) ? request.method==='POST' : ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review','/api/admin/support-action','/api/admin/restriction'].includes(path)) :
-      !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET'))) ||
+      !((homes && (['/api/homes/mine','/api/homes/edit'].includes(path) || (path==='/api/homes/chat' && request.method==='GET') || (path==='/api/homes/closures' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
         path === '/api/checkin-photo' || path === '/api/payments' || (path === '/api/refunds' && request.method === 'GET') || (path === '/api/referral' && request.method === 'GET') || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));

@@ -355,7 +355,7 @@
       ${bookings.map(booking).join('')||'<div class="box pad">还没有预约。<a href="#cafe">去找猫朋友 →</a></div>'}
       <h2>我的发布</h2>${homes.map(r=>{
         const d=r.details,locked=bookings.some(b=>b.homeId===r.id&&['pending','confirmed'].includes(b.status));
-        const calendar=r.kind==='stay'?homeCalendar(r,bookings):'';
+        const calendar=r.kind==='stay'&&['approved','paused'].includes(r.status)&&r.reviewed?homeCalendar(r,bookings):'';
         return `<article data-id="${r.id}" class="box pad"><div class="heading"><small>${labels[r.kind]}</small>
           <b>${r.status==='pending'?'待审核':r.status==='approved'&&(!r.reviewed||d.end<day())?'未开放 · 请更新资料':labels[r.status]}</b></div><h3>${esc(d.title)}</h3>
           <p>${range(d)} · ${esc(d.city)} · ${esc(d.area)}</p>
