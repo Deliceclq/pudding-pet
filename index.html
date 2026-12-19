@@ -186,18 +186,16 @@
             <p class="eyebrow">邻里正在发生</p>
             <h2 id="activity-title">看看大家最近的宠物照护</h2>
           </div>
-          <span class="demo-badge">体验演示数据</span>
+          <span class="demo-badge" data-activity-status>实时数据</span>
         </div>
         <div class="activity-stats" aria-label="平台体验数据">
-          <article><span class="stat-icon stat-icon-cat"><svg class="icon"><use href="#paw"/></svg></span><div><strong data-demo-stat="pets">1,286</strong><small>服务猫咪</small></div></article>
-          <article><span class="stat-icon stat-icon-order"><svg class="icon"><use href="#order"/></svg></span><div><strong data-demo-stat="orders">862</strong><small>已完成订单</small></div></article>
-          <article><span class="stat-icon stat-icon-people"><svg class="icon"><use href="#person"/></svg></span><div><strong data-demo-stat="neighbors">438</strong><small>活跃邻里</small></div></article>
+          <article><span class="stat-icon stat-icon-cat"><svg class="icon"><use href="#paw"/></svg></span><div><strong data-demo-stat="pets">—</strong><small>已服务宠物</small></div></article>
+          <article><span class="stat-icon stat-icon-order"><svg class="icon"><use href="#order"/></svg></span><div><strong data-demo-stat="orders">—</strong><small>已完成订单</small></div></article>
+          <article><span class="stat-icon stat-icon-people"><svg class="icon"><use href="#person"/></svg></span><div><strong data-demo-stat="reviews">—</strong><small>公开评价</small></div></article>
         </div>
         <div class="activity-feed" aria-label="示例邻里动态">
-          <div class="activity-feed-label"><span class="pulse-dot" aria-hidden="true"></span><span>邻里动态</span><small>以下内容为界面体验示例</small></div>
-          <div class="activity-ticker" aria-live="polite">
-            <article class="activity-item"><span class="activity-avatar">柚</span><div><p><b>示例评价</b><span>上海 · 徐汇区</span></p><blockquote>猫咪吃完饭还主动蹭镜头，反馈很及时。</blockquote><small>上门喂猫 · 仅作页面展示</small></div></article>
-          </div>
+          <div class="activity-feed-label"><span class="pulse-dot" aria-hidden="true"></span><span>邻里动态</span><small>仅展示已审核公开评价</small></div>
+          <div class="activity-ticker" aria-live="polite"><p class="activity-empty">正在读取已审核的公开评价…</p></div>
           <div class="activity-controls" aria-label="示例动态控制">
             <button type="button" data-activity-prev aria-label="上一条示例动态">←</button>
             <span data-activity-count>1 / 6</span>
@@ -205,7 +203,7 @@
             <button type="button" data-activity-toggle aria-label="暂停示例动态轮播">暂停</button>
           </div>
         </div>
-        <p class="activity-disclaimer">说明：当前统计和动态均为演示内容，用于展示页面效果。平台上线后将替换为经过审核的真实订单和匿名评价。</p>
+        <p class="activity-disclaimer">统计来自已完成订单，评价来自用户主动申请并通过人工审核的匿名公开评价。暂时没有数据时会显示空状态。</p>
       </section>
     </section>
     <section id="discover" aria-labelledby="discover-title">

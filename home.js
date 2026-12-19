@@ -347,17 +347,6 @@ function guide() {
     <button class="primary" data-browse>去找喂养师</button>`);
 }
 
-// The launch page uses an explicitly labelled activity preview while the site is
-// gathering enough moderated orders for public aggregate statistics. Keeping this
-// data in one small renderer makes the demo easy to replace with an API response.
-const activityExamples = [
-  {avatar:'柚', area:'上海 · 徐汇区', body:'猫咪吃完饭还主动蹭镜头，反馈很及时。', service:'上门喂猫'},
-  {avatar:'阿', area:'上海 · 静安区', body:'散步路线和狗狗状态都有记录，家里人很安心。', service:'上门遛狗'},
-  {avatar:'满', area:'杭州 · 西湖区', body:'寄宿环境干净，入住前把注意事项都沟通清楚了。', service:'家庭寄宿'},
-  {avatar:'奶', area:'北京 · 朝阳区', body:'第一次来撸猫，咖啡和桌游都准备得很周到。', service:'去我家撸猫'},
-  {avatar:'饭', area:'上海 · 长宁区', body:'每天都有照片和文字记录，旅行期间终于能放心玩。', service:'上门喂猫'},
-  {avatar:'可', area:'深圳 · 南山区', body:'邻里推荐的服务很细致，狗狗回家后还意犹未尽。', service:'上门遛狗'}
-];
 function initActivityWall() {
   const wall = $('.activity-wall');
   if (!wall) return;
@@ -367,22 +356,50 @@ function initActivityWall() {
   const next = wall.querySelector('[data-activity-next]');
   const toggle = wall.querySelector('[data-activity-toggle]');
   if (!ticker || !count || !prev || !next || !toggle) return;
-  let index = 0, paused = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let items = [], index = 0, paused = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const labels = {cat:'上门喂猫',dog:'上门遛狗',stay:'家庭寄宿',cafe:'去我家撸猫'};
   const renderActivity = () => {
-    const item = activityExamples[index];
-    ticker.innerHTML = `<article class="activity-item"><span class="activity-avatar">${html(item.avatar)}</span><div><p><b>示例评价</b><span>${html(item.area)}</span></p><blockquote>${html(item.body)}</blockquote><small>${html(item.service)} · 仅作页面展示</small></div></article>`;
-    count.textContent = `${index + 1} / ${activityExamples.length}`;
+    if (!items.length) {
+      ticker.innerHTML = '<p class="activity-empty">暂时还没有公开评价，完成订单后可申请匿名展示。</p>';
+      count.textContent = '0 / 0';
+      prev.disabled = next.disabled = toggle.disabled = true;
+      return;
+    }
+    const item = items[index];
+    const rating = item.rating ? ` · ${item.rating} 星` : '';
+    ticker.innerHTML = `<article class="activity-item"><span class="activity-avatar">${html((item.title || '爪').slice(0,1))}</span><div><p><b>匿名评价</b><span>${html(labels[item.kind] || '宠物服务')}${rating}</span></p><blockquote>${html(item.body)}</blockquote><small>${html(item.title || '爪邻里订单')} · 已审核公开</small></div></article>`;
+    count.textContent = `${index + 1} / ${items.length}`;
+    prev.disabled = next.disabled = items.length < 2;
+    toggle.disabled = false;
     toggle.textContent = paused ? '播放' : '暂停';
-    toggle.setAttribute('aria-label', paused ? '播放示例动态轮播' : '暂停示例动态轮播');
+    toggle.setAttribute('aria-label', paused ? '播放评价轮播' : '暂停评价轮播');
   };
-  const move = delta => { index = (index + activityExamples.length + delta) % activityExamples.length; renderActivity(); };
+  const move = delta => { if (!items.length) return; index = (index + items.length + delta) % items.length; renderActivity(); };
   prev.onclick = () => { paused = true; move(-1); };
   next.onclick = () => { paused = true; move(1); };
   toggle.onclick = () => { paused = !paused; renderActivity(); };
   renderActivity();
   setInterval(() => {
-    if (!paused && !document.hidden && !wall.matches(':hover')) move(1);
+    if (!paused && !document.hidden && !wall.matches(':hover') && items.length > 1) move(1);
   }, 5200);
+  const status = wall.querySelector('[data-activity-status]');
+  fetch('/api/public-stats', {cache:'no-store'}).then(response => {
+    if (!response.ok) throw Error();
+    return response.json();
+  }).then(result => {
+    const stats = result.stats || {};
+    wall.querySelector('[data-demo-stat="pets"]').textContent = Number(stats.servedPets || 0).toLocaleString('zh-CN');
+    wall.querySelector('[data-demo-stat="orders"]').textContent = Number(stats.completedOrders || 0).toLocaleString('zh-CN');
+    wall.querySelector('[data-demo-stat="reviews"]').textContent = Number(stats.totalApprovedReviews || 0).toLocaleString('zh-CN');
+    items = Array.isArray(result.reviews) ? result.reviews.filter(item => item.body) : [];
+    index = 0;
+    if (status) status.textContent = '实时数据';
+    renderActivity();
+  }).catch(() => {
+    if (status) status.textContent = '统计暂不可用';
+    ticker.innerHTML = '<p class="activity-empty">暂时无法读取实时数据，请稍后刷新。</p>';
+    count.textContent = '—';
+  });
 }
 
 $('#guide').onclick = guide;

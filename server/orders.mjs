@@ -470,6 +470,7 @@ async function scheduleEvent(db, uid, body, action, reply) {
 
 const noticeTitles = {
   inquiry:'下单前咨询',
+  support_reply:'客服已回复你的工单',
   invite:'主人邀请你查看照护需求',
   visit_due:'新一天的上门服务即将开始',visit_done:'喂养师已打卡，查看照护报告',
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
@@ -497,7 +498,7 @@ async function notifications(db, uid, query, body, reply) {
   const category=query.get('category') || 'all';
   if (!['all','chat','orders','system'].includes(category)) throw new Invalid('消息分类无效。');
   const group=`CASE WHEN n.kind IN ('message','home_message','inquiry') THEN 'chat'
-    WHEN n.kind IN ('home_review','identity','incident','sitter_review','report','share_review') THEN 'system' ELSE 'orders' END`;
+    WHEN n.kind IN ('home_review','identity','incident','sitter_review','report','share_review','support_reply') THEN 'system' ELSE 'orders' END`;
   const before = cursor(query.get('before')), time = cursor(query.get('time'));
   const [stats, rows] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox n
@@ -790,6 +791,7 @@ async function createRequest(db, uid, body, reply) {
   const fields=pets.map(pet=>requestFields({...body,...visits?.[0]},pet));
   const details = fields[0];
   details.petName = pets.map(p=>p.name).join('、');
+  details.petIds = pets.map(p=>p.id);
   if (visits) {
     details.visits=visits;
     details.totalBudget=visits.length*details.budget;

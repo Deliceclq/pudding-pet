@@ -5,7 +5,8 @@ import { directory, homeCover, homeRoute } from './homes.mjs';
 import { memberRoute } from './members.mjs';
 import { adminRoute } from './admin.mjs';
 import { orderRoute, sitterRoute } from './orders.mjs';
-import { createTicket, myTickets, adminSupport } from './support.mjs';
+import { createTicket, myTickets, ticketDetail, addTicketMessage, adminSupport } from './support.mjs';
+import { publicStats } from './public-stats.mjs';
 const COOKIE = '__Host-pudding';
 const TTL = 7 * 24 * 3600;
 const ROUNDS = 100000; // Workers Web Crypto 的 PBKDF2 上限，另使用独立的 Worker Secret。
@@ -87,11 +88,14 @@ async function route(request, env) {
     return error('请从本站发起请求。', 403);
   }
   if (path==='/api/public-reviews') return request.method==='GET'?publicReviews(url,DB,reply):error('请求方法错误。',405);
-  if (path === '/api/support') {
+  if (path==='/api/public-stats') return request.method==='GET'?publicStats(DB,reply):error('请求方法错误。',405);
+  if (path === '/api/support' || path === '/api/support-detail' || path === '/api/support-message') {
     if (request.method === 'GET') {
       const key = await sessionKey(request);
       const accountId = key && (await DB.prepare('SELECT account_id AS id FROM sessions WHERE token_hash=? AND expires_at>?').bind(key,now).first())?.id;
-      return accountId ? myTickets(DB,accountId,reply) : reply({accountId:null,items:[]});
+      if (!accountId) return reply({accountId:null,items:[]});
+      if (path === '/api/support-detail') return ticketDetail(DB,accountId,url.searchParams.get('id'),reply);
+      return myTickets(DB,accountId,reply);
     }
     if (request.method !== 'POST' || origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || '')) return error('请从本站提交客服留言。',403);
     if (!(await env.IP_LIMIT.limit({key:'support:' + (request.headers.get('cf-connecting-ip') || 'local')})).success) return limited();
@@ -100,6 +104,10 @@ async function route(request, env) {
     let accountId = null;
     const key = await sessionKey(request);
     if (key) accountId = (await DB.prepare('SELECT account_id AS id FROM sessions WHERE token_hash=? AND expires_at>?').bind(key,now).first())?.id || null;
+    if (path === '/api/support-message') {
+      if (!accountId) return error('请先登录后补充客服工单。',401);
+      return addTicketMessage(DB,accountId,body,reply);
+    }
     return createTicket(DB,body,reply,accountId);
   }
   if (path==='/api/homes' || path==='/api/homes/cover') {
