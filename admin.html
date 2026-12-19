@@ -55,6 +55,8 @@
         <button data-view="exceptions"><svg><use href="#shield"/></svg>异常订单中心</button>
         <button data-view="credits"><svg><use href="#shield"/></svg>信用明细</button>
         <button data-view="settlements"><svg><use href="#history"/></svg>结算台账</button>
+        <button data-view="payments"><svg><use href="#history"/></svg>支付托管</button>
+        <button data-view="refunds"><svg><use href="#history"/></svg>退款申请</button>
         <button data-view="withdrawals"><svg><use href="#history"/></svg>提现申请</button>
         <button data-view="referral-promoters"><svg><use href="#users"/></svg>推荐官审核</button>
         <button data-view="referral-rewards"><svg><use href="#history"/></svg>推广奖励</button>
@@ -97,7 +99,7 @@
             <button data-status="rejected">已驳回</button><button data-status="withdrawn">已撤回</button>
             <button data-status="cancelled">取消订单</button><button data-status="reschedule_requested">申请改期</button>
             <button data-status="reschedule_accepted">同意改期</button><button data-status="reschedule_rejected">拒绝改期</button>
-            <button data-status="no_show">爽约记录</button><button data-status="overdue_checkin">逾期未打卡</button><button data-status="report">待处理举报</button><button data-status="reschedule">待响应改期</button><button data-status="paid">已发放</button><button data-status="all">全部</button>
+            <button data-status="no_show">爽约记录</button><button data-status="overdue_checkin">逾期未打卡</button><button data-status="report">待处理举报</button><button data-status="reschedule">待响应改期</button><button data-status="held">托管中</button><button data-status="released">已释放</button><button data-status="refund_pending">退款审核中</button><button data-status="partially_refunded">部分退款</button><button data-status="refunded">已退款</button><button data-status="failed">失败</button><button data-status="processed">已处理</button><button data-status="paid">已发放</button><button data-status="all">全部</button>
           </div>
           <form id="search" role="search">
             <input type="search" maxlength="60" id="query" placeholder="账号、称呼或服务区域" aria-label="搜索内容">

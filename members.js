@@ -94,6 +94,7 @@ const memberCenter = (() => {
       <a class="mini-pet" href="#pets">${portrait(pet)}<span>${esc(pet.name)}</span></a>`).join('');
     return `<section class="member-box">
       ${title('个人资料', editButton('profile','编辑资料'))}
+      ${order.payment?`<div class="payment-summary"><strong>支付状态</strong><span>${({pending:'待支付',paid:'已支付',held:'平台托管中',released:'服务完成待结算',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'已取消'}[order.payment.status]||order.payment.status)}</span><small>金额 ¥${(Number(order.payment.amountCents||0)/100).toFixed(2)} · 平台服务费按 10% 记账</small></div>`:''}
       <dl class="member-details">
         ${info('昵称',p.nickname)}${info('常住城市',p.city || '未填写')}
         ${info('个人简介',p.bio || '还没有填写个人简介。')}
@@ -123,7 +124,7 @@ const memberCenter = (() => {
         <div><strong>${Number(earnings.pendingCount || 0)}</strong><span>待完成服务</span></div></div>
       <div class="withdrawal-panel"><strong>可提现 ¥${(Number(earnings.availableWithdrawalCents || 0)/100).toFixed(2)}</strong><button class="link-edit" data-action="withdraw-earnings">申请提现</button></div>
       ${(earnings.withdrawals||[]).slice(0,3).map(w=>`<p class="auth-hint">提现 ¥${(Number(w.amountCents||0)/100).toFixed(2)} · ${({pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消'}[w.status]||w.status)}</p>`).join('')}
-      <p class="auth-hint">结算预览按订单完成后的内部台账计算，平台服务费暂按 10% 计提。当前未接入在线支付或自动提现，标记已发放不代表平台已付款。</p>
+      <p class="auth-hint">结算和平台服务费按内部台账记录。提现仍由管理员审核和人工打款，标记已发放不代表平台已自动付款。</p>
     </section>` : ''}
     ${data.application && data.application.status === 'approved' ? `<section class="member-box credit-card">
       ${title('喂养师信用分',credit.creditLabel ? `<span class="member-status">${esc(credit.creditLabel)}</span>` : '')}
@@ -214,7 +215,7 @@ const memberCenter = (() => {
           <li><strong>介绍照护经验</strong><p>说说你照顾过哪些宠物，如何应对它们怕生或紧张的情况。</p></li>
           <li><strong>查看审核进度</strong><p>申请提交给站点管理员审核，结果会显示在这里。</p></li>
         </ol>`}
-      <p class="privacy-note">通过后，称呼、服务范围、报价、时间与经验会在首页公开。当前不收集身份证件，也未开放在线支付或收入结算。</p>
+      <p class="privacy-note">通过后，称呼、服务范围、报价、时间与经验会在首页公开。支付和结算状态以订单与平台审核记录为准。</p>
       <div class="apply-buttons">
         ${s === 'pending' ? '<button class="remove" data-action="withdraw">撤回申请</button>' : ''}
         ${s === 'approved' ? '<a href="#orders" class="member-cta">去接单大厅</a>' : `<button class="member-cta" data-action="apply">${s === 'pending' ? '修改申请' : a ? '重新申请' : '填写申请'} ${icon('arrow')}</button>`}
@@ -247,6 +248,8 @@ const memberCenter = (() => {
       actions.push(`<a class="link-edit" href="#order/${order.id}">${chatOpen(order)?'订单详情与沟通':'查看订单详情'} ${icon('arrow')}</a>`);
     }
     if (owner && ['open','matched'].includes(order.status)) button('remove','cancel-request','取消需求');
+    if (owner && order.status==='matched' && !order.payment) button('member-cta','pay-order','在线支付');
+    if (owner && order.payment && ['paid','held','released','partially_refunded'].includes(order.payment.status)) button('link-edit','request-refund','申请退款');
     if (owner && order.status==='in_progress' && (!order.details.visits || (detail && !remainingVisits(order).length))) button('member-cta','complete-request','确认全部完成');
     if (!owner && order.status==='matched' && !order.details.visits) button('member-cta','start-request','开始服务');
     if (!owner && order.status==='open') {
@@ -666,6 +669,18 @@ const memberCenter = (() => {
         if (!Number.isFinite(amount) || amount < 1 || amount > available / 100) throw new Error('请输入有效的提现金额。');
         return {amountCents: Math.round(amount * 100), note: fields.get('note')};
       });
+  }
+  function payOrder(requestId) {
+    request('payments/create',{orderType:'care',orderId:requestId}).then(result=>{
+      if (result.paymentReady && result.payUrl) location.href=result.payUrl;
+      else toast(result.message || '支付渠道暂未配置');
+    }).catch(error=>toast(error.message));
+  }
+  function refundOrder() {
+    const payment=data.order?.payment;
+    if (!payment) return toast('请先完成支付');
+    const max=(Number(payment.amountCents||0)/100).toFixed(2);
+    openEditor('申请退款',`<p class="tips">最多可申请退款 ¥${max}。退款由管理员审核，平台不会自动确认或立即到账。</p>${input('amount','退款金额（元）',max,`type="number" min="0.01" max="${max}" step="0.01" required`)}${area('reason','退款原因','','请说明行程或服务变化原因',300,2)}`,'提交退款申请','refunds',fields=>({paymentId:Number(payment.id),amountCents:Math.round(Number(fields.get('amount'))*100),reason:fields.get('reason')}));
   }
   const timestamp = seconds => new Date(seconds * 1000).toLocaleString('zh-CN',{
     timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false
@@ -1644,6 +1659,8 @@ const memberCenter = (() => {
       case 'favorites': return $('#saved').click();
       case 'open-support': return document.querySelector('#support-fab')?.click();
       case 'withdraw-earnings': return requestWithdrawal();
+      case 'pay-order': return payOrder(btn.dataset.request);
+      case 'request-refund': return refundOrder();
       case 'profile': return editProfile();
       case 'add': return editPet();
       case 'edit': return editPet(pet);
@@ -1678,7 +1695,7 @@ const memberCenter = (() => {
         ${area('body','举报说明','','请描述具体情况，避免填写联系方式或门牌号',500,2)}`,'提交举报','reports',fields=>({requestId:btn.dataset.request,reviewId:Number(btn.dataset.review),category:fields.get('category'),body:fields.get('body')}));
       case 'offer': return offerEditor((data.requests.opportunities || []).find(r => r.id === btn.dataset.request));
       case 'invite-sitter': return openEditor('邀请喂养师接单',`<p>邀请会发送给这位喂养师，由对方决定是否申请接单。你仍需要在申请列表中确认最终人选。</p>${area('message','邀请留言','你好，想邀请你看看这条照护需求。','可选填写，避免发送联系方式或详细地址',240)}`,'发送邀请','request-invites',fields=>({requestId:btn.dataset.request,sitterId:btn.dataset.sitter,message:fields.get('message')}));
-      case 'cancel-request': return openEditor('取消照护需求',`<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。平台当前未接入在线支付，取消不会自动产生退款；如已在线下付款，请联系客服核实。</p><label>取消原因<select name="reason"><option>行程有变</option><option>已找到其他安排</option><option>宠物或家庭情况变化</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',480)}`,'确认取消','requests/cancel',fields => ({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
+      case 'cancel-request': return openEditor('取消照护需求',`<p>取消后，正在等待的喂养师申请会失效，之后可以重新发布。若订单已有支付，请在订单详情提交退款申请，退款由管理员审核。</p><label>取消原因<select name="reason"><option>行程有变</option><option>已找到其他安排</option><option>宠物或家庭情况变化</option><option>其他</option></select></label>${area('note','补充说明','','可选填写',480)}`,'确认取消','requests/cancel',fields => ({id:btn.dataset.request,reason:fields.get('reason'),note:fields.get('note')}),true);
       case 'reschedule': return editSchedule(btn.dataset.request);
       case 'accept-reschedule': return openEditor('确认改期','<p>确认后订单会更新为新的日期和时段。</p>','同意改期','requests/reschedule-respond',() => ({id:btn.dataset.request,rescheduleId:Number(btn.dataset.reschedule),response:'accepted'}));
       case 'reject-reschedule': return openEditor('拒绝改期','<p>拒绝后订单仍保留原日期和时段。</p>','拒绝改期','requests/reschedule-respond',() => ({id:btn.dataset.request,rescheduleId:Number(btn.dataset.reschedule),response:'rejected'}),true);

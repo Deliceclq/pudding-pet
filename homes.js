@@ -144,7 +144,7 @@
       <label>${cafe?'给房主留言（选填）':'疫苗、驱虫与照护需求'}<textarea name="note" rows="2" maxlength="300" ${cafe?'':'required minlength="3"'}></textarea></label>
       <label class="agree"><input type="checkbox" required>我已阅读并同意接待约定，所填信息真实。</label>`}
       <div class="line"><strong id="units"></strong><b id="total"></b></div>
-      <p class="tip">${r.demo?'示例仅用于试算，不会产生预约。':'提交后等待房主确认，费用仅供双方核对，本站不收款。'}</p>
+      <p class="tip">${r.demo?'示例仅用于试算，不会产生预约。':'提交后等待房主确认。确认后可发起在线支付，实际收款以支付渠道结果为准。'}</p>
       <p role="alert"></p>${r.demo?btn(nameOf(r.kind),'#new/'+r.kind):!user?btn('登录后预约',login()):'<button class="btn" type="submit">申请预约</button>'}
       </form></div>`;
     if(!r.demo)window.neighborhood?.reviews($('#visitor-reviews'),r.id);
@@ -320,6 +320,9 @@
       ${d.animals.map(p=>`<p>${esc(petsText(p))}</p>`).join('')}
       <details><summary>接待约定</summary><p>${esc(d.rules)} ${esc(d.care)}</p></details>
       <div class="actions">
+      ${!r.hosting&&r.status==='confirmed'&&(!r.paymentStatus||['pending','failed'].includes(r.paymentStatus))?action('pay','在线支付','btn'):''}
+      ${r.paymentStatus?`<span class="payment-state" data-payment-id="${r.paymentId||''}" data-amount-cents="${r.paymentAmountCents||0}">资金状态：${({pending:'待支付',paid:'已支付',held:'平台托管中',released:'服务完成待结算',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'已取消'}[r.paymentStatus]||r.paymentStatus)}</span>`:''}
+      ${!r.hosting&&r.paymentId&&['paid','held','released','partially_refunded'].includes(r.paymentStatus)?action('refund-home','申请退款'):''}
       ${waiting&&r.hosting?action('confirm','确认接待','btn')+action('decline','婉拒'):''}
       ${waiting&&!r.hosting||active&&!started?action('cancel','取消预约'):''}
       ${active&&ended?action('finish','确认完成','btn'):''}
@@ -347,6 +350,20 @@
     $('#refresh').onclick=route;
     page.querySelectorAll('[data-act]').forEach(button=>button.onclick=async()=>{
       const id=button.closest('article').dataset.id,key=button.dataset.act,home=homes.find(h=>h.id===id);
+      if(key==='pay'){
+        button.disabled=true;
+        try { const result=await api('payments/create',{orderType:'home',orderId:id}); msg(result.message||'支付单已创建'); if(result.paymentReady) location.href=result.payUrl; else route(); }
+        catch(e){msg(e.message);button.disabled=false;}
+        return;
+      }
+      if(key==='refund-home'){
+        const reason=window.prompt('请填写退款原因');
+        if(!reason?.trim())return;
+        button.disabled=true;
+        try { await api('refunds',{paymentId:Number(button.closest('article').querySelector('[data-payment-id]')?.dataset.paymentId||0),amountCents:Number(button.closest('article').querySelector('[data-amount-cents]')?.dataset.amountCents||0),reason}); msg('退款申请已提交'); route(); }
+        catch(e){msg(e.message);button.disabled=false;}
+        return;
+      }
       const tip=key==='confirm'?'确认后，预约人可查看你的详细地址。':home?.status==='approved'?'暂停后未确认的预约将被婉拒，已确认预约保留。':'';
       if(!window.confirm(button.textContent+'？'+tip))return;
       button.disabled=true;

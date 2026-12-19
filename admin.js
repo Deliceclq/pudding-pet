@@ -11,8 +11,8 @@
   const date = seconds => seconds ? new Intl.DateTimeFormat('zh-CN',{
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
-  const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回', paid:'已人工打款', cancelled:'已取消'};
-  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
+  const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回', paid:'已人工打款', cancelled:'已取消', held:'托管中', released:'已释放', refund_pending:'退款审核中', partially_refunded:'部分退款', refunded:'已退款', failed:'失败', processed:'已处理'};
+  const titles = {dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',payments:'支付托管',refunds:'退款申请',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
   const tips = {
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
     identities:'请先发送面核安排。当面核对有效证件原件、姓名、本人和动态码，不要拍照或抄录证件。',
@@ -22,7 +22,7 @@
     users:'仅展示账号基本信息和宠物数量。宠物照片、饮食和照护提醒仅本人可见。',
     reviews:'保留每次审核的结果和反馈。申请人重新提交后，可在喂养师审核中处理新申请。',
     reports:'查看订单纠纷和评价举报，处理结果会保留在订单记录中。',events:'主人提交的爽约记录需核实后才扣分。喂养师主动退出默认计入，可排除或更正。',exceptions:'集中查看逾期打卡、举报、改期和爽约。处理前请核对订单沟通与服务记录，结果会保留在原订单中。',credits:'点击「订单异常」可核实责任。仅统计已计入信用的退出和爽约，双方同意的改期不扣分。',
-    withdrawals:'查看喂养师提交的提现申请。平台只记录申请和人工处理状态，不会自动转账。确认线下打款后再标记为已人工打款。',
+    payments:'查看支付单和托管状态。支付网关未配置时不会收款，管理员操作只更新内部台账。',refunds:'审核退款申请。退款处理需在实际支付渠道完成后，再标记为已处理。',withdrawals:'查看喂养师提交的提现申请。平台只记录申请和人工处理状态，不会自动转账。确认线下打款后再标记为已人工打款。',
     'referral-promoters':'审核推荐官申请。通过后才会公开推荐码，推荐关系只允许一层。','referral-rewards':'审核好友完成首单产生的奖励。审核通过后人工发放，再标记为已发放。',support:'查看用户提交的客服留言。回复会保留在工单中，安全反馈仍建议同时走安全保障中心。'
   };
   const columns = {
@@ -39,6 +39,8 @@
     credits:['喂养师','信用分','完成','评价','平均评分','退出','爽约','改期','操作'],
     settlements:['订单','主人','喂养师','总额','平台服务费','喂养师应结','状态','操作'],
     withdrawals:['申请账号','提现金额','状态','申请时间','处理时间','操作'],
+    payments:['付款人','收款人','订单类型','金额','状态','申请时间','操作'],
+    refunds:['申请人','支付单','退款金额','原因','状态','申请时间','操作'],
     'referral-promoters':['账号','推荐码','状态','提交时间','审核意见','操作'],
     'referral-rewards':['推荐官','推荐码','好友','奖励','状态','提交时间','操作'],support:['提交人','问题类型','标题','描述','状态','更新时间','操作']
   };
@@ -208,6 +210,8 @@
       row.avgRating == null ? '—' : Number(row.avgRating).toFixed(2),row.cancelledCount+' 次',row.noShowCount+' 次',row.rescheduleCount+' 次',
       '<button class="inspect" data-index="'+index+'">订单异常</button>'];
     if (view==='settlements') return [esc(row.petName||row.requestId),esc(row.owner),esc(row.sitter),'¥'+(row.grossCents/100).toFixed(2),'¥'+(row.platformFeeCents/100).toFixed(2),'¥'+(row.sitterCents/100).toFixed(2),badge(row.status),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='payments') return [esc(row.payer),esc(row.payee||'—'),row.orderType==='care'?'上门照护':'家庭预约','¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='refunds') return [esc(row.requester),String(row.paymentId),'¥'+(row.amountCents/100).toFixed(2),esc(row.reason),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='withdrawals') return [esc(row.username),'¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),date(row.reviewedAt||row.paidAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='referral-promoters') return [esc(row.username),'<strong>'+esc(row.code)+'</strong>',badge(row.status),date(row.submittedAt),esc(row.feedback||'—'),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='referral-rewards') return [esc(row.username),esc(row.code),esc(row.invitee), '¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
@@ -293,20 +297,22 @@
     get('query').placeholder={shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',exceptions:'订单、宠物或参与人',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='settlements' && view!=='withdrawals' && view!=='support' && !view.startsWith('referral-'));
+    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='settlements' && view!=='payments' && view!=='refunds' && view!=='withdrawals' && view!=='support' && !view.startsWith('referral-'));
     get('list').hidden=view==='dashboard';
     get('dashboard').hidden=view!=='dashboard';
     document.querySelectorAll('#filters button').forEach(b=>{
       const withdrawalLabels={pending:'待审核',approved:'待人工打款',paid:'已人工打款',rejected:'已驳回',cancelled:'已取消',all:'全部'};
-      const withdrawalStates=Object.keys(withdrawalLabels);
+      const withdrawalStates=Object.keys(withdrawalLabels), paymentLabels={pending:'待支付',paid:'已支付',held:'托管中',released:'已释放',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'失败',cancelled:'已取消',all:'全部'}, refundLabels={pending:'待审核',approved:'已批准',rejected:'已驳回',processed:'已处理',cancelled:'已取消',all:'全部'};
       const standardStates=['pending','approved','rejected','withdrawn','all'];
       const label=view==='reports'?reportStatuses[b.dataset.status]:view==='events'?(eventLabels[b.dataset.status]||'全部'):
         view==='exceptions'?({all:'全部',overdue_checkin:'逾期未打卡',report:'待处理举报',reschedule:'待响应改期',no_show:'爽约记录'}[b.dataset.status]||''):
         view==='support'?({pending:'待处理',handling:'处理中',resolved:'已解决',all:'全部'}[b.dataset.status]||''):
-        view==='withdrawals'?withdrawalLabels[b.dataset.status]:({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]);
+        view==='withdrawals'?withdrawalLabels[b.dataset.status]:view==='payments'?paymentLabels[b.dataset.status]:view==='refunds'?refundLabels[b.dataset.status]:({pending:'待审核',approved:'已通过',rejected:'已驳回',withdrawn:'已撤回',paid:'已发放',all:'全部'}[b.dataset.status]);
       b.textContent=label||'';
       b.hidden=view==='dashboard'||view==='settlements'||
         (view==='withdrawals'&&!withdrawalStates.includes(b.dataset.status)) ||
+        (view==='payments'&&!Object.keys(paymentLabels).includes(b.dataset.status)) ||
+        (view==='refunds'&&!Object.keys(refundLabels).includes(b.dataset.status)) ||
         (view==='homes'&&b.dataset.status==='withdrawn') ||
         (view==='exceptions'&&!['all','overdue_checkin','report','reschedule','no_show'].includes(b.dataset.status)) ||
         (view==='reports'&&!['open','resolved','rejected','all'].includes(b.dataset.status)) ||
@@ -314,7 +320,7 @@
         (view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status)) ||
         (view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status)) ||
         (view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status)) ||
-        (!['reports','events','exceptions','settlements','withdrawals','support','referral-promoters','referral-rewards'].includes(view)&&!standardStates.includes(b.dataset.status));
+        (!['reports','events','exceptions','settlements','payments','refunds','withdrawals','support','referral-promoters','referral-rewards'].includes(view)&&!standardStates.includes(b.dataset.status));
     });
     if(view==='incidents'){
       document.querySelectorAll('#filters button').forEach(b=>{
@@ -327,7 +333,7 @@
     document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status)));
     load();
   }
-  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.view==='events'||b.dataset.view==='exceptions'||b.dataset.view==='settlements'?'all':b.dataset.view==='withdrawals'?'pending':b.dataset.status); });
+  document.querySelectorAll('[data-view]').forEach(b=>{ b.onclick=()=>navigate(b.dataset.view,b.dataset.view==='reports'?'open':b.dataset.view==='events'||b.dataset.view==='exceptions'||b.dataset.view==='settlements'?'all':b.dataset.view==='withdrawals'||b.dataset.view==='refunds'?'pending':b.dataset.view==='payments'?'all':b.dataset.status); });
   document.querySelectorAll('#filters button').forEach(b=>{ b.onclick=()=>navigate(view,b.dataset.status,true); });
   function search() {query=get('query').value.trim();page=1;load();}
   get('search').onsubmit=event=>{event.preventDefault();search();};
@@ -358,6 +364,8 @@
     if(view==='exceptions')return showException(row);
     if(view==='users')return showUserRestriction(row);
     if(view==='settlements')return showSettlement(row);
+    if(view==='payments')return showPayment(row);
+    if(view==='refunds')return showRefund(row);
     if(view==='withdrawals')return showWithdrawal(row);
     if (view==='credits') {
       get('query').value=query=row.username;
@@ -423,6 +431,20 @@
     get('content').innerHTML='<div class="applicant"><strong>'+esc(row.username)+'</strong><span class="pill '+row.status+'">'+state[row.status]+'</span></div><dl><dt>提现金额</dt><dd>¥'+(row.amountCents/100).toFixed(2)+'</dd><dt>申请时间</dt><dd>'+date(row.createdAt)+'</dd><dt>处理备注</dt><dd>'+esc(row.note||'—')+'</dd></dl><p class="note">请核对喂养师的线下收款信息后再进行人工打款。平台不会在此页面自动转账。</p>'+(row.status==='pending'?'<label>处理备注<textarea id="withdrawal-note" maxlength="300" rows="3"></textarea></label><div class="decisions"><button class="reject" data-withdrawal="rejected">驳回申请</button><button class="primary" data-withdrawal="approved">批准提现</button></div>':row.status==='approved'?'<button class="primary" data-withdrawal="paid">标记已人工打款</button>':'');
     get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
     get('content').querySelectorAll('[data-withdrawal]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/withdrawals',{accountId:user.id,id:row.id,decision:btn.dataset.withdrawal,note:get('withdrawal-note')?.value.trim()||''});clearDetail();toast('提现申请已处理');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
+  }
+  function showPayment(row) {
+    active=row; get('detail-title').textContent='支付与托管';
+    const states={pending:'待支付',paid:'已支付',held:'平台托管中',released:'已释放',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'失败',cancelled:'已取消'};
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.payer)+'</strong><span class="pill '+row.status+'">'+(states[row.status]||row.status)+'</span></div><dl><dt>订单编号</dt><dd>'+esc(row.orderId)+'</dd><dt>付款人</dt><dd>'+esc(row.payer)+'</dd><dt>收款人</dt><dd>'+esc(row.payee||'—')+'</dd><dt>支付金额</dt><dd>¥'+(row.amountCents/100).toFixed(2)+'</dd><dt>平台服务费</dt><dd>¥'+(row.platformFeeCents/100).toFixed(2)+'</dd></dl><p class="note">支付单和托管状态是内部记录。实际收款、退款和分账必须在已配置的支付渠道完成。</p>'+(row.status==='paid'?'<button class="primary" data-payment="hold">转入平台托管</button>':row.status==='held'?'<button class="primary" data-payment="release">释放给服务方</button>':'');
+    get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
+    get('content').querySelectorAll('[data-payment]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/payments',{accountId:user.id,id:row.id,action:btn.dataset.payment,note:''});clearDetail();toast('支付托管状态已更新');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
+  }
+  function showRefund(row) {
+    active=row; get('detail-title').textContent='退款申请';
+    const states={pending:'待审核',approved:'已批准',rejected:'已驳回',processed:'已处理',cancelled:'已取消'};
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.requester)+'</strong><span class="pill '+row.status+'">'+(states[row.status]||row.status)+'</span></div><dl><dt>支付单</dt><dd>'+row.paymentId+'</dd><dt>退款金额</dt><dd>¥'+(row.amountCents/100).toFixed(2)+'</dd><dt>原因</dt><dd>'+esc(row.reason)+'</dd></dl><p class="note">请先在实际支付渠道核实退款结果，再点击“已处理”。</p>'+(row.status==='pending'?'<div class="decisions"><button class="reject" data-refund="rejected">驳回</button><button class="primary" data-refund="approved">批准退款</button></div>':row.status==='approved'?'<button class="primary" data-refund="processed">标记已处理</button>':'');
+    get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
+    get('content').querySelectorAll('[data-refund]').forEach(btn=>btn.onclick=async()=>{if(sending)return;sending=btn.disabled=true;try{await request('admin/refunds',{accountId:user.id,id:row.id,action:btn.dataset.refund,note:''});clearDetail();toast('退款申请已处理');load();}catch(e){toast(e.message);btn.disabled=false;}finally{sending=false;}});
   }
   function showReferralPromoter(row) {
     active=row; get('detail-title').textContent='推荐官申请';

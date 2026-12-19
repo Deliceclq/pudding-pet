@@ -131,7 +131,16 @@ async function detail(db, uid, query, reply) {
     ? publicCredit((await creditStats(db,[row.sitterId])).get(row.sitterId)) : null;
   const checkins = (await db.prepare(`SELECT id,day AS date,slot,report,created_at AS createdAt,
     length(photo)>0 AS hasPhoto FROM care_checkins WHERE request_id=? ORDER BY id`).bind(id).all()).results;
-  const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,checkins,today:todayString(),
+  let payment=null, refunds=[];
+  try {
+    payment=await db.prepare(`SELECT id,order_type AS orderType,order_id AS orderId,status,amount_cents AS amountCents,
+      platform_fee_cents AS platformFeeCents,payee_cents AS payeeCents,provider,created_at AS createdAt,
+      paid_at AS paidAt,held_at AS heldAt,released_at AS releasedAt,note
+      FROM payment_orders WHERE order_type='care' AND order_id=? AND (payer_id=? OR payee_id=?)`).bind(id,uid,uid).first();
+    if (payment) refunds=(await db.prepare(`SELECT id,amount_cents AS amountCents,reason,status,created_at AS createdAt,
+      reviewed_at AS reviewedAt,processed_at AS processedAt FROM payment_refunds WHERE payment_id=? ORDER BY id DESC`).bind(payment.id).all()).results;
+  } catch { /* payment migration may not be installed yet */ }
+  const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,checkins,today:todayString(),payment,refunds,
     sitter:row.sitterId ? (row.sitter || '喂养师') : null,
     messages:after ? messages : messages.reverse(), more:results.length>pageSize,
     records, reviews, events, reschedule, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),

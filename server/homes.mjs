@@ -119,7 +119,10 @@ async function mine(db,uid,reply) {
       CASE WHEN b.guest=? THEN (SELECT reason FROM review_shares WHERE booking_id=b.id) END AS shareReason,
       EXISTS(SELECT 1 FROM identity_checks i WHERE i.member=b.guest AND i.status='approved') AS visitorVerified,
       h.host=? AS hosting,CASE WHEN b.guest=? AND b.status='confirmed' AND b.departure>=? THEN h.address END AS address,
-      (SELECT MAX(id) FROM home_messages m WHERE m.booking_id=b.id) AS lastMessage
+      (SELECT MAX(id) FROM home_messages m WHERE m.booking_id=b.id) AS lastMessage,
+      (SELECT p.id FROM payment_orders p WHERE p.order_type='home' AND p.order_id=b.id) AS paymentId,
+      (SELECT p.status FROM payment_orders p WHERE p.order_type='home' AND p.order_id=b.id) AS paymentStatus,
+      (SELECT p.amount_cents FROM payment_orders p WHERE p.order_type='home' AND p.order_id=b.id) AS paymentAmountCents
       FROM home_bookings b JOIN homes h ON h.id=b.home_id WHERE b.guest=? OR h.host=?
       ORDER BY b.status IN ('pending','confirmed') DESC,b.updated DESC`).bind(uid,uid,uid,uid,today(),uid,uid)
   ]);
