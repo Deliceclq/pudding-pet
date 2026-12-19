@@ -16,11 +16,16 @@ const memberCenter = (() => {
   titles['#chat'] = '聊天';
   titles['#referral'] = '爪邻推荐官';
   titles['#order'] = '订单详情';
+  titles['#support'] = '客服工单';
   const inquiryRoute = () => {
     const match=/^#(consult|conversation|chat)\/([0-9a-f-]{36})$/.exec(location.hash);
     return match && (match[1]==='consult'?{target:match[2]}:{thread:match[2]});
   };
-  const memberPage = () => location.hash==='#new-request' || Boolean(orderId() || inquiryRoute()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
+  const supportRoute = () => {
+    const match=/^#support\/(\d+)$/.exec(location.hash);
+    return match && {id:match[1]};
+  };
+  const memberPage = () => location.hash==='#new-request' || Boolean(orderId() || inquiryRoute() || supportRoute()) || Object.prototype.hasOwnProperty.call(titles,location.hash);
   const species = { cat: '猫咪', dog: '狗狗', other: '其他' };
   const serviceRegions = {
     '深圳':['南山区','福田区','罗湖区','宝安区','龙岗区','龙华区','盐田区','坪山区','光明区','大鹏新区'],
@@ -677,6 +682,15 @@ const memberCenter = (() => {
       <p id="notice-sync" role="status"></p>
     </section>`;
   }
+  function supportPage(ticket) {
+    const state={pending:'待处理',handling:'处理中',resolved:'已解决'};
+    const messages=(ticket.messages||[]).map(m=>`<article class="support-message ${m.role==='admin'?'from-admin':'from-user'}"><small>${m.role==='admin'?'官方客服':'我'} · ${timestamp(m.createdAt)}</small><p>${esc(m.body)}</p></article>`).join('');
+    return `<section class="member-box support-detail-page">${title('客服工单','<a class="link-edit" href="#me">返回个人中心</a>')}
+      <div class="support-detail-summary"><strong>${esc(ticket.ticket.subject)}</strong><span class="member-status">${state[ticket.ticket.status]||ticket.ticket.status}</span><small>${esc(ticket.ticket.category)} · ${timestamp(ticket.ticket.createdAt)}</small></div>
+      <div class="support-thread">${messages||'<p class="member-empty-text">还没有沟通记录。</p>'}</div>
+      ${ticket.ticket.status==='resolved'?'<p class="auth-hint">这条工单已经解决。如有新问题，请重新联系客服。</p>':`<form id="support-followup"><textarea name="body" maxlength="1200" minlength="2" required rows="3" placeholder="补充说明…"></textarea><div><p role="alert"></p><button class="member-cta" type="submit">补充留言</button></div></form>`}
+    </section>`;
+  }
   function chatThreads(items=[]) {
     const current=inquiryRoute()?.thread || inquiryRoute()?.target;
     if (!items.length) return '<div class="chat-thread-empty"><span>'+icon('bubble')+'</span><strong>还没有聊天</strong><small>在喂养师资料里点击「先聊聊」，就能开始咨询。</small><a class="link-edit" href="#discover">去找喂养师</a></div>';
@@ -727,7 +741,7 @@ const memberCenter = (() => {
     if (changed || older || payload) inbox = result;
     if ($('#notice-sync')) $('#notice-sync').textContent = '';
     badges();
-    if (location.hash==='#notifications' && data && (changed || older || payload)) body.innerHTML = noticePage();
+      if (location.hash==='#notifications' && data && (changed || older || payload)) body.innerHTML = noticePage();
   }
   async function noticeAction(btn) {
     const serial = revision;
@@ -751,6 +765,7 @@ const memberCenter = (() => {
       if (!n.readAt) await syncInbox({id:n.id});
       if (serial!==revision) return;
       if (n.requestId) location.hash='#order/'+n.requestId;
+      else if (n.destination && /^#support\/\d+$/.test(n.destination)) location.hash=n.destination;
       else if (/^homes#(mine|safety|chat\/[0-9a-f-]{36})$/.test(n.destination)) {
         const target=n.destination==='homes#mine' && n.booking ? '#mine/'+n.booking : n.destination.slice(5);
         location.assign('./homes.html'+target);
@@ -826,6 +841,8 @@ const memberCenter = (() => {
     const owner = order.isOwner;
     return `<div class="order-heading"><a href="#history" class="link-edit">${icon('arrow')}订单记录</a>
         ${statusPill(order.status)}</div>
+      ${orderTimeline(order)}
+      ${nextStep(order,owner)}
       <div class="order-hero"><span>${art(d.petSpecies)}</span><div>
         <h2>${esc(d.petName)} · ${serviceName[d.service]}</h2>
         <p>${planLabel(d)} · ${esc(d.city)} ${esc(d.area)} · 每次 ¥${Number(d.budget)}</p></div><b>¥${totalBudget(d)}<small> 总预算</small></b></div>
@@ -837,6 +854,21 @@ const memberCenter = (() => {
       ${visitProgress(order)}
       ${offerList(order)}
       ${orderActions(order,owner,true)}${scheduleActions(order,owner)}`;
+  }
+  function orderTimeline(order) {
+    const stages=[['open','发布需求'],['matched','确认喂养师'],['in_progress','服务进行中'],['completed','完成评价']];
+    const current=order.status==='cancelled' ? -1 : stages.findIndex(([key])=>key===order.status);
+    if (current<0) return `<div class="order-timeline cancelled"><span class="timeline-dot">!</span><strong>订单已取消</strong><small>本订单不再安排服务</small></div>`;
+    return `<ol class="order-timeline" aria-label="订单进度">${stages.map(([key,label],i)=>`<li class="${i<current?'done ':''}${i===current?'current':''}"><span class="timeline-dot">${i<current?'✓':i+1}</span><small>${label}</small></li>`).join('')}</ol>`;
+  }
+  function nextStep(order,owner) {
+    let body='';
+    if (order.status==='open') { const offerCount=Number(order.pendingOffers ?? order.offers?.length ?? 0); body=owner?(offerCount?('已有 '+offerCount+' 位喂养师申请，先查看资料并沟通后再确认。'):'等待同城喂养师申请。收到申请后，可以先聊天确认细节。'):(order.hasOffer&&order.offerStatus==='pending'?'接单申请已提交，等待主人确认。你可以继续补充服务说明。':'核对服务日期、区域和预算后，提交接单申请。'); }
+    else if (order.status==='matched') body=owner?'已确认喂养师。请在服务开始前确认上门安排，订单详情可以继续聊天。':'主人已确认由你服务。按约定时间上门，完成后提交服务打卡。';
+    else if (order.status==='in_progress') { const remaining=remainingVisits(order).length; body=owner?(remaining?'等待喂养师完成剩余服务打卡。全部完成后由你确认订单完成。':'所有服务已打卡，请确认本单完成。'):(remaining?`还有 ${remaining} 次服务待打卡。完成每次照护后，提交报告和照片。`:'全部服务已打卡，等待主人确认完成。'); }
+    else if (order.status==='completed') body=order.canReview?'服务已完成，请留下评价帮助下一位宠物主人。':'服务已完成，订单记录和评价会一直保留。';
+    else body='本订单已取消，不会再产生新的服务安排。';
+    return `<div class="order-next-step"><span class="next-step-icon">${icon(order.status==='completed'?'star':order.status==='cancelled'?'close':'arrow')}</span><div><strong>${order.status==='cancelled'?'订单状态':'下一步'}</strong><p>${esc(body)}</p></div></div>`;
   }
   function scheduleActions(order, owner) {
     const r=order.reschedule;
@@ -1208,7 +1240,8 @@ const memberCenter = (() => {
       connectChat();
       connectRecordsReviews();
       if (!document.hidden) markViewed(data.order,data.notices);
-    } else if (location.hash==='#notifications') body.innerHTML = noticePage();
+    } else if (data.supportTicket) body.innerHTML=supportPage(data.supportTicket);
+    else if (location.hash==='#notifications') body.innerHTML = noticePage();
     else if (location.hash==='#chat') { body.innerHTML=chatPage(); loadChatThreads(); }
     else if (location.hash==='#referral') body.innerHTML = referralPage();
     else if (location.hash==='#orders') body.innerHTML = boardPage();
@@ -1229,10 +1262,11 @@ const memberCenter = (() => {
       const notices = inbox;
       const page = location.hash;
       const consult = inquiryRoute();
+      const support = supportRoute();
       if (boardFilters.date && boardFilters.date < requestDate()) delete boardFilters.date;
       const [model,extra,center,earnings,credit] = await Promise.all([
-        page==='#orders' || consult ? {pets:[]} : request('me'),
-        consult ? request('inquiries?'+new URLSearchParams(consult)) :
+        page==='#orders' || consult || support ? {pets:[]} : request('me'),
+        consult ? request('inquiries?'+new URLSearchParams(consult)) : support ? request('support-detail?id='+support.id) :
           id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
           page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : page==='#referral' ? request('referral') : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
@@ -1248,6 +1282,7 @@ const memberCenter = (() => {
         model.notices = notices;
       }
       else if (consult) model.inquiry=extra;
+      else if (support) model.supportTicket=extra;
       else if (page==='#referral') model.referral=extra;
       else if (extra) model.requests = extra;
       if (page==='#calendar' && model.application?.status==='approved' && serial===revision)
@@ -1635,6 +1670,15 @@ const memberCenter = (() => {
         '<p>撤回后将清除本次申请内容并停止审核。以后可以重新申请。</p>',
         '确认撤回','application/withdraw',() => ({id:data.application.id}),true);
     }
+  });
+  body.addEventListener('submit', async event => {
+    if (event.target.id !== 'support-followup') return;
+    event.preventDefault();
+    const form=event.target,button=form.querySelector('button'),error=form.querySelector('[role=alert]');
+    button.disabled=true;error.textContent='';
+    try { await request('support-message',{id:supportRoute().id,body:form.elements.body.value}); await reload(); toast('留言已补充'); }
+    catch (e) { error.textContent=e.message; }
+    finally { button.disabled=false; }
   });
 
   return {

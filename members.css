@@ -210,6 +210,7 @@
   .order-stat-grid span { font-size:12px; }
   .board-join { flex-direction:column; text-align:center; gap:12px; }
   .board-join .member-cta { margin:auto; }
+  .order-timeline li small{font-size:10px;line-height:1.25}.order-timeline li:not(:last-child):after{left:calc(50% + 14px);right:calc(-50% + 14px)}.order-next-step{align-items:flex-start;padding:11px 12px}.order-next-step p{font-size:12px}
   .order-demand .member-title { margin-bottom:10px; }
   .board-filters { gap:8px; }
   .board-filters label { gap:3px; }
@@ -255,6 +256,7 @@
 .order-hero > span .icon { width:38px; height:38px; }
 .order-hero b { margin-left:auto; color:#04665e; font-size:21px; white-space:nowrap; }
 .order-hero small { font-size:12px; font-weight:400; }
+.order-timeline{display:flex;align-items:flex-start;gap:0;margin:18px 0 14px;padding:0;list-style:none}.order-timeline li{position:relative;display:grid;justify-items:center;gap:6px;flex:1;color:#91a19c;font-size:12px;text-align:center}.order-timeline li:not(:last-child):after{content:"";position:absolute;z-index:0;top:14px;left:calc(50% + 16px);right:calc(-50% + 16px);height:2px;background:#dfe9e5}.order-timeline li.done,.order-timeline li.current{color:#137664;font-weight:700}.timeline-dot{position:relative;z-index:1;display:grid;place-items:center;width:29px;height:29px;border-radius:50%;background:#edf3f1;border:2px solid #d9e5e1;color:#78918a;font-size:11px;font-weight:700}.order-timeline li.done .timeline-dot,.order-timeline li.current .timeline-dot{background:#d5f2e8;border-color:#62b79d;color:#0d6d5d}.order-timeline li.current .timeline-dot{box-shadow:0 0 0 4px #d5f2e855}.order-timeline.cancelled{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:#fff1f3;color:#a63750}.order-timeline.cancelled .timeline-dot{width:24px;height:24px;background:#ffe0e6;border-color:#e5a0ad;color:#a63750}.order-timeline.cancelled small{color:#a63750}.order-next-step{display:flex;align-items:center;gap:11px;margin:0 0 16px;padding:13px 15px;border:1px solid #d8ebe2;border-radius:14px;background:#f1faf5;color:#245b4b}.next-step-icon{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:11px;background:#d7f1e6;color:#137664}.next-step-icon .icon{width:19px;height:19px}.order-next-step strong{font-size:14px}.order-next-step p{margin:2px 0 0;color:#59766d;font-size:13px;line-height:1.5}
 .consult-area { display:flex; align-items:center; gap:5px; margin-bottom:9px; color:#345956; font-size:14px; overflow-wrap:anywhere; }
 .consult-link,.consult-link span,.inquiry-bar,.inquiry-prompts { display:flex; align-items:center; gap:8px; }
 .consult-link { background:#137664; color:white; padding:14px 16px; margin:14px 0; border-radius:15px; font-size:16px; font-weight:700; }
