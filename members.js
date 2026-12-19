@@ -512,15 +512,17 @@ const memberCenter = (() => {
   }
   function dayInfo(date) {
     const {days,visits,today}=data.calendar;
-    const setting=days.find(d=>d.date===date) || {slots:Object.keys(slotName),capacity:3};
+    const saved=days.find(d=>d.date===date);
+    const setting=saved || {slots:Object.keys(slotName),capacity:3,reason:''};
+    const closed=Boolean(saved && !setting.slots.length);
     const items=visits.filter(v=>v.date===date);
     const used=items.filter(v=>v.status!=='completed'||v.checkedAt);
     const done=items.filter(v=>v.checkedAt||v.status==='completed').length;
     const left=setting.capacity-used.length;
     const label=items.length ? (done===items.length?'已完成':`${items.length} 次`) :
-      date<today?'':date>requestDate(90)?'—':left?'可接':'休息';
-    return {...setting,items,used,done,left,selected:date===selectedDay,label:label||'·',
-      tone:items.length?'booked':date<today || !left?'rest':''};
+      date<today?'':date>requestDate(90)?'—':closed?'临时关闭':left?'可接':'休息';
+    return {...setting,items,used,done,left,closed,selected:date===selectedDay,label:label||'·',
+      tone:items.length?'booked':closed?'closed':date<today || !left?'rest':''};
   }
   function calendarPage() {
     const c=data.calendar;
@@ -541,17 +543,18 @@ const memberCenter = (() => {
     </section>
     <section class="member-box calendar-main">
       ${title((today?'今天 · ':'')+selectedDay,editable?'<button class="link-edit" data-action="edit-availability">设置档期</button>':'')}
-      ${editable?`<p>开放时段　${d.slots.join('、')||'全天休息'}　${d.capacity?'剩余 '+Math.max(0,d.left)+' / '+d.capacity+' 次':''}</p>`:''}
+      ${editable?`<p>${d.closed?'临时不可接单':'开放时段　'+d.slots.join('、')}　${d.capacity?'剩余 '+Math.max(0,d.left)+' / '+d.capacity+' 次':''}${d.closed&&d.reason?' · '+esc(d.reason):''}</p>`:''}
       ${list || '<p class="member-empty-text">这一天没有已确认的上门安排。</p>'}
     </section>`;
   }
   function editAvailability() {
     const date=selectedDay,d=dayInfo(date);
-    openEditor('设置接单档期',`<p class="tips">${date} · 每个时段限一次上门，不选时段即全天休息。已有的安排需要先协商改期。</p>
+    openEditor('设置接单档期',`<p class="tips">${date} · 每个时段限一次上门，不选时段即临时不可接单。已有的安排需要先协商改期。</p>
       ${choices('times','可接时段',slotName,d.slots,true)}
       <label>当天最多上门次数<select name="capacity"></select></label>
-      <p class="auth-hint">仅修改这一天。未设置的日期默认三个时段均可接，仍需你主动申请。</p>`,
-      '保存档期','calendar',fields=>({date,slots:fields.getAll('times'),capacity:Number(fields.get('capacity'))}));
+      ${area('reason','临时关闭原因',d.reason||'','选填，最多 120 字',120)}
+      <p class="auth-hint">仅修改这一天。未设置的日期默认三个时段均可接，保存空时段会临时关闭当天。</p>`,
+      '保存档期','calendar',fields=>({date,slots:fields.getAll('times'),capacity:Number(fields.get('capacity')),reason:fields.get('reason')}));
     const select=form.elements.capacity;
     function recalc(){
       const n=new FormData(form).getAll('times').length;

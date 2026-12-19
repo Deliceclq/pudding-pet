@@ -530,6 +530,7 @@
   .month-grid { gap:4px; }
   .month-grid button { font-size:14px; min-height:50px; border-radius:10px; }
   .month-grid button small { font-size:11px; }
+.month-grid button.closed { background:#fff0ed; color:#a34b31; border-color:#e8b7a6; }
   .cal-total { font-size:13px; padding:10px; gap:7px; }
   .cal-link { font-size:13px; padding:8px; gap:6px; }
   .visit-progress { padding:12px; }

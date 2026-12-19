@@ -817,19 +817,20 @@ async function calendar(db,uid,query,body,reply) {
     if (!validDate(body.date) || !Array.isArray(body.slots) || !body.slots.every(s=>slots.includes(s))
         || new Set(body.slots).size!==body.slots.length) throw new Invalid('请检查日期和可接时段。');
     const capacity=integer(body.capacity,body.slots.length?1:0,body.slots.length,'每日接单上限');
+    const reason=text(body.reason,120,'临时关闭原因',0);
     const values=JSON.stringify(body.slots);
     const saved=await db.prepare(`INSERT INTO sitter_availability(sitter_id,day,slots,capacity)
       SELECT ?,?,?,? WHERE NOT EXISTS (
         SELECT 1 FROM sitter_visits WHERE sitter_id=? AND day=? AND (status<>'completed' OR checked_at IS NOT NULL)
         GROUP BY day HAVING count(*)>? OR SUM(slot NOT IN (SELECT value FROM json_each(?)))>0)
-      ON CONFLICT(sitter_id,day) DO UPDATE SET slots=excluded.slots,capacity=excluded.capacity
-      RETURNING day`).bind(uid,body.date,values,capacity,uid,body.date,capacity,values).first();
+      ON CONFLICT(sitter_id,day) DO UPDATE SET slots=excluded.slots,capacity=excluded.capacity,reason=?
+      RETURNING day,slots,capacity,reason`).bind(uid,body.date,values,capacity,uid,body.date,capacity,values,reason).first();
     return saved ? reply({accountId:uid,saved:true}) : invalid('已有订单占用该时段，请保留已确认的安排。',reply,409);
   }
   const month=query.get('month') || todayString().slice(0,7);
   if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) throw new Invalid('月份无效。');
   const [days,rows]=await db.batch([
-    db.prepare(`SELECT day AS date,slots,capacity FROM sitter_availability WHERE sitter_id=? AND day BETWEEN ? AND ?`).bind(uid,month+'-01',month+'-31'),
+    db.prepare(`SELECT day AS date,slots,capacity,reason FROM sitter_availability WHERE sitter_id=? AND day BETWEEN ? AND ?`).bind(uid,month+'-01',month+'-31'),
     db.prepare(`SELECT request_id AS id,day AS date,slot,pets,service,area,budget,status,checked_at AS checkedAt
       FROM sitter_visits WHERE sitter_id=? AND day BETWEEN ? AND ? ORDER BY day,
       CASE slot WHEN '上午' THEN 1 WHEN '下午' THEN 2 ELSE 3 END`).bind(uid,month+'-01',month+'-31')
