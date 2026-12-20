@@ -8,7 +8,7 @@ import { adminRoute } from './admin.mjs';
 import { orderRoute, sitterRoute } from './orders.mjs';
 import * as support from './support.mjs';
 import { publicStats } from './public-stats.mjs';
-import { paymentRoute, adminPaymentRoute, wechatNotify } from './payments.mjs';
+import { paymentRoute, adminPaymentRoute, wechatNotify, sweepPayments } from './payments.mjs';
 const COOKIE = '__Host-pudding';
 const TTL = 7 * 24 * 3600;
 const ROUNDS = 100000; // Workers Web Crypto 的 PBKDF2 上限，另使用独立的 Worker Secret。
@@ -255,7 +255,7 @@ async function route(request, env) {
 }
 
 export default {
-  async scheduled(_event,env) { await sweepDispatch(env.DB); },
+  async scheduled(_event,env) { await Promise.all([sweepDispatch(env.DB),sweepPayments(env.DB)]); },
   async fetch(request, env) {
     try { return await route(request, env); }
     catch { return error(strings.unavailable, 503); }

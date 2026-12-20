@@ -1260,6 +1260,9 @@ const memberCenter = (() => {
   function summary(order) {
     const d = order.details;
     const owner = order.isOwner;
+    const paymentLabels={pending:'待支付',paid:'已支付',held:'托管中',released:'已释放',refund_pending:'退款处理中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'已取消'};
+    const payment=order.payment;
+    const paymentPanel=payment ? `<section class="payment-summary" aria-label="订单金额与退款"><div class="payment-summary-head"><strong>支付与退款</strong><span class="member-status status-${esc(payment.status)}">${paymentLabels[payment.status]||esc(payment.status)}</span></div><div class="payment-amounts"><span>订单总额 <b>¥${(Number(payment.amountCents||0)/100).toFixed(2)}</b></span><span>平台服务费 <b>¥${(Number(payment.platformFeeCents||0)/100).toFixed(2)}</b></span><span>服务方预计到账 <b>¥${(Number(payment.payeeCents||0)/100).toFixed(2)}</b></span></div>${(order.refunds||[]).length?`<div class="refund-history">${order.refunds.map(r=>`<div><span>退款 ¥${(Number(r.amountCents||0)/100).toFixed(2)} · ${{pending:'审核中',approved:'已批准',rejected:'已驳回',processed:'已完成',cancelled:'已取消'}[r.status]||r.status}</span><small>${esc(r.reason||'')}</small></div>`).join('')}</div>`:''}</section>` : '';
     return `<div class="order-heading"><a href="#history" class="link-edit">${icon('arrow')}我的订单</a></div>
       <div class="care-summary">${orderIdentity(order,owner)}${orderSchedule(order)}
         <div class="care-foot"><div>总预算 <b>¥${totalBudget(d)}</b></div><span>${visitList(d).length} 次 · 每次 ¥${Number(d.budget)}</span></div>
@@ -1267,6 +1270,7 @@ const memberCenter = (() => {
       ${orderTimeline(order)}
       ${order.dispatch?matchingProgress(order):nextStep(order,owner)}
       ${order.safety?safetyPanel(order):''}
+      ${paymentPanel}
       <dl class="member-details">
         ${order.payment?info('支付状态',({pending:'待支付',paid:'已支付',held:'托管中',released:'已释放托管',refund_pending:'退款审核中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'已取消'})[order.payment.status]||'待确认'):''}
         ${info('宠物主人',owner?'我':order.owner==='宠物主人'?'未设置昵称':order.owner)}

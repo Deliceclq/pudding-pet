@@ -12,6 +12,7 @@ const cents = value => {
 };
 const paymentStates = ['pending','paid','held','released','refund_pending','partially_refunded','refunded','failed','cancelled'];
 const refundStates = ['pending','approved','rejected','processed','cancelled'];
+const PAYMENT_PENDING_TTL = 30 * 60;
 const configured = env => Boolean(env?.WECHAT_PAY_MCH_ID && env?.WECHAT_PAY_API_V3_KEY && env?.WECHAT_PAY_APP_ID &&
   env?.WECHAT_PAY_PRIVATE_KEY && env?.WECHAT_PAY_SERIAL_NO && env?.WECHAT_PAY_NOTIFY_URL && env?.WECHAT_PAY_PLATFORM_PUBLIC_KEY);
 const adapterReady = env => configured(env) && env?.WECHAT_PAY_ADAPTER_ENABLED === 'true';
@@ -67,7 +68,13 @@ export async function wechatNotify(request, db, env) {
       const state=Number(sum?.total||0)>=Number(payment?.amount||0)?'refunded':'partially_refunded';
       await db.prepare(`UPDATE payment_orders SET status=?,status_before_refund=NULL,updated_at=unixepoch() WHERE id=?`).bind(state,refund.paymentId).run();
     } else {
-      await db.prepare(`UPDATE payment_refunds SET provider_refund_status=? WHERE id=?`).bind(data.refund_status,refund.id).run();
+      await db.prepare(`UPDATE payment_refunds SET status=CASE WHEN ? IN ('ABNORMAL','CLOSE') THEN 'cancelled' ELSE status END,
+        provider_refund_status=?,reviewed_at=CASE WHEN ? IN ('ABNORMAL','CLOSE') THEN unixepoch() ELSE reviewed_at END
+        WHERE id=?`).bind(data.refund_status,data.refund_status,data.refund_status,refund.id).run();
+      if (['ABNORMAL','CLOSE'].includes(data.refund_status)) {
+        await db.prepare(`UPDATE payment_orders SET status=COALESCE(status_before_refund,'paid'),status_before_refund=NULL,updated_at=unixepoch()
+          WHERE id=? AND status='refund_pending'`).bind(refund.paymentId).run();
+      }
     }
     return Response.json({code:'SUCCESS',message:'成功'});
   }
@@ -80,6 +87,30 @@ export async function wechatNotify(request, db, env) {
     await db.prepare(`INSERT INTO payment_events(payment_id,kind,body) VALUES(?,?,?)`).bind(row.id,'wechat_paid',transaction).run();
   }
   return Response.json({code:'SUCCESS',message:'成功'});
+}
+
+// An unpaid payment link should not remain actionable forever.  The scheduled
+// sweep only expires entries that are still pending and older than 30 minutes.
+// A later create call can safely issue a fresh payment link for a failed entry.
+export async function sweepPayments(db) {
+  const rows = (await db.prepare(`
+    SELECT id,order_type AS orderType,order_id AS orderId,payer_id AS payerId
+    FROM payment_orders
+    WHERE status='pending' AND created_at<=unixepoch()-?
+    ORDER BY created_at,id LIMIT 200
+  `).bind(PAYMENT_PENDING_TTL).all()).results;
+  if (!rows.length) return;
+  await db.batch(rows.flatMap(row => [
+    db.prepare(`UPDATE payment_orders SET status='failed',note='支付超时，请重新发起支付',updated_at=unixepoch()
+      WHERE id=? AND status='pending'`).bind(row.id),
+    db.prepare(`INSERT INTO member_inbox(account_id,kind,destination,summary)
+      SELECT ?, 'payment_failed', ?, '支付超时，订单仍可重新发起支付'
+      WHERE EXISTS(SELECT 1 FROM payment_orders WHERE id=? AND status='failed')
+        AND NOT EXISTS(
+        SELECT 1 FROM member_inbox WHERE account_id=? AND kind='payment_failed' AND destination=?
+          AND due_at>=unixepoch()-86400
+      )`).bind(row.payerId, '#order/'+row.orderId, row.id, row.payerId, '#order/'+row.orderId)
+  ]));
 }
 async function createWechatH5(env, payment, order, request) {
   const outTradeNo=payment.providerTradeNo || ('PL'+Date.now().toString(36)+String(payment.id));
@@ -129,6 +160,13 @@ async function createPayment(db, uid, body, reply, env, request) {
   if (!order || !order.allowed.includes(order.status)) return invalid('当前订单还不能发起支付。',reply,409);
   const existing=await db.prepare(`SELECT ${paymentSelect} FROM payment_orders p WHERE order_type=? AND order_id=?`).bind(type,id).first();
   if (existing) {
+    if (existing.status==='failed') {
+      await db.prepare(`UPDATE payment_orders SET status='pending',provider_trade_no='',provider_transaction_no='',
+        provider=?,note='重新发起支付',updated_at=unixepoch() WHERE id=? AND status='failed'`)
+        .bind(adapterReady(env)?'wechat':'unconfigured',existing.id).run();
+      existing.status='pending'; existing.provider=adapterReady(env)?'wechat':'unconfigured';
+      existing.providerTradeNo=''; existing.providerTransactionNo=''; existing.note='重新发起支付';
+    }
     if (adapterReady(env) && existing.status==='pending') {
       const h5=await createWechatH5(env,existing,order,request);
       await db.prepare(`UPDATE payment_orders SET provider='wechat',provider_trade_no=?,note='微信支付待付款',updated_at=unixepoch() WHERE id=? AND status='pending'`).bind(h5.outTradeNo,existing.id).run();

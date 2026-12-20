@@ -1533,6 +1533,20 @@ test('整单小费只加一次，支付和完单结算免佣，部分退款后�
   assert.equal(ledger().platform_fee_cents,950);
 });
 
+test('待支付超时自动失效并可重新发起',async t=>{
+  const {db,env,a,b,as,fields}=await orderFixture(t,0);
+  const id=(await as(a,'requests',{...fields,tip:0},201)).request.id;
+  const offer=(await as(b,'offers',{requestId:id},201)).offer;
+  await as(a,'requests/confirm',{requestId:id,offerId:offer.id});
+  const first=(await as(a,'payments/create',{orderType:'care',orderId:id})).payment;
+  db.prepare("UPDATE payment_orders SET created_at=unixepoch()-1900 WHERE id=?").run(first.id);
+  await worker.scheduled({},env);
+  assert.equal(db.prepare('SELECT status FROM payment_orders WHERE id=?').get(first.id).status,'failed');
+  assert.ok((await as(a,'notifications')).items.some(n=>n.kind==='payment_failed'));
+  const retry=(await as(a,'payments/create',{orderType:'care',orderId:id})).payment;
+  assert.equal(retry.status,'pending');
+});
+
 test('联系人隔离、宠物异常双向提醒、钥匙交接不可越权或跳步，取消后删除紧急电话',async t=>{
   const {db,a,b,as,call,id,apply,confirm,detail}=await orderFixture(t);
   const c=await call('register',{username:'安全核查员',password:randomBytes(24).toString('hex')},201);

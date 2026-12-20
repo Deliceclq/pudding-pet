@@ -140,9 +140,9 @@ async function detail(db, uid, query, reply) {
       WHERE request_id=? AND reporter_id=? ORDER BY created_at DESC,id DESC`).bind(id,uid).all()).results; } catch { /* migration may be pending */ }
   let payment=null, refunds=[];
   try {
-    payment=await db.prepare(`SELECT id,order_type AS orderType,order_id AS orderId,status,amount_cents AS amountCents,
-      platform_fee_cents AS platformFeeCents,payee_cents AS payeeCents,provider,created_at AS createdAt,
-      paid_at AS paidAt,held_at AS heldAt,released_at AS releasedAt,note
+      payment=await db.prepare(`SELECT id,order_type AS orderType,order_id AS orderId,status,amount_cents AS amountCents,
+      platform_fee_cents AS platformFeeCents,payee_cents AS payeeCents,provider,provider_trade_no AS providerTradeNo,
+      created_at AS createdAt,paid_at AS paidAt,held_at AS heldAt,released_at AS releasedAt,updated_at AS updatedAt,note
       FROM payment_orders WHERE order_type='care' AND order_id=? AND (payer_id=? OR payee_id=?)`).bind(id,uid,uid).first();
     if (payment) refunds=(await db.prepare(`SELECT id,amount_cents AS amountCents,reason,status,created_at AS createdAt,
       reviewed_at AS reviewedAt,processed_at AS processedAt FROM payment_refunds WHERE payment_id=? ORDER BY id DESC`).bind(payment.id).all()).results;
@@ -554,7 +554,7 @@ const noticeTitles = {
   home_message:'收到新的预约消息', home_rating:'收到新的预约评价', home_review:'家庭发布审核结果', identity:'身份核验进度',
   home_checkin:'房主已确认入住', home_handover:'房主已登记离店，请确认接回', home_stay_update:'收到每日照护记录',
   home_departure:'今天是寄宿离店日，请核对交接安排',home_host_rating:'房主已评价本次寄宿',
-  incident:'安全反馈进度', sitter_review:'喂养师审核结果', report:'举报处理结果', sitter_exit:'喂养师已退出，请重新发布需求', share_review:'公开评价审核结果',
+  incident:'安全反馈进度', sitter_review:'喂养师审核结果', report:'举报处理结果', sitter_exit:'喂养师已退出，请重新发布需求', share_review:'公开评价审核结果', payment_failed:'支付超时，请重新发起支付',
   reschedule_requested:'收到改期申请', reschedule_accepted:'改期已同意', reschedule_rejected:'改期未通过', no_show:'收到未赴约反馈'
 };
 
@@ -619,7 +619,7 @@ async function notifications(db, uid, query, body, reply) {
       (SELECT 1 FROM care_requests r WHERE r.id=care_dispatches.request_id AND json_extract(r.details,'$.date')<date('now','+8 hours'))`).bind(uid),
     db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox n
       WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL AND (?='all' OR ${group}=?)`).bind(uid,category,category),
-      db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due','visit_today','dispatch_nudge','pet_alert','handoff') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
+      db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due','visit_today','dispatch_nudge','pet_alert','handoff','payment_failed') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
         n.due_at AS createdAt,n.read_at AS readAt,r.details
       FROM member_inbox n LEFT JOIN care_notifications c ON c.id=n.care_id LEFT JOIN care_requests r ON r.id=c.request_id
       WHERE n.account_id=? AND n.due_at<=unixepoch() AND (?='all' OR ${group}=?) AND (n.due_at,n.id)<(?,?)
