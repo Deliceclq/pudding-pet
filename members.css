@@ -732,6 +732,11 @@
 .demand-time .icon { color:#4b836b; width:17px; height:17px; }
 .demand-row .demand-note { margin:0; line-height:1.5; }
 .in-board .demand-row .request-actions { grid-row:auto; align-self:end; margin-top:auto; }
+.in-board .demand-budget { display:grid; gap:2px; align-content:start; min-width:102px; color:#155e4b; font-size:20px; font-weight:800; }
+.in-board .demand-budget small { color:#6d8177; font-size:11px; font-weight:500; }
+.in-board .demand-budget span { display:grid; gap:1px; color:#b05c2a; font-size:11px; font-weight:700; white-space:nowrap; }
+.in-board .demand-budget span i { color:#8a938c; font-style:normal; font-weight:500; }
+.in-board .demand-budget span + span { margin-top:1px; }
 .dispatch-card .request-actions .link-edit { margin-right:auto; padding:9px 3px; }
 .dispatch-card .request-actions .member-cta { width:auto; padding-inline:17px; }
 .in-board #board-results { align-items:start; }

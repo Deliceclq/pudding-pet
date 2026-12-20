@@ -147,7 +147,7 @@ async function detail(db, uid, query, reply) {
     if (payment) refunds=(await db.prepare(`SELECT id,amount_cents AS amountCents,reason,status,created_at AS createdAt,
       reviewed_at AS reviewedAt,processed_at AS processedAt FROM payment_refunds WHERE payment_id=? ORDER BY id DESC`).bind(payment.id).all()).results;
   } catch { /* payment migration may not be installed yet */ }
-  const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,checkins,today:todayString(),payment,refunds,
+  const order = { ...cleanRequest(row,offers), isOwner, owner:row.owner,checkins,today:todayString(),payment, paymentStatus:payment?.status || null,refunds,
     sitter:row.sitterId ? (row.sitter || '喂养师') : null,
     messages:after ? messages : messages.reverse(), more:results.length>pageSize,
     records, reviews, reports, events, reschedule, canAddRecord: Boolean(row.sitterId===uid && ['matched','in_progress'].includes(row.status)),
@@ -394,13 +394,16 @@ async function orderCenter(db, uid, reply, query) {
   const [owned, assigned] = await db.batch([
     db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
         (SELECT COUNT(*) FROM care_offers o WHERE o.request_id=r.id AND o.status='pending') AS pendingOffers,
+        (SELECT p.status FROM payment_orders p WHERE p.order_type='care' AND p.order_id=r.id LIMIT 1) AS paymentStatus,
         json_extract(s.details,'$.name') AS sitter, ${reviewColumns}
       FROM care_requests r
       LEFT JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
       LEFT JOIN sitter_applications s ON s.account_id=o.sitter_id
       WHERE r.owner_id=? ORDER BY r.updated_at DESC,r.id LIMIT ? OFFSET ?`).bind(uid,uid,uid,uid,limit+1,offset),
     db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
-        ${ownerName} AS owner, ${reviewColumns}
+        ${ownerName} AS owner,
+        (SELECT p.status FROM payment_orders p WHERE p.order_type='care' AND p.order_id=r.id LIMIT 1) AS paymentStatus,
+        ${reviewColumns}
       FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.sitter_id=? AND o.status='accepted'
       JOIN accounts account ON account.id=r.owner_id
       LEFT JOIN member_profiles p ON p.account_id=r.owner_id
@@ -412,7 +415,7 @@ async function orderCenter(db, uid, reply, query) {
     checkinCount: row.checkinCount, nextVisit: row.nextVisit ? parse(row.nextVisit) : null,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     owner: row.owner || null, sitter: row.sitter || null,
-    pendingOffers: Number(row.pendingOffers || 0), reviewed: Boolean(row.reviewed),
+    pendingOffers: Number(row.pendingOffers || 0), paymentStatus: row.paymentStatus || null, reviewed: Boolean(row.reviewed),
     myReview: decodeReview(row.myReview), receivedReview: decodeReview(row.receivedReview)
   });
   const more = owned.results.length>limit || assigned.results.length>limit;
@@ -643,7 +646,13 @@ function publicDemand(row) {
   const item=cleanRequest(row);
   delete item.details.petId;
   delete item.details.petIds;
-  return {...item,hasOffer:Boolean(row.offerStatus),offerStatus:row.offerStatus||null};
+  const visits=Array.isArray(item.details.visits) && item.details.visits.length ? item.details.visits.length : 1;
+  const base=Number(item.details.budget||0)*visits;
+  const tip=Number(item.details.tip||0);
+  const totalBudget=base+tip;
+  const platformFee=Math.floor(base/10);
+  return {...item,hasOffer:Boolean(row.offerStatus),offerStatus:row.offerStatus||null,
+    visitCount:visits,totalBudget,platformFee,estimatedIncome:totalBudget-platformFee};
 }
 const pruneDispatches=(db,uid)=>db.prepare(`DELETE FROM care_dispatches WHERE sitter_id=? AND state='waiting'
   AND request_id IN (SELECT request_id FROM invalid_dispatches WHERE sitter_id=?)`).bind(uid,uid);
@@ -710,7 +719,7 @@ async function listRequests(db, uid, reply, query) {
   const maxBudget = query.get('maxBudget') || '';
   const sort = query.get('sort') || 'recommended';
   if (serviceFilter && !services.includes(serviceFilter)) throw new Invalid('服务筛选无效。');
-  if (!['recommended','date','budget'].includes(sort)) throw new Invalid('排序方式无效。');
+  if (!['recommended','date','budget','income'].includes(sort)) throw new Invalid('排序方式无效。');
   if (areaFilter.length > 40 || (dateFilter && !validDate(dateFilter))) throw new Invalid('接单筛选条件无效。');
   if (maxBudget && !/^\d+$/.test(maxBudget)) throw new Invalid('请检查预算上限。');
   const budget = maxBudget ? integer(Number(maxBudget),1,9999,'预算上限') : null;
@@ -749,10 +758,15 @@ async function listRequests(db, uid, reply, query) {
         CASE WHEN ?='recommended' THEN (rtrim(trim(json_extract(r.details,'$.area')),'区')=rtrim(?,'区')) ELSE 0 END DESC,
         CASE WHEN ?='recommended' THEN (json_extract(r.details,'$.budget')>=CASE json_extract(r.details,'$.service') WHEN 'cat' THEN ? ELSE ? END) ELSE 0 END DESC,
         CASE WHEN ?='budget' THEN CAST(json_extract(r.details,'$.budget') AS INTEGER) END DESC,
+        CASE WHEN ?='income' THEN (
+          CAST(json_extract(r.details,'$.budget') AS INTEGER)*COALESCE(json_array_length(r.details,'$.visits'),1)
+          +COALESCE(json_extract(r.details,'$.tip'),0)
+          -CAST(CAST(json_extract(r.details,'$.budget') AS INTEGER)*COALESCE(json_array_length(r.details,'$.visits'),1)/10 AS INTEGER)
+        ) END DESC,
         CASE WHEN ? IN ('date','recommended') THEN json_extract(r.details,'$.date') END,
         r.created_at DESC,r.id LIMIT ? OFFSET ?`).bind(
       uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,
-      dateFilter,dateFilter,budget,budget,sort,sitter.area,sort,sitter.catPrice||0,sitter.dogPrice||0,sort,sort,board?pageSize:100,offset).all();
+      dateFilter,dateFilter,budget,budget,sort,sitter.area,sort,sitter.catPrice||0,sitter.dogPrice||0,sort,sort,sort,board?pageSize:100,offset).all();
     matches = open.results[0]?.matches || 0;
     const availability = open.results.length ? await availabilityMap(db,uid) : new Map();
     for (const row of open.results) {

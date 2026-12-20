@@ -276,6 +276,7 @@ const memberCenter = (() => {
   }
 
   const requestStates = {open:'待接单',matched:'待服务',in_progress:'服务中',completed:'已完成',cancelled:'已取消'};
+  const paymentStateLabels = {pending:'待支付',paid:'已支付',held:'托管中',released:'已释放',refund_pending:'退款处理中',partially_refunded:'部分退款',refunded:'已退款',failed:'支付失败',cancelled:'支付已取消'};
   const offerStates = {pending:'待确认',accepted:'已确认',rejected:'未选中',withdrawn:'已撤回'};
   const serviceName = {cat:'上门喂猫',dog:'上门遛狗'};
   const slotName = {上午:'上午',下午:'下午',晚上:'晚上'};
@@ -366,7 +367,7 @@ const memberCenter = (() => {
     return `<article class="demand-row ${sent?'dispatch-card':''}" data-demand="${esc(row.id)}">
       <img src="./images/order-${d.service==='dog'?'dog':'cat'}.svg" alt="">
       <div class="demand-detail"><h3>${esc(d.petName)}</h3><small>${serviceName[d.service]} · ${esc(d.city)} ${esc(d.area)}</small></div>
-      <div class="demand-budget"><small>整单预算</small>¥${totalBudget(d)}</div>
+      <div class="demand-budget"><small>整单预算</small><b>¥${Number(row.totalBudget ?? totalBudget(d))}</b>${row.estimatedIncome!=null?`<span>预计到账 ¥${Number(row.estimatedIncome)}<i>服务费 ¥${Number(row.platformFee||0)}</i></span>`:''}</div>
       ${extras(d)}
       <div class="demand-time">${icon('calendar')}<strong>${planLabel(d)}</strong>${d.visits?.length>1?`<span>¥${d.budget}/次</span>`:''}</div>
       ${planDetails(d)}
@@ -585,7 +586,7 @@ const memberCenter = (() => {
         <label>服务日期<input data-board-filter="date" name="date" type="date" min="${requestDate()}" max="${requestDate(90)}" value="${esc(f.date)}"></label>
         <label>区域<input data-board-filter="area" name="area" maxlength="40" placeholder="区县或商圈" value="${esc(f.area)}"></label>
         <label>每次预算上限（元）<input data-board-filter="maxBudget" name="maxBudget" type="number" inputmode="numeric" min="1" max="9999" placeholder="不限" value="${esc(f.maxBudget)}"></label>
-        <label>排序<select data-board-filter="sort" name="sort"><option value="recommended" ${(!f.sort||f.sort==='recommended')?'selected':''}>推荐优先</option><option value="date" ${f.sort==='date'?'selected':''}>日期优先</option><option value="budget" ${f.sort==='budget'?'selected':''}>预算优先</option></select></label>
+        <label>排序<select data-board-filter="sort" name="sort"><option value="recommended" ${(!f.sort||f.sort==='recommended')?'selected':''}>推荐优先</option><option value="date" ${f.sort==='date'?'selected':''}>日期优先</option><option value="budget" ${f.sort==='budget'?'selected':''}>预算优先</option><option value="income" ${f.sort==='income'?'selected':''}>预计到账优先</option></select></label>
         <button type="submit" class="member-cta" data-action="apply-board-filter">筛选</button>
       </form></details>
       <p class="board-filter-status" id="board-filter-status" role="status">${boardStatus(board)}</p>
@@ -643,6 +644,7 @@ const memberCenter = (() => {
     const d=row.details, pet=owner && d.petId && data.pets?.find(p=>p.id===d.petId);
     const face=pet?.photo || './images/order-'+((d.petSpecies||d.service)==='dog'?'dog':'cat')+'.svg';
     const state=needsRating(row) && row.canReview!==false ? '待评价' :
+      row.paymentStatus && ['pending','failed','refund_pending'].includes(row.paymentStatus) ? paymentStateLabels[row.paymentStatus] :
       row.status==='open' && owner && (row.pendingOffers||row.offers?.length) ? '待选人' : requestStates[row.status];
     return `<div class="care-identity">
       <img class="care-face" src="${esc(face)}" alt="">
@@ -668,7 +670,7 @@ const memberCenter = (() => {
     const label=owner?'喂养师':'宠物主人';
     const action=needsRating(row)?'去评价':row.status==='open' && row.pendingOffers?`查看申请 (${row.pendingOffers})`:
       activeOrder(row)?(done && owner?'核对服务':owner?'查看安排':done?'查看记录':'服务详情'):'订单详情';
-    const nextAction=needsRating(row)?'去评价':row.status==='open'?(owner?(row.pendingOffers?'查看申请':'查看匹配'):'申请接单'):row.status==='matched'?(owner?'查看沟通':'开始服务'):row.status==='in_progress'?(owner?'查看打卡':'去打卡'):'';
+    const nextAction=needsRating(row)?'去评价':row.paymentStatus==='failed'?'重新支付':row.paymentStatus==='pending'?'去支付':row.paymentStatus==='refund_pending'?'查看退款':row.status==='open'?(owner?(row.pendingOffers?'查看申请':'查看匹配'):'申请接单'):row.status==='matched'?(owner?'查看沟通':'开始服务'):row.status==='in_progress'?(owner?'查看打卡':'去打卡'):'';
     return `<article class="order-center-row">
       ${orderIdentity(row,owner)}
       <div class="care-content">${orderSchedule(row)}
