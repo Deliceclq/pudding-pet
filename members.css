@@ -88,6 +88,22 @@
 .earnings-grid span { display:block; color:var(--muted); font-size:12px; margin-top:5px; }
 .coupon-page { display:grid; gap:14px; }
 .coupon-card { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px; border:1px solid #f0d9a5; border-radius:16px; background:linear-gradient(110deg,#fffaf0,#fff); }
+.coupon-card.coupon-card { color:inherit; }
+.coupon-card.coupon-card:hover { transform:translateY(-2px); box-shadow:0 8px 18px #a8782718; }
+.coupon-card.is-used { opacity:.62; }
+.coupon-use { flex:none; }
+.member-more-fold { margin-top:14px; border:1px solid var(--line); border-radius:22px; background:#f8fcfa; overflow:hidden; }
+.member-more-fold > summary { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 22px; cursor:pointer; list-style:none; color:var(--dark); }
+.member-more-fold > summary::-webkit-details-marker { display:none; }
+.member-more-fold > summary::after { content:'＋'; color:var(--teal); font-size:20px; }
+.member-more-fold[open] > summary::after { content:'－'; }
+.member-more-fold > summary span { display:grid; gap:3px; }
+.member-more-fold > summary strong { font-size:16px; }
+.member-more-fold > summary small { color:var(--muted); font-size:12px; }
+.member-more-fold > summary b { display:none; }
+.member-more-content { display:grid; gap:14px; padding:0 14px 14px; }
+.member-more-content .member-box { box-shadow:none; }
+@media(max-width:550px) { .member-more-fold > summary { padding:15px 16px; } .member-more-content { padding:0 8px 8px; } }
 .coupon-card > div { display:grid; gap:5px; }
 .coupon-card strong { color:#70451f; }
 .coupon-card b { color:#d56c2e; font-size:24px; }

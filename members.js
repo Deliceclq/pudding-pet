@@ -148,10 +148,11 @@ const memberCenter = (() => {
     const earningsBlock = `<section class="member-box earnings-card earnings-top">
       ${title('服务收益统计', showIncome ? '<span class="member-status">收益优先查看</span>' : '<span class="member-status">待开启</span>')}
       ${showIncome ? earningsSummary(earnings) : '<p>成为审核通过的喂养师后，这里会显示累计收益、可提现余额和结算记录。</p><a href="#sitter" class="member-cta">申请成为喂养师 '+icon('arrow')+'</a>'}
-      <a class="link-edit" href="#coupons">优惠券中心 · 领取首单优惠 ${icon('arrow')}</a>
     </section>`;
     return `${earningsBlock}
-    ${couponOverview(data.coupons)}
+    <details class="member-more-fold">
+      <summary><span><strong>更多个人功能</strong><small>资料、宠物、喂养师申请、家庭服务与客服</small></span><b>展开</b></summary>
+      <div class="member-more-content">
     <section class="member-box profile-box">
       <details class="profile-fold">
         <summary><span><strong>个人资料</strong><small>${esc(p.nickname || user.username)} · ${esc(p.city || '常住城市未填写')}</small></span>${editButton('profile','编辑资料')}</summary>
@@ -203,7 +204,9 @@ const memberCenter = (() => {
     <section class="member-box account-foot">
       <button data-action="favorites">${icon('heart')}我的收藏 ${favorites.size} ${icon('arrow')}</button>
       <p>收藏仅保存在当前浏览器。登录有效期至 ${date(user.expiresAt)}。</p>
-    </section>`;
+    </section>
+      </div>
+    </details>`;
   }
 
   function petList() {
@@ -986,23 +989,19 @@ const memberCenter = (() => {
       else toast(result.message || '支付渠道暂未配置');
     }).catch(error=>toast(error.message));
   }
-  function couponPage() {
-    const rows=(data.coupons?.items||[]).map(c=>`<article class="coupon-card ${c.claimed?'claimed':''}"><div><strong>${esc(c.title)}</strong><b>${esc(c.label)}</b><small>${c.minAmountCents?'满 ¥'+(c.minAmountCents/100).toFixed(2)+' 可用':'订单通用'}${c.endsAt?' · '+new Date(c.endsAt*1000).toLocaleDateString('zh-CN')+' 前':''}</small></div>${c.redeemed?'<span class="member-status">已使用</span>':c.claimed?'<span class="member-status">已领取</span>':`<button class="member-cta" data-action="claim-coupon" data-coupon="${c.id}">立即领取</button>`}</article>`).join('');
-    return `<section class="member-box coupon-page">${title('优惠券中心','<a href="#me" class="link-edit">返回个人中心</a>')}<div class="coupon-welcome"><strong>新用户注册即送 3 张优惠券</strong><span>上门照护、节假日照护和家庭寄宿/猫咖各有一张，支付时按订单类型选择使用。</span></div><p class="auth-hint">优惠券只在支付订单时抵扣，未使用不会自动扣款。每张优惠券仅限使用一次，具体门槛以卡片显示为准。</p>${rows||'<p class="member-empty-text">暂时没有可领取的优惠券。</p>'}</section>`;
-  }
   function couponScene(c) {
     if (c.code === 'HOME_EXPERIENCE_9' || /寄宿|猫咖/.test(c.title || '')) return { href:'./homes.html#stay', label:'去选家庭寄宿 / 猫咖' };
     if (c.code === 'HOLIDAY_CARE_20' || /节假日/.test(c.title || '')) return { href:'#new-request', label:'发布节假日照护' };
     return { href:'#new-request', label:'发布上门照护' };
   }
-  function couponOverview(coupons) {
-    const items = (coupons?.items || []).filter(c => c.claimed);
-    const cards = items.slice(0,3).map(c => {
-      const scene = couponScene(c);
-      const content = `<span class="coupon-mini-value">${esc(c.label)}</span><span class="coupon-mini-copy"><strong>${esc(c.title)}</strong><small>${c.minAmountCents ? '满 ¥'+(c.minAmountCents/100).toFixed(2)+' 可用' : '订单通用'} · ${c.redeemed ? '已使用' : scene.label}</small></span><span class="coupon-mini-arrow">${c.redeemed ? '✓' : '→'}</span>`;
-      return c.redeemed ? `<div class="coupon-mini-card is-used">${content}</div>` : `<a class="coupon-mini-card" href="${scene.href}">${content}</a>`;
+  function couponPage() {
+    const rows=(data.coupons?.items||[]).map(c=>{
+      const scene=couponScene(c), detail=`<div><strong>${esc(c.title)}</strong><b>${esc(c.label)}</b><small>${c.minAmountCents?'满 ¥'+(c.minAmountCents/100).toFixed(2)+' 可用':'订单通用'}${c.endsAt?' · '+new Date(c.endsAt*1000).toLocaleDateString('zh-CN')+' 前':''}</small></div>`;
+      if (c.redeemed) return `<article class="coupon-card claimed is-used">${detail}<span class="member-status">已使用</span></article>`;
+      if (c.claimed) return `<a class="coupon-card claimed" href="${scene.href}">${detail}<span class="member-cta coupon-use">${scene.label} →</span></a>`;
+      return `<article class="coupon-card">${detail}<button class="member-cta" data-action="claim-coupon" data-coupon="${c.id}">立即领取</button></article>`;
     }).join('');
-    return `<section class="member-box coupon-overview">${title('我的优惠券','<a href="#coupons">查看全部 '+icon('arrow')+'</a>')}${cards || '<p class="member-empty-text">暂时没有已领取的优惠券，去优惠券中心看看吧。</p>'}${items.length > 3 ? `<a class="link-edit coupon-more" href="#coupons">还有 ${items.length-3} 张优惠券 →</a>` : ''}</section>`;
+    return `<section class="member-box coupon-page">${title('优惠券中心','<a href="#me" class="link-edit">返回个人中心</a>')}<div class="coupon-welcome"><strong>新用户注册即送 3 张优惠券</strong><span>上门照护、节假日照护和家庭寄宿/猫咖各有一张，支付时按订单类型选择使用。</span></div><p class="auth-hint">优惠券只在支付订单时抵扣，未使用不会自动扣款。每张优惠券仅限使用一次，具体门槛以卡片显示为准。</p>${rows||'<p class="member-empty-text">暂时没有可领取的优惠券。</p>'}</section>`;
   }
   function refundOrder() {
     const payment=data.order?.payment;
@@ -1757,7 +1756,7 @@ const memberCenter = (() => {
       const consult = inquiryRoute();
       const support = supportRoute();
       if (boardFilters.date && boardFilters.date < requestDate()) delete boardFilters.date;
-      const [model,extra,center,earnings,credit,coupons] = await Promise.all([
+      const [model,extra,center,earnings,credit] = await Promise.all([
         page==='#orders' || consult || support ? {pets:[]} : request('me'),
         consult ? request('inquiries?'+new URLSearchParams(consult)) : support ? request('support-detail?id='+support.id) :
           id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
@@ -1765,12 +1764,10 @@ const memberCenter = (() => {
           page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : page==='#referral' ? request('referral') : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
           page==='#earnings' ? request('earnings') : page==='#coupons' ? request('coupons') : page==='#me' ? request('earnings').catch(() => null) : null,
-        page==='#me' ? request('credit').catch(() => null) : null,
-        page==='#me' ? request('coupons').catch(() => null) : null
+        page==='#me' ? request('credit').catch(() => null) : null
       ]);
       model.earnings = earnings;
       model.credit = credit;
-      model.coupons = coupons;
       if (page==='#me') model.supportTickets = (await fetch('/api/support',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))?.items || [];
       model.orderCenter = center;
       if (id) {
