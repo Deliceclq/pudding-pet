@@ -552,7 +552,7 @@ const noticeTitles = {
   support_reply:'客服已回复你的工单',
   visit_due:'服务提醒 · 请提前核对安排',visit_today:'今天有上门服务',visit_overdue:'有上门服务逾期未打卡',visit_done:'喂养师已打卡，查看照护报告',
   dispatch_nudge:'还没有喂养师申请',handoff:'钥匙交接进度',pet_alert:'宠物异常提醒',
-  dispatch:'自动派单 · 有适合你的新需求', invite:'宠物主人邀请你接单', visit_overdue:'服务已逾期，请完成打卡或联系对方',
+  dispatch:'自动派单 · 有适合你的新需求', invite:'宠物主人邀请你接单',
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
   in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息',
   record:'收到新的服务记录', review:'收到新的订单评价', reservation:'收到新预约', booking_confirmed:'预约已确认',
