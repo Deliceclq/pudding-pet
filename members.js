@@ -151,6 +151,7 @@ const memberCenter = (() => {
       <a class="link-edit" href="#coupons">优惠券中心 · 领取首单优惠 ${icon('arrow')}</a>
     </section>`;
     return `${earningsBlock}
+    ${couponOverview(data.coupons)}
     <section class="member-box profile-box">
       <details class="profile-fold">
         <summary><span><strong>个人资料</strong><small>${esc(p.nickname || user.username)} · ${esc(p.city || '常住城市未填写')}</small></span>${editButton('profile','编辑资料')}</summary>
@@ -989,6 +990,20 @@ const memberCenter = (() => {
     const rows=(data.coupons?.items||[]).map(c=>`<article class="coupon-card ${c.claimed?'claimed':''}"><div><strong>${esc(c.title)}</strong><b>${esc(c.label)}</b><small>${c.minAmountCents?'满 ¥'+(c.minAmountCents/100).toFixed(2)+' 可用':'订单通用'}${c.endsAt?' · '+new Date(c.endsAt*1000).toLocaleDateString('zh-CN')+' 前':''}</small></div>${c.redeemed?'<span class="member-status">已使用</span>':c.claimed?'<span class="member-status">已领取</span>':`<button class="member-cta" data-action="claim-coupon" data-coupon="${c.id}">立即领取</button>`}</article>`).join('');
     return `<section class="member-box coupon-page">${title('优惠券中心','<a href="#me" class="link-edit">返回个人中心</a>')}<div class="coupon-welcome"><strong>新用户注册即送 3 张优惠券</strong><span>上门照护、节假日照护和家庭寄宿/猫咖各有一张，支付时按订单类型选择使用。</span></div><p class="auth-hint">优惠券只在支付订单时抵扣，未使用不会自动扣款。每张优惠券仅限使用一次，具体门槛以卡片显示为准。</p>${rows||'<p class="member-empty-text">暂时没有可领取的优惠券。</p>'}</section>`;
   }
+  function couponScene(c) {
+    if (c.code === 'HOME_EXPERIENCE_9' || /寄宿|猫咖/.test(c.title || '')) return { href:'./homes.html#stay', label:'去选家庭寄宿 / 猫咖' };
+    if (c.code === 'HOLIDAY_CARE_20' || /节假日/.test(c.title || '')) return { href:'#new-request', label:'发布节假日照护' };
+    return { href:'#new-request', label:'发布上门照护' };
+  }
+  function couponOverview(coupons) {
+    const items = (coupons?.items || []).filter(c => c.claimed);
+    const cards = items.slice(0,3).map(c => {
+      const scene = couponScene(c);
+      const content = `<span class="coupon-mini-value">${esc(c.label)}</span><span class="coupon-mini-copy"><strong>${esc(c.title)}</strong><small>${c.minAmountCents ? '满 ¥'+(c.minAmountCents/100).toFixed(2)+' 可用' : '订单通用'} · ${c.redeemed ? '已使用' : scene.label}</small></span><span class="coupon-mini-arrow">${c.redeemed ? '✓' : '→'}</span>`;
+      return c.redeemed ? `<div class="coupon-mini-card is-used">${content}</div>` : `<a class="coupon-mini-card" href="${scene.href}">${content}</a>`;
+    }).join('');
+    return `<section class="member-box coupon-overview">${title('我的优惠券','<a href="#coupons">查看全部 '+icon('arrow')+'</a>')}${cards || '<p class="member-empty-text">暂时没有已领取的优惠券，去优惠券中心看看吧。</p>'}${items.length > 3 ? `<a class="link-edit coupon-more" href="#coupons">还有 ${items.length-3} 张优惠券 →</a>` : ''}</section>`;
+  }
   function refundOrder() {
     const payment=data.order?.payment;
     if (!payment) return toast('请先完成支付');
@@ -1742,7 +1757,7 @@ const memberCenter = (() => {
       const consult = inquiryRoute();
       const support = supportRoute();
       if (boardFilters.date && boardFilters.date < requestDate()) delete boardFilters.date;
-      const [model,extra,center,earnings,credit] = await Promise.all([
+      const [model,extra,center,earnings,credit,coupons] = await Promise.all([
         page==='#orders' || consult || support ? {pets:[]} : request('me'),
         consult ? request('inquiries?'+new URLSearchParams(consult)) : support ? request('support-detail?id='+support.id) :
           id ? request('request-detail?id='+id) : page==='#orders' ? request(boardPath(boardFilters)) :
@@ -1750,10 +1765,12 @@ const memberCenter = (() => {
           page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : page==='#referral' ? request('referral') : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
           page==='#earnings' ? request('earnings') : page==='#coupons' ? request('coupons') : page==='#me' ? request('earnings').catch(() => null) : null,
-        page==='#me' ? request('credit').catch(() => null) : null
+        page==='#me' ? request('credit').catch(() => null) : null,
+        page==='#me' ? request('coupons').catch(() => null) : null
       ]);
       model.earnings = earnings;
       model.credit = credit;
+      model.coupons = coupons;
       if (page==='#me') model.supportTickets = (await fetch('/api/support',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))?.items || [];
       model.orderCenter = center;
       if (id) {

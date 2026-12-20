@@ -202,6 +202,19 @@
 .coupon-welcome { display:grid; gap:4px; margin:12px 0 14px; padding:13px 15px; border:1px solid #f1d8a4; border-radius:14px; background:linear-gradient(120deg,#fff6df,#f4fbef); color:#704b21; }
 .coupon-welcome strong { font-size:15px; }
 .coupon-welcome span { color:#856b48; font-size:12px; line-height:1.6; }
+.coupon-overview { background:linear-gradient(135deg,#fffdf7,#fff8e9); border-color:#f1e2bd; }
+.coupon-overview .member-title { margin-bottom:12px; }
+.coupon-mini-card { display:flex; align-items:center; gap:12px; padding:12px 14px; margin-top:9px; border:1px solid #f0d9a5; border-radius:14px; background:#fff; color:#70451f; transition:transform .2s ease,box-shadow .2s ease; }
+.coupon-mini-card:hover { transform:translateY(-2px); box-shadow:0 8px 18px #a8782718; }
+.coupon-mini-value { flex:none; min-width:64px; color:#d56c2e; font-size:22px; font-weight:900; }
+.coupon-mini-copy { display:grid; gap:3px; min-width:0; flex:1; }
+.coupon-mini-copy strong { overflow:hidden; color:#70451f; font-size:14px; text-overflow:ellipsis; white-space:nowrap; }
+.coupon-mini-copy small { overflow:hidden; color:#8a745d; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.coupon-mini-arrow { color:#b86a2f; font-size:20px; font-weight:700; }
+.coupon-mini-card.is-used { opacity:.62; background:#fafaf8; }
+.coupon-mini-card.is-used .coupon-mini-value,.coupon-mini-card.is-used .coupon-mini-arrow { color:#82918a; }
+.coupon-more { display:block; margin-top:12px; }
+@media(max-width:550px) { .coupon-mini-card { gap:8px; padding:10px 11px; } .coupon-mini-value { min-width:54px; font-size:19px; } .coupon-mini-copy strong { font-size:13px; } .coupon-mini-copy small { font-size:11px; } }
 .support-history > .member-title { margin-bottom:0; }
 .support-ticket-mini { display:grid; gap:4px; padding:11px 13px; border:1px solid var(--line); border-radius:12px; background:#fbfdf9; }
 .support-ticket-mini span { display:flex; justify-content:space-between; gap:10px; }
