@@ -27,7 +27,7 @@ export async function createTicket(db, body, reply, accountId = null) {
     // Keep the original ticket fields for backwards compatibility and also
     // record the first message in the conversation thread.
     if (accountId && row?.id) {
-      await db.prepare(`INSERT INTO support_messages(ticket_id,author_account_id,role,body)
+      await db.prepare(`INSERT INTO support_messages(ticket_id,sender_id,sender_role,body)
         VALUES(?,?,?,?)`).bind(row.id, accountId, 'user', message).run();
     }
     return reply({ticket:row}, 201);
@@ -60,7 +60,7 @@ export async function ticketDetail(db, accountId, value, reply) {
   if (!ticket) return invalid('工单不存在或无权查看。', reply, 404);
   let messages = [];
   try {
-    const result = await db.prepare(`SELECT id,role,body,created_at AS createdAt
+    const result = await db.prepare(`SELECT id,sender_role AS role,body,created_at AS createdAt
       FROM support_messages WHERE ticket_id=? ORDER BY id`).bind(id).all();
     messages = result.results || [];
   } catch {
@@ -83,7 +83,7 @@ export async function addTicketMessage(db, accountId, body, reply) {
       WHERE id=? AND account_id=?`).bind(id, accountId).first();
     if (!ticket) return invalid('工单不存在或无权操作。', reply, 404);
     if (ticket.status === 'resolved') return invalid('这条工单已经解决，请重新联系客服。', reply, 409);
-    await db.prepare(`INSERT INTO support_messages(ticket_id,author_account_id,role,body)
+    await db.prepare(`INSERT INTO support_messages(ticket_id,sender_id,sender_role,body)
       VALUES(?,?,?,?)`).bind(id, accountId, 'user', message).run();
     const updated = await db.prepare(`UPDATE support_tickets SET status='handling',updated_at=unixepoch()
       WHERE id=? AND account_id=? RETURNING id,status,updated_at AS updatedAt`).bind(id, accountId).first();
@@ -108,7 +108,7 @@ export async function adminSupport(url, db, user, body, reply) {
       WHERE id=? RETURNING id,status,admin_reply AS reply,updated_at AS updatedAt`).bind(
         status,response,response,user.id,id).first();
       if (row && response) {
-        await db.prepare(`INSERT INTO support_messages(ticket_id,author_account_id,role,body)
+        await db.prepare(`INSERT INTO support_messages(ticket_id,sender_id,sender_role,body)
           VALUES(?,?,?,?)`).bind(id, user.id, 'admin', response).run();
       }
       return row ? reply({accountId:user.id,ticket:row}) : invalid('工单不存在或已变化，请刷新后重试。', reply, 409);
