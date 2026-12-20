@@ -222,7 +222,7 @@ const memberCenter = (() => {
     const nav = [
       ['#me','person','个人中心'],['#earnings','bag','服务收益'],['#pets','paw','我的宠物'],
       ['#requests','calendar','照护需求'],['#history','bag','我的订单'],['#calendar','calendar','接单日历'],
-      ['#notifications','bell','消息中心'],['#chat','bubble','聊天'],['#coupons','bag','我的优惠券'],
+      ['#notifications','bell','消息中心'],['#coupons','bag','我的优惠券'],
       ['#referral','heart','推荐官'],['#disputes','shield','售后与纠纷'],['./homes.html#mine','calendar','家庭预约'],
       ['#sitter','bag','喂养师申请']
     ];
