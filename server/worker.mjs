@@ -1,6 +1,6 @@
 import { publicReviews, shareReview, moderateShare } from './public-reviews.mjs';
 // Cloudflare Workers + D1. 只接受同源请求，不向网页脚本返回会话令牌。
-import { sweepDispatch } from './dispatch.mjs';
+import { sweepDispatch, sweepOverdueCheckins } from './dispatch.mjs';
 import { safetyRoute } from './safety.mjs';
 import { directory, homeCover, homeRoute } from './homes.mjs';
 import { memberRoute } from './members.mjs';
@@ -255,7 +255,7 @@ async function route(request, env) {
 }
 
 export default {
-  async scheduled(_event,env) { await Promise.all([sweepDispatch(env.DB),sweepPayments(env.DB)]); },
+  async scheduled(_event,env) { await Promise.all([sweepDispatch(env.DB),sweepPayments(env.DB),sweepOverdueCheckins(env.DB)]); },
   async fetch(request, env) {
     try { return await route(request, env); }
     catch { return error(strings.unavailable, 503); }

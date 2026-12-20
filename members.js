@@ -634,6 +634,7 @@ const memberCenter = (() => {
     return `<div class="order-review"><strong>${label}</strong>
       <span aria-label="${review.rating} 星">${'★'.repeat(review.rating)}${'☆'.repeat(5-review.rating)}</span>
       ${review.tags?.length ? `<p>${review.tags.map(esc).join(' · ')}</p>` : ''}
+      ${review.ratingDetail ? `<div class="review-dimensions">${Object.entries(review.ratingDetail).map(([key,value])=>`<span>${esc(key)} <b>${Number(value)}★</b></span>`).join('')}</div>` : ''}
       ${review.body ? `<p>${esc(review.body)}</p>` : ''}</div>`;
   }
 
@@ -1370,7 +1371,8 @@ const memberCenter = (() => {
     const tags = ['认真负责','沟通顺畅','按时到达','照护细致','宠物友好','信息完整','配合顺畅'];
     const form = order.canReview ? `<form id="review-form" class="review-form">
       <h3>评价${esc(order.revieweeRole || '本次服务')}</h3>
-      <fieldset><legend>服务评分</legend><div class="rating-pick">${[1,2,3,4,5].map(n=>`<label><input type="radio" name="rating" value="${n}" ${n===5?'checked':''}><span>${n} 星</span></label>`).join('')}</div></fieldset>
+      <fieldset><legend>总体评分</legend><div class="rating-pick">${[1,2,3,4,5].map(n=>`<label><input type="radio" name="rating" value="${n}" ${n===5?'checked':''}><span>${n} 星</span></label>`).join('')}</div></fieldset>
+      <fieldset><legend>分项评分</legend><div class="dimension-pick">${['守时','沟通','照护','宠物友好'].map(key=>`<label>${key}<select name="dimension-${key}">${[5,4,3,2,1].map(n=>`<option value="${n}"${n===5?' selected':''}>${n} 星</option>`).join('')}</select></label>`).join('')}</div></fieldset>
       <fieldset><legend>选择标签（最多 3 个）</legend><div class="tag-pick">${tags.map(tag=>`<label><input type="checkbox" name="tags" value="${esc(tag)}"><span>${esc(tag)}</span></label>`).join('')}</div></fieldset>
       <textarea name="body" maxlength="500" rows="3" placeholder="文字默认不公开，可在提交后申请匿名展示"></textarea>
       <button class="member-cta" type="submit">提交评价</button><p id="review-error" role="alert"></p>
@@ -1591,7 +1593,7 @@ const memberCenter = (() => {
     }
     const review = $('#review-form');
     if (review && !review.onsubmit) review.onsubmit = async event => { event.preventDefault(); const button=review.querySelector('[type=submit]'), alert=$('#review-error'); button.disabled=true; alert.textContent='';
-      const fields=new FormData(review); try { await request('reviews',{requestId:order.id,rating:Number(fields.get('rating')),tags:fields.getAll('tags'),body:fields.get('body')||''}); await refreshOrder('manual'); } catch(error) { alert.textContent=error.message; } finally { button.disabled=false; }
+      const fields=new FormData(review); try { const dimensions=Object.fromEntries(['守时','沟通','照护','宠物友好'].map(key=>[key,Number(fields.get('dimension-'+key))])); await request('reviews',{requestId:order.id,rating:Number(fields.get('rating')),dimensions,tags:fields.getAll('tags'),body:fields.get('body')||''}); await refreshOrder('manual'); } catch(error) { alert.textContent=error.message; } finally { button.disabled=false; }
     };
   }
   async function refreshOrder(mode) {

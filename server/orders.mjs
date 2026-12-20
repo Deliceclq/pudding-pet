@@ -114,11 +114,11 @@ async function detail(db, uid, query, reply) {
   const records = (await db.prepare(`SELECT id,body,photo,created_at AS createdAt,author_id AS authorId
     FROM care_service_records WHERE request_id=? ORDER BY id ASC LIMIT 100`).bind(id).all()).results
     .map(({authorId,...record}) => ({...record,own:authorId===uid,author:authorId===row.ownerId?'主人':'喂养师'}));
-  const reviews = (await db.prepare(`SELECT id,rating,tags,body,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId,
+  const reviews = (await db.prepare(`SELECT id,rating,tags,body,rating_detail AS ratingDetail,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId,
     CASE WHEN reviewer_id=? THEN (SELECT status FROM review_shares WHERE care_id=care_reviews.id) END AS shareStatus,
     CASE WHEN reviewer_id=? THEN (SELECT reason FROM review_shares WHERE care_id=care_reviews.id) END AS shareReason
     FROM care_reviews WHERE request_id=? AND hidden_at IS NULL ORDER BY id ASC`).bind(uid,uid,id).all()).results
-    .map(({reviewerId,revieweeId,tags,...review}) => ({...review,tags:parse(tags),own:reviewerId===uid,role:reviewerId===row.ownerId?'主人':'喂养师',revieweeRole:revieweeId===row.ownerId?'主人':'喂养师'}));
+    .map(({reviewerId,revieweeId,tags,ratingDetail,...review}) => ({...review,tags:parse(tags),ratingDetail:parse(ratingDetail),own:reviewerId===uid,role:reviewerId===row.ownerId?'主人':'喂养师',revieweeRole:revieweeId===row.ownerId?'主人':'喂养师'}));
   const participant = uid===row.ownerId || uid===row.sitterId;
   const events = (await db.prepare(`SELECT e.id,e.kind,e.body,e.created_at AS createdAt,e.actor_id AS actorId,
       CASE WHEN e.actor_id=? THEN 1 ELSE 0 END AS own
@@ -278,29 +278,32 @@ async function addRecord(db, uid, body, reply) {
 }
 
 const reviewTags = ['认真负责','沟通顺畅','按时到达','照护细致','宠物友好','信息完整','配合顺畅'];
+const reviewDimensions = ['守时','沟通','照护','宠物友好'];
 async function addReview(db, uid, body, reply) {
   const id = uuid(body.requestId, '订单编号');
   const rating = integer(body.rating,1,5,'评分');
   const tags = Array.isArray(body.tags) ? [...new Set(body.tags)] : [];
   if (tags.length > 3 || tags.some(tag => !reviewTags.includes(tag))) throw new Invalid('请检查评价标签。');
+  const dimensions = body.dimensions && typeof body.dimensions === 'object' && !Array.isArray(body.dimensions) ? body.dimensions : {};
+  const detail = Object.fromEntries(reviewDimensions.map(key => [key, integer(Number(dimensions[key] ?? rating),1,5,'分项评分')]));
   const message = text(body.body,500,'评价内容');
   checkPrivacy(message);
   const existing = await db.prepare('SELECT 1 FROM care_reviews WHERE request_id=? AND reviewer_id=?').bind(id,uid).first();
   if (existing) return invalid('你已经评价过这个订单。',reply,409);
   let result;
   try {
-    result = await db.prepare(`INSERT INTO care_reviews(request_id,reviewer_id,reviewee_id,rating,tags,body)
-      SELECT r.id,?,CASE WHEN r.owner_id=? THEN o.sitter_id ELSE r.owner_id END,?,?,?
+    result = await db.prepare(`INSERT INTO care_reviews(request_id,reviewer_id,reviewee_id,rating,tags,body,rating_detail)
+      SELECT r.id,?,CASE WHEN r.owner_id=? THEN o.sitter_id ELSE r.owner_id END,?,?,?,?
       FROM care_requests r JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
       WHERE r.id=? AND r.status='completed' AND (r.owner_id=? OR o.sitter_id=?)
-      RETURNING id,rating,tags,body,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId`).bind(uid,uid,rating,JSON.stringify(tags),message,id,uid,uid).first();
+      RETURNING id,rating,tags,body,rating_detail AS ratingDetail,created_at AS createdAt,reviewer_id AS reviewerId,reviewee_id AS revieweeId`).bind(uid,uid,rating,JSON.stringify(tags),message,JSON.stringify(detail),id,uid,uid).first();
   } catch (error) {
     if (String(error.message).includes('UNIQUE constraint failed')) return invalid('你已经评价过这个订单。',reply,409);
     throw error;
   }
   if (!result) return invalid('订单未完成、你不是参与者，或已经提交过评价。',reply,409);
   const {reviewerId,revieweeId,...review} = result;
-  return reply({accountId:uid,review:{...review,tags,own:true,role:reviewerId===uid?'评价方':'',revieweeRole:revieweeId===uid?'我':''}},201);
+  return reply({accountId:uid,review:{...review,tags,ratingDetail:detail,own:true,role:reviewerId===uid?'评价方':'',revieweeRole:revieweeId===uid?'我':''}},201);
 }
 
 async function earnings(db, uid, reply) {
@@ -358,7 +361,7 @@ async function credit(db, uid, reply) {
 function decodeReview(value) {
   if (!value) return null;
   const review = parse(value);
-  return review && review.id ? {...review, tags: parse(review.tags)} : null;
+  return review && review.id ? {...review, tags: parse(review.tags), ratingDetail: parse(review.ratingDetail)} : null;
 }
 
 async function orderCenter(db, uid, reply, query) {
@@ -387,9 +390,9 @@ async function orderCenter(db, uid, reply, query) {
       AND NOT EXISTS(SELECT 1 FROM care_checkins c WHERE c.request_id=r.id AND c.day=v.day AND c.slot=v.slot)
       ORDER BY v.day,CASE v.slot WHEN '上午' THEN 1 WHEN '下午' THEN 2 ELSE 3 END LIMIT 1) AS nextVisit,
     EXISTS(SELECT 1 FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=?) AS reviewed,
-    (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+    (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'ratingDetail',v.rating_detail,'createdAt',v.created_at)
       FROM care_reviews v WHERE v.request_id=r.id AND v.reviewer_id=? AND v.hidden_at IS NULL) AS myReview,
-    (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'createdAt',v.created_at)
+    (SELECT json_object('id',v.id,'rating',v.rating,'tags',v.tags,'body',v.body,'ratingDetail',v.rating_detail,'createdAt',v.created_at)
       FROM care_reviews v WHERE v.request_id=r.id AND v.reviewee_id=? AND v.hidden_at IS NULL) AS receivedReview`;
   const [owned, assigned] = await db.batch([
     db.prepare(`SELECT r.id,r.details,r.status,r.created_at AS createdAt,r.updated_at AS updatedAt,
@@ -549,7 +552,7 @@ const noticeTitles = {
   support_reply:'客服已回复你的工单',
   visit_due:'服务提醒 · 请提前核对安排',visit_today:'今天有上门服务',visit_overdue:'有上门服务逾期未打卡',visit_done:'喂养师已打卡，查看照护报告',
   dispatch_nudge:'还没有喂养师申请',handoff:'钥匙交接进度',pet_alert:'宠物异常提醒',
-  dispatch:'自动派单 · 有适合你的新需求', invite:'宠物主人邀请你接单',
+  dispatch:'自动派单 · 有适合你的新需求', invite:'宠物主人邀请你接单', visit_overdue:'服务已逾期，请完成打卡或联系对方',
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
   in_progress:'喂养师已开始服务', completed:'主人已确认服务完成', cancelled:'主人已取消订单', message:'有新的订单消息',
   record:'收到新的服务记录', review:'收到新的订单评价', reservation:'收到新预约', booking_confirmed:'预约已确认',
@@ -622,7 +625,7 @@ async function notifications(db, uid, query, body, reply) {
       (SELECT 1 FROM care_requests r WHERE r.id=care_dispatches.request_id AND json_extract(r.details,'$.date')<date('now','+8 hours'))`).bind(uid),
     db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox n
       WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL AND (?='all' OR ${group}=?)`).bind(uid,category,category),
-      db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due','visit_today','dispatch_nudge','pet_alert','handoff','payment_failed') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
+      db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due','visit_today','visit_overdue','dispatch_nudge','pet_alert','handoff','payment_failed') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
         n.due_at AS createdAt,n.read_at AS readAt,r.details
       FROM member_inbox n LEFT JOIN care_notifications c ON c.id=n.care_id LEFT JOIN care_requests r ON r.id=c.request_id
       WHERE n.account_id=? AND n.due_at<=unixepoch() AND (?='all' OR ${group}=?) AND (n.due_at,n.id)<(?,?)

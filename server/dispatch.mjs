@@ -13,6 +13,23 @@ export async function sweepDispatch(db) {
       ORDER BY p.created_at LIMIT 100 ON CONFLICT DO NOTHING`)
   ]);
 }
+
+// Create one actionable reminder for each missed visit. The same slot is
+// deduplicated so opening the app or running the cron repeatedly stays quiet.
+export async function sweepOverdueCheckins(db) {
+  await db.prepare(`
+    INSERT INTO member_inbox(account_id,kind,destination,summary,due_at)
+    SELECT a.id,'visit_overdue','#order/'||r.id,
+      json_extract(r.details,'$.petName')||' · '||v.day||' · '||v.slot||' · 尚未完成服务打卡',unixepoch()
+    FROM care_visits v JOIN care_requests r ON r.id=v.request_id
+    JOIN care_offers o ON o.request_id=r.id AND o.status='accepted'
+    JOIN accounts a ON a.id IN (r.owner_id,o.sitter_id)
+    LEFT JOIN care_checkins c ON c.request_id=v.request_id AND c.day=v.day AND c.slot=v.slot
+    WHERE r.status IN ('matched','in_progress') AND v.day<date('now','+8 hours') AND c.id IS NULL
+      AND NOT EXISTS(SELECT 1 FROM member_inbox n WHERE n.account_id=a.id AND n.kind='visit_overdue'
+        AND n.destination='#order/'||r.id AND instr(n.summary,v.day)>0 AND instr(n.summary,v.slot)>0)
+    LIMIT 200`).run();
+}
 export async function progress(db,id) {
   const row=await db.prepare(`SELECT invited,viewed,applicants,waiting,current_day AS current,
     age>=1800 AND applicants=0 AND current_day AS delayed FROM dispatch_progress WHERE id=?`).bind(id).first();
