@@ -24,6 +24,12 @@ export async function createTicket(db, body, reply, accountId = null) {
     const row = await db.prepare(`INSERT INTO support_tickets(account_id,guest_name,contact,category,subject,body)
       VALUES(?,?,?,?,?,?) RETURNING id,status,created_at AS createdAt`).bind(
         accountId, name, contact, category, subject, message).first();
+    // Keep the original ticket fields for backwards compatibility and also
+    // record the first message in the conversation thread.
+    if (accountId && row?.id) {
+      await db.prepare(`INSERT INTO support_messages(ticket_id,author_account_id,role,body)
+        VALUES(?,?,?,?)`).bind(row.id, accountId, 'user', message).run();
+    }
     return reply({ticket:row}, 201);
   } catch (error) {
     if (error.message?.startsWith('请检查')) return invalid(error.message, reply);
@@ -35,6 +41,57 @@ export async function myTickets(db, accountId, reply) {
   const rows = await db.prepare(`SELECT id,category,subject,status,admin_reply AS reply,created_at AS createdAt,updated_at AS updatedAt
     FROM support_tickets WHERE account_id=? ORDER BY updated_at DESC,id DESC LIMIT 20`).bind(accountId).all();
   return reply({accountId,items:rows.results});
+}
+
+function ticketId(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+// Return a ticket and its full conversation. Older tickets predate the
+// support_messages table, so their original body and admin reply are used as
+// a safe fallback until a new message is added.
+export async function ticketDetail(db, accountId, value, reply) {
+  const id = ticketId(value);
+  if (!id) return invalid('工单编号无效。', reply);
+  const ticket = await db.prepare(`SELECT id,category,subject,status,body,admin_reply AS reply,
+      created_at AS createdAt,updated_at AS updatedAt
+    FROM support_tickets WHERE id=? AND account_id=?`).bind(id, accountId).first();
+  if (!ticket) return invalid('工单不存在或无权查看。', reply, 404);
+  let messages = [];
+  try {
+    const result = await db.prepare(`SELECT id,role,body,created_at AS createdAt
+      FROM support_messages WHERE ticket_id=? ORDER BY id`).bind(id).all();
+    messages = result.results || [];
+  } catch {
+    // A rolling deployment can briefly serve an older database schema.
+  }
+  if (!messages.length) {
+    messages = [{id:'ticket-'+id, role:'user', body:ticket.body, createdAt:ticket.createdAt}];
+    if (ticket.reply) messages.push({id:'reply-'+id, role:'admin', body:ticket.reply, createdAt:ticket.updatedAt});
+  }
+  const {body, reply: adminReply, ...summary} = ticket;
+  return reply({ticket:summary, messages});
+}
+
+export async function addTicketMessage(db, accountId, body, reply) {
+  try {
+    const id = ticketId(body?.id);
+    if (!id) return invalid('工单编号无效。', reply);
+    const message = text(body?.body, 1200, '留言', 2);
+    const ticket = await db.prepare(`SELECT id,status FROM support_tickets
+      WHERE id=? AND account_id=?`).bind(id, accountId).first();
+    if (!ticket) return invalid('工单不存在或无权操作。', reply, 404);
+    if (ticket.status === 'resolved') return invalid('这条工单已经解决，请重新联系客服。', reply, 409);
+    await db.prepare(`INSERT INTO support_messages(ticket_id,author_account_id,role,body)
+      VALUES(?,?,?,?)`).bind(id, accountId, 'user', message).run();
+    const updated = await db.prepare(`UPDATE support_tickets SET status='handling',updated_at=unixepoch()
+      WHERE id=? AND account_id=? RETURNING id,status,updated_at AS updatedAt`).bind(id, accountId).first();
+    return reply({ticket:updated});
+  } catch (error) {
+    if (error.message?.startsWith('请检查')) return invalid(error.message, reply);
+    throw error;
+  }
 }
 
 export async function adminSupport(url, db, user, body, reply) {
@@ -50,6 +107,10 @@ export async function adminSupport(url, db, user, body, reply) {
         replied_at=CASE WHEN length(?)>0 THEN unixepoch() ELSE replied_at END,replied_by=?
       WHERE id=? RETURNING id,status,admin_reply AS reply,updated_at AS updatedAt`).bind(
         status,response,response,user.id,id).first();
+      if (row && response) {
+        await db.prepare(`INSERT INTO support_messages(ticket_id,author_account_id,role,body)
+          VALUES(?,?,?,?)`).bind(id, user.id, 'admin', response).run();
+      }
       return row ? reply({accountId:user.id,ticket:row}) : invalid('工单不存在或已变化，请刷新后重试。', reply, 409);
     } catch (error) {
       if (error.message?.startsWith('请检查')) return invalid(error.message, reply);
