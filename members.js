@@ -331,7 +331,7 @@ const memberCenter = (() => {
     return `<div class="recommend-sitters"><div class="recommend-heading"><strong>为你推荐的喂养师</strong><small>按区域、档期和服务经验匹配</small></div>
       ${rows.map(s => `<div class="sitter-recommendation">
         <div class="sitter-recommend-avatar">${art(s.avatar || 'logo')}</div>
-        <div class="sitter-recommend-main"><strong>${esc(s.name)}</strong><span>${esc(s.area || s.city)} · ${s.completedCount || 0} 单${s.creditScore != null ? ` · 信用分 ${s.creditScore}` : ''}</span>
+        <div class="sitter-recommend-main"><strong>${esc(s.name)}</strong><span>${esc(s.area || s.city)} · ${s.completedCount || 0} 单${s.creditScore != null ? ` · 信用分 ${s.creditScore}` : ''}${s.reliabilityRate == null ? '' : ` · 履约率 ${s.reliabilityRate}%`}</span>
           <small>${(s.matchReasons || []).map(esc).join(' · ') || '同城服务匹配'}</small></div>
         <b class="match-score">${s.matchScore}分</b>
         <div class="sitter-recommend-actions">${s.conflict ? `<span class="cal-conflict">${esc(s.conflict)}</span>` : `<button type="button" class="link-edit" data-sitter-home="${esc(s.id)}">查看主页</button><a class="link-edit" href="#consult/${esc(s.id)}">先聊聊</a>${s.offerStatus ? statusPill(s.offerStatus,offerStates) : s.invited ? '<span class="member-status">已邀请</span>' : `<button class="link-edit" data-action="invite-sitter" data-request="${esc(order.id)}" data-sitter="${esc(s.id)}">邀请接单</button>`}`}</div>
@@ -668,6 +668,7 @@ const memberCenter = (() => {
     const label=owner?'喂养师':'宠物主人';
     const action=needsRating(row)?'去评价':row.status==='open' && row.pendingOffers?`查看申请 (${row.pendingOffers})`:
       activeOrder(row)?(done && owner?'核对服务':owner?'查看安排':done?'查看记录':'服务详情'):'订单详情';
+    const nextAction=needsRating(row)?'去评价':row.status==='open'?(owner?(row.pendingOffers?'查看申请':'查看匹配'):'申请接单'):row.status==='matched'?(owner?'查看沟通':'开始服务'):row.status==='in_progress'?(owner?'查看打卡':'去打卡'):'';
     return `<article class="order-center-row">
       ${orderIdentity(row,owner)}
       <div class="care-content">${orderSchedule(row)}
@@ -675,7 +676,7 @@ const memberCenter = (() => {
       </div>
       ${reviewText('收到的评价',row.receivedReview)}${reviewText('我的评价',row.myReview)}
       <div class="care-foot"><div>总预算 <b>¥${totalBudget(row.details)}</b></div>
-        <span class="care-foot-actions"><a href="#order/${esc(row.id)}" ${needsRating(row)?'data-jump-review':''} aria-label="${esc(row.details.petName)} · ${action}">${action} ${icon('arrow')}</a>
+        <span class="care-foot-actions"><a href="#order/${esc(row.id)}" ${needsRating(row)?'data-jump-review':''} aria-label="${esc(row.details.petName)} · ${action}">${nextAction || action} ${icon('arrow')}</a>
         ${owner && ['completed','cancelled'].includes(row.status) ? `<button class="link-edit repeat-request" data-action="duplicate-request" data-request="${esc(row.id)}">再次发布</button>` : ''}</span>
       </div>
     </article>`;
@@ -1289,7 +1290,15 @@ const memberCenter = (() => {
     else if (order.status==='in_progress') { const remaining=remainingVisits(order).length; body=owner?(remaining?'等待喂养师完成剩余服务打卡。全部完成后由你确认订单完成。':'所有服务已打卡，请确认本单完成。'):(remaining?`还有 ${remaining} 次服务待打卡。完成每次照护后，提交报告和照片。`:'全部服务已打卡，等待主人确认完成。'); }
     else if (order.status==='completed') body=order.canReview?'服务已完成，请留下评价帮助下一位宠物主人。':'服务已完成，订单记录和评价会一直保留。';
     else body='本订单已取消，不会再产生新的服务安排。';
-    return `<div class="order-next-step"><span class="next-step-icon">${icon(order.status==='completed'?'star':order.status==='cancelled'?'close':'arrow')}</span><div><strong>${order.status==='cancelled'?'订单状态':'下一步'}</strong><p>${esc(body)}</p></div></div>`;
+    let action='';
+    if (order.status==='open') action=`<a class="next-step-link" href="#order/${esc(order.id)}">${owner?'查看申请与喂养师':'查看需求并申请'} ${icon('arrow')}</a>`;
+    else if (order.status==='matched') action=owner && (!order.payment || ['failed','pending'].includes(order.payment.status))
+      ? `<button class="next-step-link" data-action="pay-order" data-request="${esc(order.id)}">去支付并托管 ${icon('arrow')}</button>`
+      : !owner ? `<button class="next-step-link" data-action="start-request" data-request="${esc(order.id)}">开始服务 ${icon('arrow')}</button>`
+      : `<a class="next-step-link" href="#order/${esc(order.id)}">查看沟通安排 ${icon('arrow')}</a>`;
+    else if (order.status==='in_progress') action=`<a class="next-step-link" href="#order/${esc(order.id)}">${owner?'查看打卡进度':'提交本次打卡'} ${icon('arrow')}</a>`;
+    else if (order.status==='completed' && order.canReview) action=`<a class="next-step-link" href="#order/${esc(order.id)}" data-jump-review>去评价 ${icon('arrow')}</a>`;
+    return `<div class="order-next-step"><span class="next-step-icon">${icon(order.status==='completed'?'star':order.status==='cancelled'?'close':'arrow')}</span><div><strong>${order.status==='cancelled'?'订单状态':'下一步'}</strong><p>${esc(body)}</p>${action}</div></div>`;
   }
   function scheduleActions(order, owner) {
     const r=order.reschedule;

@@ -816,3 +816,5 @@
   .in-board .dispatch-links svg {display:none}
   .in-board .dispatch-heading small {font-size:11px}
 }
+
+.next-step-link{display:inline-flex;align-items:center;gap:4px;margin-top:8px;padding:7px 10px;border-radius:9px;background:#137664;color:#fff;font-size:12px;font-weight:700}.next-step-link .icon{width:14px;height:14px}.next-step-link:hover{background:#0b5145}

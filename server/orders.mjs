@@ -544,7 +544,7 @@ async function scheduleEvent(db, uid, body, action, reply) {
 const noticeTitles = {
   inquiry:'下单前咨询',
   support_reply:'客服已回复你的工单',
-  visit_due:'今天有上门服务待打卡',visit_overdue:'有上门服务逾期未打卡',visit_done:'喂养师已打卡，查看照护报告',
+  visit_due:'服务提醒 · 请提前核对安排',visit_today:'今天有上门服务',visit_overdue:'有上门服务逾期未打卡',visit_done:'喂养师已打卡，查看照护报告',
   dispatch_nudge:'还没有喂养师申请',handoff:'钥匙交接进度',pet_alert:'宠物异常提醒',
   dispatch:'自动派单 · 有适合你的新需求', invite:'宠物主人邀请你接单',
   offer:'收到新的接单申请', matched:'主人已确认由你接单', upcoming:'服务即将开始，请核对安排',
@@ -573,18 +573,24 @@ async function syncVisitAlerts(db, uid) {
       AND c.id IS NULL AND ? IN (r.owner_id,o.sitter_id)
     ORDER BY v.day,v.slot`).bind(today,uid).all()).results;
   if (!rows.length) return;
-  const statements = rows.map(row => {
+  const statements = rows.flatMap(row => {
     const kind = row.day < today ? 'visit_overdue' : 'visit_due';
     const destination = '#order/' + row.requestId;
     const summary = [row.petName || '宠物',row.day,row.slot].join(' · ');
-    return db.prepare(`
+    const list = [db.prepare(`
       INSERT INTO member_inbox(account_id,kind,destination,summary,due_at)
       SELECT ?,?,?,?,unixepoch()
       WHERE NOT EXISTS(
         SELECT 1 FROM member_inbox
         WHERE account_id=? AND destination=? AND kind IN ('visit_due','visit_overdue')
           AND instr(summary,?)>0 AND instr(summary,?)>0
-      )`).bind(uid,kind,destination,summary,uid,destination,row.day,row.slot);
+      )`).bind(uid,kind,destination,summary,uid,destination,row.day,row.slot)];
+    if (row.day === today) list.push(db.prepare(`
+      INSERT INTO member_inbox(account_id,kind,destination,summary,due_at)
+      SELECT ?,?,?,?,unixepoch()
+      WHERE NOT EXISTS(SELECT 1 FROM member_inbox WHERE account_id=? AND destination=? AND kind='visit_today' AND instr(summary,?)>0)
+    `).bind(uid,'visit_today',destination,summary,uid,destination,row.slot));
+    return list;
   });
   await db.batch(statements);
 }
@@ -613,7 +619,7 @@ async function notifications(db, uid, query, body, reply) {
       (SELECT 1 FROM care_requests r WHERE r.id=care_dispatches.request_id AND json_extract(r.details,'$.date')<date('now','+8 hours'))`).bind(uid),
     db.prepare(`SELECT COUNT(*) AS unread,MAX(id) AS through,unixepoch() AS asOf FROM member_inbox n
       WHERE account_id=? AND due_at<=unixepoch() AND read_at IS NULL AND (?='all' OR ${group}=?)`).bind(uid,category,category),
-    db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due','dispatch_nudge','pet_alert','handoff') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
+      db.prepare(`SELECT n.id,COALESCE(c.request_id,CASE WHEN n.kind IN ('visit_done','visit_due','visit_today','dispatch_nudge','pet_alert','handoff') THEN substr(n.destination,8) END) AS requestId,n.kind,n.destination,n.booking,n.summary,${group} AS category,
         n.due_at AS createdAt,n.read_at AS readAt,r.details
       FROM member_inbox n LEFT JOIN care_notifications c ON c.id=n.care_id LEFT JOIN care_requests r ON r.id=c.request_id
       WHERE n.account_id=? AND n.due_at<=unixepoch() AND (?='all' OR ${group}=?) AND (n.due_at,n.id)<(?,?)
@@ -854,6 +860,10 @@ function sitterMatch(details, request, conflict = '') {
     score += Math.round(Math.max(0, Math.min(10, (credit - 70) / 3)));
     if (credit >= 85) reasons.push('信用分较高');
   }
+  const reliability = Number(details.reliabilityRate);
+  if (Number.isFinite(reliability) && reliability >= 95) reasons.push('履约稳定');
+  const rating = Number(details.avgRating);
+  if (Number.isFinite(rating) && rating >= 4.8) reasons.push('评价优秀');
   if (Number(details.completedCount) >= 3) reasons.push('服务经验丰富');
   if (conflict) reasons.push('档期需调整');
   return { matchScore: Math.max(0, Math.min(100, score)), matchReasons: reasons.slice(0, 4) };
@@ -906,7 +916,7 @@ async function recommendedSitters(db, ownerId, request) {
     return {id:row.id,name:details.name || '喂养师',city:details.city,area:details.area,
       avatar:row.avatar || 'logo',price:Number(details[requestDetails.service+'Price']) || null,
       creditScore:credit.creditScore,creditLabel:credit.creditLabel,completedCount:credit.completedCount,
-      avgRating:credit.avgRating,conflict,invited:Boolean(row.invited),available:!conflict,offerStatus:row.offerStatus || null,...match};
+      avgRating:credit.avgRating,reliabilityRate:credit.reliabilityRate,conflict,invited:Boolean(row.invited),available:!conflict,offerStatus:row.offerStatus || null,...match};
   }).sort((a,b)=>b.matchScore-a.matchScore || Number(b.completedCount)-Number(a.completedCount) || a.id.localeCompare(b.id)).slice(0,5);
 }
 
