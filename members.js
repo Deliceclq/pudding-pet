@@ -209,6 +209,33 @@ const memberCenter = (() => {
     </details>`;
   }
 
+  function memberHome() {
+    const e = data.earnings || {};
+    const approved = data.application && data.application.status === 'approved';
+    const showIncome = approved || e.isHost || e.isSitter;
+    const earningsBlock = `<section class="member-box earnings-card earnings-top member-home-earnings">
+      ${title('服务收益统计', showIncome ? '<span class="member-status">收益优先查看</span>' : '<span class="member-status">待开启</span>')}
+      ${showIncome ? earningsSummary(e) : '<p>成为审核通过的喂养师后，这里会显示累计收益、可提现余额和结算记录。</p><a href="#sitter" class="member-cta">申请成为喂养师 '+icon('arrow')+'</a>'}
+      <a class="member-home-income-link" href="#earnings">查看结算与提现明细 ${icon('arrow')}</a>
+    </section>`;
+    const unread = inbox?.unread || 0;
+    const nav = [
+      ['history','bag','我的订单','查看发布、接单和已完成服务'],
+      ['requests','calendar','照护需求','发布新的上门照护需求'],
+      ['orders','order','接单大厅','浏览同城需求并申请接单'],
+      ['coupons','bag','我的优惠券','查看已领取优惠并去使用'],
+      ['chat','bubble','聊天', '和喂养师或客户沟通细节'],
+      ['notifications','bell','消息中心','订单进度和服务提醒'+(unread ? ` · ${unread} 条未读` : '')],
+      ['pets','paw','我的宠物','管理宠物档案和照护习惯'],
+      ['sitter','bag','申请成为喂养师','提交资料，审核通过后接单'],
+      ['referral','heart','爪邻推荐官','分享平台并查看邀请奖励'],
+      ['disputes','shield','售后与纠纷','查看订单问题处理进度'],
+      ['./homes.html#mine','calendar','家庭预约','管理寄宿和家庭猫咖预约'],
+      ['./homes.html#safety','shield','安全保障中心','查看核验和安全反馈']
+    ];
+    return `${earningsBlock}<section class="member-home-nav"><div class="member-home-nav-head"><div><p class="eyebrow">我的爪邻里</p><h2>常用功能</h2></div><small>选择一个入口继续</small></div><div class="member-home-nav-grid">${nav.map(([href,ico,label,desc])=>`<a class="member-home-nav-card" href="${href}"><span class="member-home-nav-icon">${icon(ico)}</span><span><strong>${label}${label==='消息中心'&&unread?`<b class="member-home-nav-badge">${unread>99?'99+':unread}</b>`:''}</strong><small>${desc}</small></span><i>→</i></a>`).join('')}</div></section>`;
+  }
+
   function petList() {
     const rows = data.pets.map((pet,index) => {
       const attrs = [species[pet.species], pet.breed, pet.sex === '未知' ? '' : pet.sex,
@@ -1739,7 +1766,7 @@ const memberCenter = (() => {
     }
     else if (location.hash==='#calendar') body.innerHTML = calendarPage();
     else if (location.hash==='#history') body.innerHTML = historyPage();
-    else body.innerHTML = location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
+    else body.innerHTML = location.hash === '#me' ? memberHome() : location.hash === '#pets' ? petList() : location.hash === '#sitter' ? sitter() :
       location.hash === '#requests' ? requestsPage() : overview();
     badges();
   }
@@ -1808,6 +1835,7 @@ const memberCenter = (() => {
     $('#top').hidden = active;
     document.title = active ? (inquiryRoute()?'下单前咨询':titles[currentPage()]) + ' · 爪邻里' : homeTitle;
     document.body.classList.toggle('in-center',active);
+    document.body.classList.toggle('in-member-home',active && location.hash==='#me');
     document.body.classList.toggle('in-board',active && location.hash==='#orders');
     document.body.classList.toggle('in-history',active && ['#history','#calendar'].includes(location.hash));
     document.body.classList.toggle('in-visit',active && Boolean(orderId()));

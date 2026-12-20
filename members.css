@@ -103,6 +103,26 @@
 .member-more-fold > summary b { display:none; }
 .member-more-content { display:grid; gap:14px; padding:0 14px 14px; }
 .member-more-content .member-box { box-shadow:none; }
+.in-member-home .member-layout { grid-template-columns:minmax(0,1fr); }
+.in-member-home .member-layout > aside { display:none; }
+.member-home-earnings { background:linear-gradient(135deg,#e9fbf4,#fff8df); border-color:#d3eee2; }
+.member-home-income-link { display:inline-flex; align-items:center; gap:5px; margin-top:14px; color:var(--dark); font-size:14px; font-weight:700; }
+.member-home-nav { padding:4px 2px 22px; }
+.member-home-nav-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin:4px 2px 14px; }
+.member-home-nav-head h2 { margin:0; color:#174c40; font-size:23px; }
+.member-home-nav-head small { color:var(--muted); font-size:13px; }
+.member-home-nav-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.member-home-nav-card { display:flex; align-items:center; gap:11px; min-height:78px; padding:13px 14px; border:1px solid var(--line); border-radius:17px; background:#fff; color:var(--dark); transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease; }
+.member-home-nav-card:hover { transform:translateY(-2px); border-color:#a9d8c9; box-shadow:0 8px 18px #275d5912; }
+.member-home-nav-icon { display:grid; place-items:center; flex:none; width:39px; height:39px; border-radius:13px; color:#177466; background:#e8f7f1; }
+.member-home-nav-icon .icon { width:20px; height:20px; }
+.member-home-nav-card > span:nth-child(2) { display:grid; gap:4px; min-width:0; flex:1; }
+.member-home-nav-card strong { display:flex; align-items:center; gap:6px; font-size:14px; }
+.member-home-nav-card small { overflow:hidden; color:var(--muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.member-home-nav-card i { color:#75a59a; font-size:18px; font-style:normal; }
+.member-home-nav-badge { display:inline-grid; place-items:center; min-width:17px; height:17px; padding:0 4px; border-radius:99px; background:#d84f68; color:white; font-size:10px; }
+@media(max-width:850px) { .member-home-nav-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:550px) { .member-home-nav { padding-top:0; } .member-home-nav-head h2 { font-size:20px; } .member-home-nav-card { min-height:70px; padding:10px; gap:8px; } .member-home-nav-icon { width:34px; height:34px; border-radius:11px; } .member-home-nav-card strong { font-size:13px; } .member-home-nav-card small { font-size:10px; } }
 @media(max-width:550px) { .member-more-fold > summary { padding:15px 16px; } .member-more-content { padding:0 8px 8px; } }
 .coupon-card > div { display:grid; gap:5px; }
 .coupon-card strong { color:#70451f; }
