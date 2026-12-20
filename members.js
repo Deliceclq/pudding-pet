@@ -233,7 +233,7 @@ const memberCenter = (() => {
       ['./homes.html#mine','calendar','家庭预约','管理寄宿和家庭猫咖预约'],
       ['./homes.html#safety','shield','安全保障中心','查看核验和安全反馈']
     ];
-    return `${earningsBlock}<section class="member-home-nav"><div class="member-home-nav-head"><div><p class="eyebrow">我的爪邻里</p><h2>常用功能</h2></div><small>选择一个入口继续</small></div><div class="member-home-nav-grid">${nav.map(([href,ico,label,desc])=>`<a class="member-home-nav-card" href="${href}"><span class="member-home-nav-icon">${icon(ico)}</span><span><strong>${label}${label==='消息中心'&&unread?`<b class="member-home-nav-badge">${unread>99?'99+':unread}</b>`:''}</strong><small>${desc}</small></span><i>→</i></a>`).join('')}</div></section>`;
+    return `${earningsBlock}<section class="member-home-nav"><div class="member-home-nav-head"><h2>常用功能</h2><small>选择一个入口继续</small></div><div class="member-home-nav-list">${nav.map(([href,ico,label,desc])=>`<a class="member-home-nav-row" href="${href}"><span class="member-home-nav-icon">${icon(ico)}</span><strong>${label}${label==='消息中心'&&unread?`<b class="member-home-nav-badge">${unread>99?'99+':unread}</b>`:''}</strong><i>›</i></a>`).join('')}</div></section>`;
   }
 
   function petList() {
