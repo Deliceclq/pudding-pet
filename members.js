@@ -220,20 +220,13 @@ const memberCenter = (() => {
     </section>`;
     const unread = inbox?.unread || 0;
     const nav = [
-      ['history','bag','我的订单','查看发布、接单和已完成服务'],
-      ['requests','calendar','照护需求','发布新的上门照护需求'],
-      ['orders','order','接单大厅','浏览同城需求并申请接单'],
-      ['coupons','bag','我的优惠券','查看已领取优惠并去使用'],
-      ['chat','bubble','聊天', '和喂养师或客户沟通细节'],
-      ['notifications','bell','消息中心','订单进度和服务提醒'+(unread ? ` · ${unread} 条未读` : '')],
-      ['pets','paw','我的宠物','管理宠物档案和照护习惯'],
-      ['sitter','bag','申请成为喂养师','提交资料，审核通过后接单'],
-      ['referral','heart','爪邻推荐官','分享平台并查看邀请奖励'],
-      ['disputes','shield','售后与纠纷','查看订单问题处理进度'],
-      ['./homes.html#mine','calendar','家庭预约','管理寄宿和家庭猫咖预约'],
-      ['./homes.html#safety','shield','安全保障中心','查看核验和安全反馈']
+      ['#me','person','个人中心'],['#earnings','bag','服务收益'],['#pets','paw','我的宠物'],
+      ['#requests','calendar','照护需求'],['#history','bag','我的订单'],['#calendar','calendar','接单日历'],
+      ['#notifications','bell','消息中心'],['#chat','bubble','聊天'],['#coupons','bag','我的优惠券'],
+      ['#referral','heart','推荐官'],['#disputes','shield','售后与纠纷'],['./homes.html#mine','calendar','家庭预约'],
+      ['#sitter','bag','喂养师申请']
     ];
-    return `${earningsBlock}<section class="member-home-nav"><div class="member-home-nav-head"><h2>常用功能</h2><small>选择一个入口继续</small></div><div class="member-home-nav-list">${nav.map(([href,ico,label,desc])=>`<a class="member-home-nav-row" href="${href}"><span class="member-home-nav-icon">${icon(ico)}</span><strong>${label}${label==='消息中心'&&unread?`<b class="member-home-nav-badge">${unread>99?'99+':unread}</b>`:''}</strong><i>›</i></a>`).join('')}</div></section>`;
+    return `${earningsBlock}<section class="member-home-nav"><div class="member-tabs">${nav.map(([href,ico,label])=>`<a href="${href}"><svg class="icon"><use href="#${ico}"/></svg>${label}${label==='消息中心'&&unread?`<b class="notice-count">${unread>99?'99+':unread}</b>`:''}</a>`).join('')}</div></section>`;
   }
 
   function petList() {
