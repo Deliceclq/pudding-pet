@@ -103,6 +103,8 @@ export async function sweepPayments(db) {
   await db.batch(rows.flatMap(row => [
     db.prepare(`UPDATE payment_orders SET status='failed',note='支付超时，请重新发起支付',updated_at=unixepoch()
       WHERE id=? AND status='pending'`).bind(row.id),
+    db.prepare(`UPDATE coupon_claims SET redeemed_payment_id=NULL WHERE redeemed_payment_id=?`).bind(row.id),
+    db.prepare(`DELETE FROM coupon_redemptions WHERE payment_id=?`).bind(row.id),
     db.prepare(`INSERT INTO member_inbox(account_id,kind,destination,summary)
       SELECT ?, 'payment_failed', ?, '支付超时，订单仍可重新发起支付'
       WHERE EXISTS(SELECT 1 FROM payment_orders WHERE id=? AND status='failed')
@@ -123,14 +125,14 @@ async function createWechatH5(env, payment, order, request) {
 const paymentSelect = `p.id,p.order_type AS orderType,p.order_id AS orderId,p.payer_id AS payerId,p.payee_id AS payeeId,
   p.amount_cents AS amountCents,p.platform_fee_cents AS platformFeeCents,p.payee_cents AS payeeCents,p.provider,
   p.provider_trade_no AS providerTradeNo,p.provider_transaction_no AS providerTransactionNo,p.status,p.created_at AS createdAt,p.paid_at AS paidAt,p.held_at AS heldAt,
-  p.released_at AS releasedAt,p.updated_at AS updatedAt,p.note`;
+  p.released_at AS releasedAt,p.updated_at AS updatedAt,p.note,p.coupon_id AS couponId,p.discount_cents AS discountCents`;
 const refundSelect = `r.id,r.payment_id AS paymentId,r.requester_id AS requesterId,r.amount_cents AS amountCents,
   r.reason,r.status,r.reviewer_id AS reviewerId,r.review_note AS reviewNote,r.created_at AS createdAt,
   r.reviewed_at AS reviewedAt,r.processed_at AS processedAt`;
 const paymentReturning = `id,order_type AS orderType,order_id AS orderId,payer_id AS payerId,payee_id AS payeeId,
   amount_cents AS amountCents,platform_fee_cents AS platformFeeCents,payee_cents AS payeeCents,provider,
   provider_trade_no AS providerTradeNo,provider_transaction_no AS providerTransactionNo,status,created_at AS createdAt,paid_at AS paidAt,held_at AS heldAt,
-  released_at AS releasedAt,updated_at AS updatedAt,note`;
+  released_at AS releasedAt,updated_at AS updatedAt,note,coupon_id AS couponId,discount_cents AS discountCents`;
 const refundReturning = `id,payment_id AS paymentId,requester_id AS requesterId,amount_cents AS amountCents,
   reason,status,reviewer_id AS reviewerId,review_note AS reviewNote,created_at AS createdAt,
   reviewed_at AS reviewedAt,processed_at AS processedAt`;
@@ -153,18 +155,76 @@ async function orderAmount(db, uid, type, id) {
   return null;
 }
 
+function couponId(value) {
+  if (value == null || value === '') return null;
+  if (!Number.isSafeInteger(value) || value < 1) throw new Invalid('请检查优惠券。');
+  return value;
+}
+
+async function couponList(db, uid, reply) {
+  const rows = await db.prepare(`SELECT c.id,c.code,c.title,c.kind,c.value,c.min_amount_cents AS minAmountCents,
+      c.max_discount_cents AS maxDiscountCents,c.ends_at AS endsAt,
+      EXISTS(SELECT 1 FROM coupon_claims x WHERE x.coupon_id=c.id AND x.account_id=?) AS claimed,
+      EXISTS(SELECT 1 FROM coupon_claims x WHERE x.coupon_id=c.id AND x.account_id=? AND x.redeemed_payment_id IS NOT NULL) AS redeemed,
+      (SELECT COUNT(*) FROM coupon_claims x WHERE x.coupon_id=c.id) AS claimedCount
+    FROM coupons c WHERE c.status='active' AND c.starts_at<=unixepoch()
+      AND (c.ends_at IS NULL OR c.ends_at>unixepoch())
+      AND (c.total_limit IS NULL OR (SELECT COUNT(*) FROM coupon_claims x WHERE x.coupon_id=c.id)<c.total_limit
+        OR EXISTS(SELECT 1 FROM coupon_claims x WHERE x.coupon_id=c.id AND x.account_id=?))
+    ORDER BY c.ends_at IS NULL,c.ends_at,c.id DESC LIMIT 100`).bind(uid,uid,uid).all();
+  return reply({accountId:uid,items:rows.results.map(row=>({...row,claimed:Boolean(row.claimed),redeemed:Boolean(row.redeemed),
+    label:row.kind==='percent'?`${row.value}折`:`¥${(row.value/100).toFixed(2)}`}))});
+}
+
+async function claimCoupon(db, uid, body, reply) {
+  const id=couponId(body?.couponId);
+  const row=await db.prepare(`INSERT INTO coupon_claims(coupon_id,account_id)
+    SELECT c.id,? FROM coupons c
+    WHERE c.id=? AND c.status='active' AND c.starts_at<=unixepoch()
+      AND (c.ends_at IS NULL OR c.ends_at>unixepoch())
+      AND (c.total_limit IS NULL OR (SELECT COUNT(*) FROM coupon_claims x WHERE x.coupon_id=c.id)<c.total_limit)
+      AND NOT EXISTS(SELECT 1 FROM coupon_claims x WHERE x.coupon_id=c.id AND x.account_id=?)
+    RETURNING id,coupon_id AS couponId,claimed_at AS claimedAt`).bind(uid,id,uid).first();
+  if (!row) return invalid('优惠券已领取、已过期或暂时领完。',reply,409);
+  const coupon=await db.prepare(`SELECT id,code,title,kind,value,min_amount_cents AS minAmountCents,
+    max_discount_cents AS maxDiscountCents,ends_at AS endsAt FROM coupons WHERE id=?`).bind(id).first();
+  return reply({accountId:uid,claim:row,coupon},201);
+}
+
+async function applyCoupon(db, uid, id, baseCents) {
+  if (id == null) return {discount:0,coupon:null};
+  const coupon=await db.prepare(`SELECT c.id,c.kind,c.value,c.min_amount_cents AS minAmountCents,c.max_discount_cents AS maxDiscountCents
+    FROM coupons c JOIN coupon_claims x ON x.coupon_id=c.id AND x.account_id=?
+    WHERE c.id=? AND c.status='active' AND x.redeemed_payment_id IS NULL
+      AND c.starts_at<=unixepoch() AND (c.ends_at IS NULL OR c.ends_at>unixepoch())
+      AND (c.total_limit IS NULL OR (SELECT COUNT(*) FROM coupon_claims z WHERE z.coupon_id=c.id)<=c.total_limit)`).bind(uid,id).first();
+  if (!coupon) throw new Invalid('优惠券不可用，请重新领取。');
+  if (baseCents<Number(coupon.minAmountCents)) throw new Invalid(`订单满 ¥${(coupon.minAmountCents/100).toFixed(2)} 才能使用这张优惠券。`);
+  let discount=coupon.kind==='percent'?Math.floor(baseCents*(100-Number(coupon.value))/100):Number(coupon.value);
+  if (coupon.maxDiscountCents) discount=Math.min(discount,Number(coupon.maxDiscountCents));
+  discount=Math.max(0,Math.min(baseCents-1,discount));
+  return {discount,coupon};
+}
+
 async function createPayment(db, uid, body, reply, env, request) {
   const type=body?.orderType, id=typeof body?.orderId==='string'?body.orderId.trim():'';
   if (!['care','home'].includes(type) || !id) return invalid('请检查订单类型和编号。',reply);
   const order=await orderAmount(db,uid,type,id);
   if (!order || !order.allowed.includes(order.status)) return invalid('当前订单还不能发起支付。',reply,409);
+  const baseAmount=cents(order.total), selectedCoupon=couponId(body?.couponId);
   const existing=await db.prepare(`SELECT ${paymentSelect} FROM payment_orders p WHERE order_type=? AND order_id=?`).bind(type,id).first();
   if (existing) {
     if (existing.status==='failed') {
+      const applied=await applyCoupon(db,uid,selectedCoupon,baseAmount);
+      const amount=cents(baseAmount-applied.discount), fee=Math.floor((amount-(order.tip||0))/10), payee=amount-fee;
       await db.prepare(`UPDATE payment_orders SET status='pending',provider_trade_no='',provider_transaction_no='',
-        provider=?,note='重新发起支付',updated_at=unixepoch() WHERE id=? AND status='failed'`)
-        .bind(adapterReady(env)?'wechat':'unconfigured',existing.id).run();
-      existing.status='pending'; existing.provider=adapterReady(env)?'wechat':'unconfigured';
+        provider=?,amount_cents=?,platform_fee_cents=?,payee_cents=?,coupon_id=?,discount_cents=?,note='重新发起支付',updated_at=unixepoch() WHERE id=? AND status='failed'`)
+        .bind(adapterReady(env)?'wechat':'unconfigured',amount,fee,payee,selectedCoupon,applied.discount,existing.id).run();
+      if (selectedCoupon) await db.batch([
+        db.prepare('INSERT INTO coupon_redemptions(coupon_id,account_id,payment_id,discount_cents) VALUES(?,?,?,?)').bind(selectedCoupon,uid,existing.id,applied.discount),
+        db.prepare('UPDATE coupon_claims SET redeemed_payment_id=? WHERE coupon_id=? AND account_id=? AND redeemed_payment_id IS NULL').bind(existing.id,selectedCoupon,uid)
+      ]);
+      existing.status='pending'; existing.provider=adapterReady(env)?'wechat':'unconfigured'; existing.amountCents=amount; existing.platformFeeCents=fee; existing.payeeCents=payee; existing.couponId=selectedCoupon; existing.discountCents=applied.discount;
       existing.providerTradeNo=''; existing.providerTransactionNo=''; existing.note='重新发起支付';
     }
     if (adapterReady(env) && existing.status==='pending') {
@@ -175,9 +235,16 @@ async function createPayment(db, uid, body, reply, env, request) {
     }
     return reply({accountId:uid,payment:existing,paymentReady:adapterReady(env),message:adapterReady(env)?'支付单已创建，请继续完成微信支付。':'平台尚未启用真实支付渠道，暂不能收款。'});
   }
-  const amount=cents(order.total), fee=Math.floor((amount-(order.tip||0))/10), payee=amount-fee;
-  const created=await db.prepare(`INSERT INTO payment_orders(order_type,order_id,payer_id,payee_id,amount_cents,platform_fee_cents,payee_cents,provider,note)
-    VALUES(?,?,?,?,?,?,?,?,?) RETURNING ${paymentReturning}`).bind(type,id,uid,order.payeeId,amount,fee,payee,adapterReady(env)?'wechat':'unconfigured','等待支付渠道配置').first();
+  const applied=await applyCoupon(db,uid,selectedCoupon,baseAmount);
+  const amount=cents(baseAmount-applied.discount), fee=Math.floor((amount-(order.tip||0))/10), payee=amount-fee;
+  const created=await db.prepare(`INSERT INTO payment_orders(order_type,order_id,payer_id,payee_id,amount_cents,platform_fee_cents,payee_cents,provider,note,coupon_id,discount_cents)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING ${paymentReturning}`).bind(type,id,uid,order.payeeId,amount,fee,payee,adapterReady(env)?'wechat':'unconfigured','等待支付渠道配置',selectedCoupon,applied.discount).first();
+  if (selectedCoupon && created) {
+    await db.batch([
+      db.prepare('INSERT INTO coupon_redemptions(coupon_id,account_id,payment_id,discount_cents) VALUES(?,?,?,?)').bind(selectedCoupon,uid,created.id,applied.discount),
+      db.prepare('UPDATE coupon_claims SET redeemed_payment_id=? WHERE coupon_id=? AND account_id=? AND redeemed_payment_id IS NULL').bind(created.id,selectedCoupon,uid)
+    ]);
+  }
   if (!adapterReady(env)) return reply({accountId:uid,paymentReady:false,payment:created,message:'平台尚未启用真实支付渠道，暂不能收款。'});
   const h5=await createWechatH5(env,created,order,request);
   await db.prepare(`UPDATE payment_orders SET provider='wechat',provider_trade_no=?,note='微信支付待付款',updated_at=unixepoch() WHERE id=? AND status='pending'`).bind(h5.outTradeNo,created.id).run();
@@ -209,6 +276,8 @@ async function requestRefund(db, uid, body, reply) {
 
 export async function paymentRoute(url, db, uid, body, reply, env, request) {
   try {
+    if (url.pathname==='/api/coupons' && !body) return couponList(db,uid,reply);
+    if (url.pathname==='/api/coupons/claim') return claimCoupon(db,uid,body,reply);
     if (url.pathname==='/api/payments' && !body) return getPayments(db,uid,url,reply);
     if (url.pathname==='/api/payments/create') return createPayment(db,uid,body,reply,env,request);
     if (url.pathname==='/api/refunds') return body ? requestRefund(db,uid,body,reply) : getPayments(db,uid,url,reply);

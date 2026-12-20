@@ -18,6 +18,7 @@ const memberCenter = (() => {
   titles['#order'] = '订单详情';
   titles['#support'] = '客服工单';
   titles['#earnings'] = '结算与提现';
+  titles['#coupons'] = '优惠券中心';
   titles['#disputes'] = '售后与纠纷';
   const inquiryRoute = () => {
     const match=/^#(consult|conversation|chat)\/([0-9a-f-]{36})$/.exec(location.hash);
@@ -64,6 +65,7 @@ const memberCenter = (() => {
   let photoVersion = 0;
   let boardFilters = {};
   let historyFilter = 'all', jumpReview = '';
+  let payRequestId = '';
   const requestDraftKey = () => 'zhaolinli-request-draft-' + (user?.id || 'guest');
   function readRequestDraft() { try { return JSON.parse(localStorage.getItem(requestDraftKey()) || 'null'); } catch { return null; } }
   function saveRequestDraft(value) { try { localStorage.setItem(requestDraftKey(), JSON.stringify(value)); } catch {} }
@@ -146,6 +148,7 @@ const memberCenter = (() => {
     const earningsBlock = `<section class="member-box earnings-card earnings-top">
       ${title('服务收益统计', showIncome ? '<span class="member-status">收益优先查看</span>' : '<span class="member-status">待开启</span>')}
       ${showIncome ? earningsSummary(earnings) : '<p>成为审核通过的喂养师后，这里会显示累计收益、可提现余额和结算记录。</p><a href="#sitter" class="member-cta">申请成为喂养师 '+icon('arrow')+'</a>'}
+      <a class="link-edit" href="#coupons">优惠券中心 · 领取首单优惠 ${icon('arrow')}</a>
     </section>`;
     return `${earningsBlock}
     <section class="member-box profile-box">
@@ -968,10 +971,23 @@ const memberCenter = (() => {
       });
   }
   function payOrder(requestId) {
-    request('payments/create',{orderType:'care',orderId:requestId}).then(result=>{
+    payRequestId = requestId;
+    request('coupons').then(result=>{
+      const available=(result.items||[]).filter(c=>!c.claimed);
+      const claimed=(result.items||[]).filter(c=>c.claimed&&!c.redeemed);
+      const choices=claimed.length ? `<label>使用优惠券（可选）<select name="couponId"><option value="">不使用</option>${claimed.map(c=>`<option value="${c.id}">${esc(c.title)} · ${esc(c.label)}${c.minAmountCents?` · 满 ¥${(c.minAmountCents/100).toFixed(2)}`:''}</option>`).join('')}</select></label>` : '<p class="auth-hint">你还没有可用优惠券，可先领取后再支付。</p>';
+      openEditor('支付并托管',`<p class="tips">优惠券仅抵扣本次订单金额，实际支付金额以微信支付页面为准。</p>${choices}${available.length?`<p class="auth-hint">可领取 ${available.slice(0,3).map(c=>esc(c.title)+' · '+esc(c.label)).join('、')}</p>`:''}`,'继续支付','pay-care',fields=>({requestId,couponId:fields.get('couponId')?Number(fields.get('couponId')):null}));
+    }).catch(()=>payCare(requestId,null));
+  }
+  function payCare(requestId,couponId) {
+    request('payments/create',{orderType:'care',orderId:requestId,couponId}).then(result=>{
       if (result.paymentReady && result.payUrl) location.href=result.payUrl;
       else toast(result.message || '支付渠道暂未配置');
     }).catch(error=>toast(error.message));
+  }
+  function couponPage() {
+    const rows=(data.coupons?.items||[]).map(c=>`<article class="coupon-card ${c.claimed?'claimed':''}"><div><strong>${esc(c.title)}</strong><b>${esc(c.label)}</b><small>${c.minAmountCents?'满 ¥'+(c.minAmountCents/100).toFixed(2)+' 可用':'订单通用'}${c.endsAt?' · '+new Date(c.endsAt*1000).toLocaleDateString('zh-CN')+' 前':''}</small></div>${c.redeemed?'<span class="member-status">已使用</span>':c.claimed?'<span class="member-status">已领取</span>':`<button class="member-cta" data-action="claim-coupon" data-coupon="${c.id}">立即领取</button>`}</article>`).join('');
+    return `<section class="member-box coupon-page">${title('优惠券中心','<a href="#me" class="link-edit">返回个人中心</a>')}<p class="auth-hint">先领取优惠券，确认喂养师后可在支付订单时选择使用。</p>${rows||'<p class="member-empty-text">暂时没有可领取的优惠券。</p>'}</section>`;
   }
   function refundOrder() {
     const payment=data.order?.payment;
@@ -1700,6 +1716,7 @@ const memberCenter = (() => {
     else if (location.hash==='#chat') { body.innerHTML=chatPage(); loadChatThreads(); }
     else if (location.hash==='#referral') body.innerHTML = referralPage();
     else if (location.hash==='#earnings') body.innerHTML = earningsPage();
+    else if (location.hash==='#coupons') body.innerHTML = couponPage();
     else if (location.hash==='#disputes') body.innerHTML = disputesPage();
     else if (location.hash==='#orders') {
       body.innerHTML = boardPage();
@@ -1732,7 +1749,7 @@ const memberCenter = (() => {
           page==='#disputes' ? request('reports') :
           page==='#requests' ? request('requests') : page==='#notifications' ? syncInbox() : page==='#referral' ? request('referral') : null,
         page==='#orders' ? request('order-center?summary=1') : page==='#history' ? request('order-center') : null,
-        page==='#earnings' ? request('earnings') : page==='#me' ? request('earnings').catch(() => null) : null,
+          page==='#earnings' ? request('earnings') : page==='#coupons' ? request('coupons') : page==='#me' ? request('earnings').catch(() => null) : null,
         page==='#me' ? request('credit').catch(() => null) : null
       ]);
       model.earnings = earnings;
@@ -1746,7 +1763,8 @@ const memberCenter = (() => {
       else if (consult) model.inquiry=extra;
       else if (support) model.supportTicket=extra;
       else if (page==='#referral') model.referral=extra;
-      else if (page==='#disputes') model.reports=extra;
+       else if (page==='#disputes') model.reports=extra;
+       else if (page==='#coupons') model.coupons=extra;
       else if (extra) model.requests = extra;
       if (page==='#calendar' && model.application?.status==='approved' && serial===revision)
         model.calendar=await request('calendar?month='+selectedDay.slice(0,7));
@@ -2003,6 +2021,10 @@ const memberCenter = (() => {
       button.textContent = '正在保存…';
       $('#form-error').textContent = '';
       try {
+        if (action === 'pay-care') {
+          editor.close();
+          return payCare(payRequestId, Number(fields.get('couponId')) || null);
+        }
         const result = await request(action,values(fields));
         if (revision !== serial || !editor.open) return;
         if (action === 'requests') clearRequestDraft();
@@ -2097,6 +2119,8 @@ const memberCenter = (() => {
       case 'open-support': return document.querySelector('#support-fab')?.click();
       case 'withdraw-earnings': return requestWithdrawal();
       case 'pay-order': return payOrder(btn.dataset.request);
+      case 'pay-care': return payCare(payRequestId, Number(new FormData(form).get('couponId')) || null);
+      case 'claim-coupon': return request('coupons/claim',{couponId:Number(btn.dataset.coupon)}).then(()=>reload()).catch(e=>toast(e.message));
       case 'request-refund': return refundOrder();
       case 'profile': return editProfile();
       case 'add': return editPet();

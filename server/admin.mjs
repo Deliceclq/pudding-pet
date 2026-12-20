@@ -80,6 +80,25 @@ async function review(db, user, body, reply) {
 export async function adminRoute(url, db, user, body, reply) {
   const route = url.pathname.slice('/api/admin/'.length);
   if(route==='dispatch')return adminDispatch(url,db,user,body,reply);
+  if (route==='coupons') {
+    if (body) {
+      if (body.accountId!==user.id || !['create','pause','active'].includes(body.action)) return reply(invalid('请检查优惠券操作。'),400);
+      if (body.action==='create') {
+        const code=text(body.code,32,'优惠码',3)?.toUpperCase(), title=text(body.title,60,'标题',1);
+        const kind=['fixed','percent'].includes(body.kind)?body.kind:null, value=Number(body.value);
+        if (!code || !kind || !Number.isSafeInteger(value) || value<1 || (kind==='percent'&&value>90)) return reply(invalid('请检查优惠券参数。'),400);
+        const min=Number.isSafeInteger(body.minAmountCents)&&body.minAmountCents>=0?body.minAmountCents:0;
+        const end=body.endsAt==null?null:Number(body.endsAt);
+        const row=await db.prepare(`INSERT INTO coupons(code,title,kind,value,min_amount_cents,ends_at) VALUES(?,?,?,?,?,?) RETURNING id,code,title,kind,value,min_amount_cents AS minAmountCents,status`).bind(code,title,kind,value,min,end).first();
+        return row?reply({accountId:user.id,coupon:row},201):reply(invalid('优惠码已存在。'),409);
+      }
+      const id=Number(body.id); if(!Number.isSafeInteger(id)||id<1)return reply(invalid('请检查优惠券编号。'),400);
+      const row=await db.prepare('UPDATE coupons SET status=? WHERE id=? RETURNING id,status').bind(body.action==='pause'?'paused':'active',id).first();
+      return row?reply({accountId:user.id,coupon:row}):reply(invalid('优惠券不存在。'),404);
+    }
+    const rows=await db.prepare(`SELECT c.id,c.code,c.title,c.kind,c.value,c.min_amount_cents AS minAmountCents,c.status,c.starts_at AS startsAt,c.ends_at AS endsAt,(SELECT COUNT(*) FROM coupon_claims x WHERE x.coupon_id=c.id) AS claimed FROM coupons c ORDER BY c.created_at DESC LIMIT 200`).all();
+    return reply({accountId:user.id,stats:{pending:0,approved:0,users:0,pets:0},size:200,page:1,items:rows.results,total:rows.results.length});
+  }
   if (route === 'settlements') {
     if (body) {
       if (body.accountId!==user.id || !Number.isSafeInteger(body.id) || !['care','home'].includes(body.kind) ||

@@ -124,7 +124,7 @@ async function route(request, env) {
     '/api/offers','/api/dispatch','/api/dispatch/view','/api/requests/raise','/api/care-safety','/api/request-invites','/api/requests/confirm','/api/requests/cancel','/api/requests/start','/api/requests/complete','/api/offers/withdraw',
     '/api/requests/reschedule','/api/requests/reschedule-respond','/api/requests/no-show','/api/requests/withdraw-service',
     '/api/service-records','/api/reviews','/api/reports','/api/order-center','/api/earnings','/api/withdrawals','/api/credit',
-    '/api/payments','/api/payments/create','/api/refunds'].includes(path);
+    '/api/payments','/api/payments/create','/api/refunds','/api/coupons','/api/coupons/claim'].includes(path);
   const admin = path.startsWith('/api/admin/');
   if (path === '/api/sitters') {
     if (request.method !== 'GET') return error('请求方法错误。',405);
@@ -146,10 +146,10 @@ async function route(request, env) {
     if (!user) return error('登录已失效，请重新登录。', 401);
     if (admin && user.grantedAt === null) return error('当前账号没有管理员权限。',403);
     if (admin && user.startedAt < user.grantedAt) return error('请重新登录以启用管理员权限。',401);
-    const write = admin ? (['/api/admin/dispatch','/api/admin/settlements','/api/admin/withdrawals','/api/admin/payments','/api/admin/refunds'].includes(path) ? request.method==='POST' : ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review','/api/admin/support-action','/api/admin/restriction'].includes(path)) :
+    const write = admin ? (['/api/admin/dispatch','/api/admin/settlements','/api/admin/withdrawals','/api/admin/payments','/api/admin/refunds','/api/admin/coupons'].includes(path) ? request.method==='POST' : ['/api/admin/share-review','/api/admin/review','/api/admin/report','/api/admin/review-moderate','/api/admin/credit-review','/api/admin/home-review','/api/admin/safety','/api/admin/referral-review','/api/admin/referral-promoter-review','/api/admin/support-action','/api/admin/restriction'].includes(path)) :
       !((homes && (['/api/homes/mine','/api/homes/edit','/api/homes/stay-photo'].includes(path) || (path==='/api/homes/chat' && request.method==='GET') || (path==='/api/homes/closures' && request.method==='GET'))) ||
         path === '/api/safety' || path === '/api/me' || path === '/api/request-detail' || path === '/api/order-center' || path === '/api/earnings' || path === '/api/credit' ||
-        path === '/api/checkin-photo' || path === '/api/payments' || (path === '/api/refunds' && request.method === 'GET') || (path === '/api/reports' && request.method === 'GET') || (path === '/api/referral' && request.method === 'GET') || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
+        path === '/api/checkin-photo' || path === '/api/payments' || path === '/api/coupons' || (path === '/api/refunds' && request.method === 'GET') || (path === '/api/reports' && request.method === 'GET') || (path === '/api/referral' && request.method === 'GET') || (['/api/inquiries','/api/calendar','/api/requests'].includes(path) && request.method === 'GET') ||
         (path === '/api/notifications' && request.method === 'GET'));
     if (request.method !== (write ? 'POST' : 'GET')) return error('请求方法错误。',405);
     if (write && (origin !== url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('content-type') || ''))) {
@@ -178,7 +178,7 @@ async function route(request, env) {
     if (orders) {
       const body = write ? await readBody(request,['/api/messages','/api/service-records','/api/checkins'].includes(path) ? 65536 : path==='/api/requests'?20000:12000) : null;
       if (write && (!body || typeof body !== 'object' || Array.isArray(body))) return error('请求内容无效或过大。',400);
-      if (path==='/api/payments' || path==='/api/payments/create' || path==='/api/refunds') return paymentRoute(url,DB,user.id,body,reply,env,request);
+      if (path==='/api/payments' || path==='/api/payments/create' || path==='/api/refunds' || path==='/api/coupons' || path==='/api/coupons/claim') return paymentRoute(url,DB,user.id,body,reply,env,request);
       return orderRoute(url, DB, user.id, body, reply);
     }
     return memberRoute(path, DB, user.id, write ? await readBody(request, path === '/api/pets' ? 65536 : 8192) : null, reply, env);

@@ -86,6 +86,12 @@
 .earnings-grid div { padding:14px 10px; border-radius:14px; background:#fff; border:1px solid #dcefe9; }
 .earnings-grid strong { display:block; color:#08716c; font-size:23px; }
 .earnings-grid span { display:block; color:var(--muted); font-size:12px; margin-top:5px; }
+.coupon-page { display:grid; gap:14px; }
+.coupon-card { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px; border:1px solid #f0d9a5; border-radius:16px; background:linear-gradient(110deg,#fffaf0,#fff); }
+.coupon-card > div { display:grid; gap:5px; }
+.coupon-card strong { color:#70451f; }
+.coupon-card b { color:#d56c2e; font-size:24px; }
+.coupon-card small { color:var(--muted); }
 .member-empty { text-align:center; margin:30px auto 8px; }
 .member-empty img { display:block; margin:auto; max-width:100%; }
 .member-empty h3 { margin:16px 0 6px; }

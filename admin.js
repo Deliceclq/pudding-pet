@@ -12,7 +12,7 @@
     timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
   }).format(seconds*1000) : '—';
   const labels = {paused:'已暂停',pending:'待审核', approved:'已通过', rejected:'已驳回', withdrawn:'已撤回', paid:'已人工打款', cancelled:'已取消', held:'托管中', released:'已释放', refund_pending:'退款审核中', partially_refunded:'部分退款', refunded:'已退款', failed:'失败', processed:'已处理'};
-  const titles = {dispatch:'派单管理',dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',payments:'支付托管',refunds:'退款申请',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',support:'客服工单'};
+  const titles = {dispatch:'派单管理',dashboard:'运营看板',shares:'公开评价',identities:'实名核验',incidents:'安全反馈',homes:'家庭审核',applications:'喂养师审核',users:'用户列表',reviews:'审核记录',reports:'订单纠纷',events:'订单异常',exceptions:'异常订单中心',credits:'信用明细',settlements:'结算台账',payments:'支付托管',refunds:'退款申请',withdrawals:'提现申请', 'referral-promoters':'推荐官审核','referral-rewards':'推广奖励',coupons:'优惠券',support:'客服工单'};
   const tips = {
     dispatch:'派单邀请 15 分钟未响应时尝试转派。仅显示首个服务日期未过的待接订单。',
     shares:'仅展示用户主动申请公开的评价。请核对文字中是否有住址、门禁、姓名、联系方式等隐私。通过后将展示在首页和服务详情。',
@@ -43,7 +43,7 @@
     withdrawals:['申请账号','提现金额','状态','申请时间','处理时间','操作'],
     payments:['付款人','收款人','订单类型','金额','状态','申请时间','操作'],
     refunds:['申请人','支付单','退款金额','原因','状态','申请时间','操作'],
-    'referral-promoters':['账号','推荐码','状态','提交时间','审核意见','操作'],
+     'referral-promoters':['账号','推荐码','状态','提交时间','审核意见','操作'],coupons:['优惠码','标题','类型','面额','状态','领取数','操作'],
     'referral-rewards':['推荐官','推荐码','好友','奖励','状态','提交时间','操作'],support:['提交人','问题类型','标题','描述','状态','更新时间','操作']
   };
   const panel = get('detail');
@@ -221,6 +221,7 @@
     if (view==='withdrawals') return [esc(row.username),'¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),date(row.reviewedAt||row.paidAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='referral-promoters') return [esc(row.username),'<strong>'+esc(row.code)+'</strong>',badge(row.status),date(row.submittedAt),esc(row.feedback||'—'),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     if (view==='referral-rewards') return [esc(row.username),esc(row.code),esc(row.invitee), '¥'+(row.amountCents/100).toFixed(2),badge(row.status),date(row.createdAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
+    if (view==='coupons') return [esc(row.code),esc(row.title),row.kind==='percent'?'折扣':'满减',row.kind==='percent'?row.value+' 折':'¥'+(row.value/100).toFixed(2),badge(row.status),String(row.claimed),'<button class="inspect" data-index="'+index+'">管理</button>'];
     if (view==='support') return [esc(row.username),esc(row.category),esc(row.subject),esc(row.body),'<span class="pill '+row.status+'">'+({pending:'待处理',handling:'处理中',resolved:'已解决'}[row.status]||row.status)+'</span>',date(row.updatedAt),'<button class="inspect" data-index="'+index+'">查看处理</button>'];
     const d=row.details;
     const reviewable=row.status==='pending' && row.username!==user.username;
@@ -302,11 +303,12 @@
     page=1;
     if (!keepQuery) query=get('query').value='';
     get('dispatch-metrics').hidden=view!=='dispatch';
+    get('new-coupon').hidden=view!=='coupons';
     get('dispatch-metrics').replaceChildren();
     get('query').placeholder={dispatch:'订单编号、宠物或区域',shares:'服务名称或评价文字',identities:'申请账号',incidents:'账号、家庭、类别或预约编号',homes:'账号、家庭名称或城市',applications:'账号、称呼或服务区域',users:'登录账号或昵称',reviews:'申请账号或审核人',reports:'举报人、订单或说明',events:'参与者、宠物或说明',exceptions:'订单、宠物或参与人',credits:'账号、称呼或城市',support:'标题、描述、称呼或联系方式'}[view];
     get('title').textContent=titles[view];
     get('hint').textContent=tips[view]+' 时间按北京时间显示。';
-    get('filters').hidden=view==='dashboard'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='settlements' && view!=='payments' && view!=='refunds' && view!=='withdrawals' && view!=='support' && !view.startsWith('referral-'));
+     get('filters').hidden=view==='dashboard'||view==='coupons'||(view!=='shares' && view!=='identities' && view!=='incidents' && view!=='homes' && view!=='applications' && view!=='reports' && view!=='events' && view!=='exceptions' && view!=='settlements' && view!=='payments' && view!=='refunds' && view!=='withdrawals' && view!=='support' && !view.startsWith('referral-'));
     get('list').hidden=view==='dashboard';
     get('dashboard').hidden=view!=='dashboard';
     document.querySelectorAll('#filters button').forEach(b=>{
@@ -329,7 +331,7 @@
         (view==='support'&&!['pending','handling','resolved','all'].includes(b.dataset.status)) ||
         (view==='referral-promoters'&&!['pending','approved','rejected','withdrawn','all'].includes(b.dataset.status)) ||
         (view==='referral-rewards'&&!['pending','approved','rejected','paid','all'].includes(b.dataset.status)) ||
-        (!['reports','events','exceptions','settlements','payments','refunds','withdrawals','support','referral-promoters','referral-rewards'].includes(view)&&!standardStates.includes(b.dataset.status));
+        (!['reports','events','exceptions','settlements','payments','refunds','withdrawals','support','referral-promoters','referral-rewards','coupons'].includes(view)&&!standardStates.includes(b.dataset.status));
     });
     if(view==='dispatch'){
       get('filters').hidden=false;
@@ -355,6 +357,7 @@
   get('search').onsubmit=event=>{event.preventDefault();search();};
   get('query').oninput=()=>{if (!get('query').value && query) search();};
   get('refresh').onclick=()=>{if(get('query').value.trim()!==query) search(); else load();};
+  get('new-coupon').onclick=()=>newCoupon();
   get('prev').onclick=()=>{page--;load();};
   get('next').onclick=()=>{page++;load();};
   get('dashboard-refresh').onclick=()=>{if(view==='dashboard')loadDashboard();};
@@ -434,6 +437,7 @@
     if (view==='support') return showSupport(row);
     if (view==='referral-promoters') return showReferralPromoter(row);
     if (view==='referral-rewards') return showReferralReward(row);
+    if (view==='coupons') return showCoupon(row);
     active=row;
     const d=row.details;
     const own=row.username===user.username;
@@ -534,6 +538,19 @@
       try{await request('admin/referral-review',{accountId:user.id,id:row.id,decision:btn.dataset.reward,note});clearDetail();toast('推广奖励已处理');load();}
       catch(e){toast(e.message);btn.disabled=false;} finally{sending=false;}
     });
+  }
+  function showCoupon(row) {
+    active=row; get('detail-title').textContent='优惠券';
+    get('content').innerHTML='<div class="applicant"><strong>'+esc(row.title)+'</strong>'+badge(row.status)+'</div><dl><dt>优惠码</dt><dd>'+esc(row.code)+'</dd><dt>面额</dt><dd>'+(row.kind==='percent'?row.value+' 折':'¥'+(row.value/100).toFixed(2))+'</dd><dt>已领取</dt><dd>'+row.claimed+' 张</dd></dl>'+(row.status==='active'?'<button class="primary" data-coupon-action="pause">暂停发放</button>':'<button class="primary" data-coupon-action="active">恢复发放</button>');
+    get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
+    get('content').querySelector('[data-coupon-action]').onclick=async()=>{try{await request('admin/coupons',{accountId:user.id,id:row.id,action:get('content').querySelector('[data-coupon-action]').dataset.couponAction});clearDetail();toast('优惠券状态已更新');load();}catch(e){toast(e.message);}};
+  }
+  function newCoupon() {
+    get('detail-title').textContent='新建优惠券';
+    get('content').innerHTML='<form id="coupon-create"><label>优惠码<input name="code" maxlength="32" required placeholder="例如 FIRST10"></label><label>标题<input name="title" maxlength="60" required placeholder="首单立减 10 元"></label><label>类型<select name="kind"><option value="fixed">固定金额</option><option value="percent">折扣</option></select></label><label>面额<input name="value" type="number" min="1" max="999999" required></label><label>最低消费（分）<input name="minAmountCents" type="number" min="0" value="0"></label><p role="alert"></p><button class="primary" type="submit">创建优惠券</button></form>';
+    get('review').hidden=true;get('report-review').hidden=true;get('credit-review').hidden=true;panel.showModal();panel.scrollTop=0;
+    const form=get('coupon-create'),error=form.querySelector('[role=alert]');
+    form.onsubmit=async event=>{event.preventDefault();if(sending)return;sending=true;try{const f=new FormData(form);await request('admin/coupons',{accountId:user.id,action:'create',code:f.get('code'),title:f.get('title'),kind:f.get('kind'),value:Number(f.get('value')),minAmountCents:Number(f.get('minAmountCents')||0)});clearDetail();toast('优惠券已创建');navigate('coupons','all');}catch(e){error.textContent=e.message;}finally{sending=false;}};
   }
   function showSupport(row) {
     active=row; get('detail-title').textContent='客服工单';
