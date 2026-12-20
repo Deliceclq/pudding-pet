@@ -374,6 +374,7 @@ async function orderCenter(db, uid, reply, query) {
     SELECT COUNT(CASE WHEN status='open' THEN 1 END) AS published,
       COUNT(CASE WHEN status IN ('matched','in_progress') THEN 1 END) AS active,
       COUNT(CASE WHEN status='completed' THEN 1 END) AS completed,
+      COUNT(CASE WHEN status='cancelled' THEN 1 END) AS cancelled,
       COUNT(CASE WHEN status='completed' AND NOT EXISTS (
         SELECT 1 FROM care_reviews v WHERE v.request_id=mine.id AND v.reviewer_id=?) THEN 1 END) AS reviewable,
       COUNT(CASE WHEN status='completed' AND EXISTS (
@@ -701,7 +702,9 @@ async function listRequests(db, uid, reply, query) {
   const areaFilter = (query.get('area') || '').trim();
   const dateFilter = query.get('date') || '';
   const maxBudget = query.get('maxBudget') || '';
+  const sort = query.get('sort') || 'recommended';
   if (serviceFilter && !services.includes(serviceFilter)) throw new Invalid('服务筛选无效。');
+  if (!['recommended','date','budget'].includes(sort)) throw new Invalid('排序方式无效。');
   if (areaFilter.length > 40 || (dateFilter && !validDate(dateFilter))) throw new Invalid('接单筛选条件无效。');
   if (maxBudget && !/^\d+$/.test(maxBudget)) throw new Invalid('请检查预算上限。');
   const budget = maxBudget ? integer(Number(maxBudget),1,9999,'预算上限') : null;
@@ -736,11 +739,14 @@ async function listRequests(db, uid, reply, query) {
       AND (?='' OR EXISTS(SELECT 1 FROM care_visits v WHERE v.request_id=r.id AND v.day=?))
       AND (? IS NULL OR CAST(json_extract(r.details,'$.budget') AS INTEGER)<=?)
       AND json_extract(r.details,'$.date')>=date('now','+8 hours')
-      ORDER BY COALESCE(json_extract(r.details,'$.urgent'),0) DESC,(rtrim(trim(json_extract(r.details,'$.area')),'区')=rtrim(?,'区')) DESC,
-        (json_extract(r.details,'$.budget')>=CASE json_extract(r.details,'$.service') WHEN 'cat' THEN ? ELSE ? END) DESC,
-        json_extract(r.details,'$.date'),r.created_at DESC,r.id LIMIT ? OFFSET ?`).bind(
+      ORDER BY COALESCE(json_extract(r.details,'$.urgent'),0) DESC,
+        CASE WHEN ?='recommended' THEN (rtrim(trim(json_extract(r.details,'$.area')),'区')=rtrim(?,'区')) ELSE 0 END DESC,
+        CASE WHEN ?='recommended' THEN (json_extract(r.details,'$.budget')>=CASE json_extract(r.details,'$.service') WHEN 'cat' THEN ? ELSE ? END) ELSE 0 END DESC,
+        CASE WHEN ?='budget' THEN CAST(json_extract(r.details,'$.budget') AS INTEGER) END DESC,
+        CASE WHEN ? IN ('date','recommended') THEN json_extract(r.details,'$.date') END,
+        r.created_at DESC,r.id LIMIT ? OFFSET ?`).bind(
       uid,uid,sitter.city,JSON.stringify(sitter.services),serviceFilter,serviceFilter,areaFilter,areaFilter,
-      dateFilter,dateFilter,budget,budget,sitter.area,sitter.catPrice||0,sitter.dogPrice||0,board?pageSize:100,offset).all();
+      dateFilter,dateFilter,budget,budget,sort,sitter.area,sort,sitter.catPrice||0,sitter.dogPrice||0,sort,sort,board?pageSize:100,offset).all();
     matches = open.results[0]?.matches || 0;
     const availability = open.results.length ? await availabilityMap(db,uid) : new Map();
     for (const row of open.results) {
@@ -749,7 +755,7 @@ async function listRequests(db, uid, reply, query) {
       opportunities.push({...request,conflict,...sitterMatch(sitter,request.details,conflict)});
     }
   }
-  const result = {accountId:uid, isSitter:Boolean(sitter), city:sitter?.city || '', ...totals.results[0], matches, opportunities};
+  const result = {accountId:uid, isSitter:Boolean(sitter), city:sitter?.city || '', sort, ...totals.results[0], matches, opportunities};
   if (board) return reply({...result, dispatch,applicationStatus, more:offset+opportunities.length < matches});
   const offers = new Map();
   for (const row of offerRows.results) {

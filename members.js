@@ -64,6 +64,10 @@ const memberCenter = (() => {
   let photoVersion = 0;
   let boardFilters = {};
   let historyFilter = 'all', jumpReview = '';
+  const requestDraftKey = () => 'zhaolinli-request-draft-' + (user?.id || 'guest');
+  function readRequestDraft() { try { return JSON.parse(localStorage.getItem(requestDraftKey()) || 'null'); } catch { return null; } }
+  function saveRequestDraft(value) { try { localStorage.setItem(requestDraftKey(), JSON.stringify(value)); } catch {} }
+  function clearRequestDraft() { try { localStorage.removeItem(requestDraftKey()); } catch {} }
 
   async function request(path, payload) {
     const owner = user.id;
@@ -318,7 +322,8 @@ const memberCenter = (() => {
       <div class="request-heading"><div><h3>${esc(d.petName)} · ${serviceName[d.service]}</h3>
       <p>${esc(d.city)} · ${esc(d.area)} · ${planLabel(d)} · 总预算 ¥${totalBudget(d)}</p>${extras(d)}${planDetails(d)}</div>${statusPill(order.status)}</div>
       <dl class="member-details">${info('照护说明',d.note || '未填写')}${info('宠物主人',order.owner)}</dl>
-      ${offerList(order)}${owner && order.status==='open' ? sitterRecommendations(order) : ''}${orderActions(order,owner)}</article>`;
+      ${offerList(order)}${owner && order.status==='open' ? sitterRecommendations(order) : ''}${orderActions(order,owner)}
+      ${owner && ['completed','cancelled'].includes(order.status) ? `<button class="link-edit repeat-request" data-action="duplicate-request" data-request="${esc(order.id)}">再次发布这类需求 ${icon('arrow')}</button>` : ''}</article>`;
   }
   function sitterRecommendations(order) {
     const rows = order.recommendedSitters || [];
@@ -336,7 +341,8 @@ const memberCenter = (() => {
     const owned = (data.requests && data.requests.owned) || [];
     const opportunities = (data.requests && data.requests.opportunities) || [];
     const assigned = (data.requests && data.requests.assigned) || [];
-    const add = '<button class="member-cta" data-action="create-request">发布照护需求</button>';
+    const add = '<div class="request-intro-actions"><button class="member-cta" data-action="create-request">发布照护需求</button>' +
+      (owned.length ? '<button class="link-edit" data-action="duplicate-latest">复制最近一次</button>' : '') + '</div>';
     return `<section class="member-box requests-intro">${title('照护需求',add)}
       <p>发布后系统会自动邀请合适的喂养师。点「查看订单详情」跟踪邀请、查看人数和申请进度。</p>
       <a href="#notifications" class="link-edit">消息中心 <b class="notice-count" data-unread hidden></b> ${icon('arrow')}</a></section>
@@ -345,7 +351,9 @@ const memberCenter = (() => {
   }
   let dispatchFocus='',dispatchBusy=false;
   function boardPath(filters, offset = 0) {
-    const query = new URLSearchParams({board:'1', ...filters});
+    const values = {...filters};
+    if (values.sort === 'recommended') delete values.sort;
+    const query = new URLSearchParams({board:'1', ...values});
     if (offset) query.set('offset', offset);
     if (dispatchFocus) query.set('focus',dispatchFocus);
     return 'requests?' + query;
@@ -577,6 +585,7 @@ const memberCenter = (() => {
         <label>服务日期<input data-board-filter="date" name="date" type="date" min="${requestDate()}" max="${requestDate(90)}" value="${esc(f.date)}"></label>
         <label>区域<input data-board-filter="area" name="area" maxlength="40" placeholder="区县或商圈" value="${esc(f.area)}"></label>
         <label>每次预算上限（元）<input data-board-filter="maxBudget" name="maxBudget" type="number" inputmode="numeric" min="1" max="9999" placeholder="不限" value="${esc(f.maxBudget)}"></label>
+        <label>排序<select data-board-filter="sort" name="sort"><option value="recommended" ${(!f.sort||f.sort==='recommended')?'selected':''}>推荐优先</option><option value="date" ${f.sort==='date'?'selected':''}>日期优先</option><option value="budget" ${f.sort==='budget'?'selected':''}>预算优先</option></select></label>
         <button type="submit" class="member-cta" data-action="apply-board-filter">筛选</button>
       </form></details>
       <p class="board-filter-status" id="board-filter-status" role="status">${boardStatus(board)}</p>
@@ -666,7 +675,8 @@ const memberCenter = (() => {
       </div>
       ${reviewText('收到的评价',row.receivedReview)}${reviewText('我的评价',row.myReview)}
       <div class="care-foot"><div>总预算 <b>¥${totalBudget(row.details)}</b></div>
-        <a href="#order/${esc(row.id)}" ${needsRating(row)?'data-jump-review':''} aria-label="${esc(row.details.petName)} · ${action}">${action} ${icon('arrow')}</a>
+        <span class="care-foot-actions"><a href="#order/${esc(row.id)}" ${needsRating(row)?'data-jump-review':''} aria-label="${esc(row.details.petName)} · ${action}">${action} ${icon('arrow')}</a>
+        ${owner && ['completed','cancelled'].includes(row.status) ? `<button class="link-edit repeat-request" data-action="duplicate-request" data-request="${esc(row.id)}">再次发布</button>` : ''}</span>
       </div>
     </article>`;
   }
@@ -809,10 +819,20 @@ const memberCenter = (() => {
     form.querySelectorAll('[name=times]').forEach(el=>el.onchange=recalc);
     recalc();
   }
-  function editRequest() {
+  function duplicateRequest(order) {
+    if (!order) return toast('找不到可复制的订单资料，请刷新后重试。');
+    editRequest(order.details || order);
+  }
+  function editRequest(template = null) {
     const pets = data.pets || [];
     if (!pets.length) { toast('请先添加宠物档案'); location.hash='#pets'; return; }
-    const service=pets[0].species==='dog'?'dog':'cat';
+    const saved = template ? null : readRequestDraft();
+    const source = template || saved || {};
+    const sourceVisits = Array.isArray(source.visits) ? source.visits.filter(v=>v?.date>=requestDate() && v?.date<=requestDate(90)) : [];
+    const sourceMode = source.mode || (sourceVisits.length > 1 ? 'select' : 'range');
+    const service=source.service || (pets[0].species==='dog'?'dog':'cat');
+    const selectedIds = new Set(source.petIds || (source.petId ? [source.petId] : [pets[0].id]));
+    const restoredDraft = Boolean(saved && !template);
     const dateRange=`type="date" required min="${requestDate()}" max="${requestDate(90)}"`;
     const daySet=new Set();
     let month=requestDate().slice(0,7);
@@ -830,19 +850,20 @@ const memberCenter = (() => {
     openEditor('发布照护需求', `
       ${choices('service','上门服务',serviceName,service)}
       <fieldset><legend>选择宠物 · 同类可多选</legend><div class="pick pet-picks">
-        ${pets.map((p,i)=>`<label><input type="checkbox" name="petIds" value="${p.id}" data-species="${p.species}" ${i===0?'checked':''}><span>${art(p.species)}${esc(p.name)}</span></label>`).join('')}
+        ${pets.map((p,i)=>`<label><input type="checkbox" name="petIds" value="${p.id}" data-species="${p.species}" ${selectedIds.has(p.id) || (!source.petIds && !source.petId && i===0)?'checked':''}><span>${art(p.species)}${esc(p.name)}</span></label>`).join('')}
       </div><p id="pet-tip" class="auth-hint" hidden>还没有对应的宠物档案，先到「我的宠物」添加。</p></fieldset>
-      <div class="double">${citySelect('city','服务城市',profile().city,'required')}${regionSelect('area','区县或商圈','','required')}</div>
-      ${choices('mode','服务日期 · 未来 90 天内',{range:'连续日期',select:'指定日期'},'range')}
-      <div id="visit-range" class="double">${input('start','开始日期',requestDate(),dateRange)}${input('end','结束日期（含）',requestDate(),dateRange)}</div>
+      <div class="double">${citySelect('city','服务城市',source.city || profile().city,'required')}${regionSelect('area','区县或商圈',source.area || '','required')}</div>
+      ${restoredDraft ? '<div class="draft-banner">已恢复上次未完成的填写 <button type="button" class="link-edit" id="clear-request-draft">清除草稿</button></div>' : ''}
+      ${choices('mode','服务日期 · 未来 90 天内',{range:'连续日期',select:'指定日期'},sourceMode)}
+      <div id="visit-range" class="double">${input('start','开始日期',source.start || source.date || sourceVisits[0]?.date || requestDate(),dateRange)}${input('end','结束日期（含）',source.end || sourceVisits.at(-1)?.date || source.date || requestDate(),dateRange)}</div>
       <div id="visit-picker" hidden></div>
-      ${choices('slots','每天上门时段 · 可多选',slotName,['上午'],true)}
-      ${input('budget','每次上门预算（元，含所选宠物）','50','type="number" required min="1" max="9999" inputmode="numeric"')}
-      ${choices('urgent','派单顺序',{normal:'普通',yes:'加急 · 优先展示'},'normal')}
-      ${input('tip','整单额外小费（元，选填）','0','type="number" min="0" max="999" inputmode="numeric"')}
+      ${choices('slots','每天上门时段 · 可多选',slotName,source.slots || (source.slot ? [source.slot] : ['上午']),true)}
+      ${input('budget','每次上门预算（元，含所选宠物）',source.budget || '50','type="number" required min="1" max="9999" inputmode="numeric"')}
+      ${choices('urgent','派单顺序',{normal:'普通',yes:'加急 · 优先展示'},source.urgent ? 'yes' : 'normal')}
+      ${input('tip','整单额外小费（元，选填）',source.tip || '0','type="number" min="0" max="999" inputmode="numeric"')}
       <p class="auth-hint">加急免费，不保证接单。小费按整单收一次，免平台服务费，部分退款优先退小费。</p>
       <output id="plan-total" aria-live="polite"></output>
-      ${area('note','照护说明','','喂食份量、遛狗习惯等，请勿填写电话、门牌号或密码',500)}`,
+      ${area('note','照护说明',source.note || '','喂食份量、遛狗习惯等，请勿填写电话、门牌号或密码',500)}`,
       '发布需求','requests', fields => {
         if (!fields.has('petIds')) throw new Error('请至少选择一只宠物。');
         if (!fields.has('slots')) throw new Error('请至少选择一个时段。');
@@ -861,6 +882,13 @@ const memberCenter = (() => {
     }
     city.onchange=updateRegions;
     updateRegions();
+    if (sourceVisits.length) {
+      sourceVisits.forEach(v=>daySet.add(v.date));
+      if (sourceMode === 'select') {
+        form.elements.mode.value = 'select';
+        month = sourceVisits[0].date.slice(0,7);
+      }
+    }
     function update(event) {
       if (event?.target===start && start.value && end.value<start.value) end.value=start.value;
       end.min=start.value || requestDate();
@@ -893,8 +921,14 @@ const memberCenter = (() => {
       if (day) daySet.has(day)?daySet.delete(day):daySet.add(day);
       else month=shiftMonth(month,Number(btn.dataset.month));
       update();
+      persistDraft();
     };
-    form.querySelector('.editor-inner').addEventListener('input',update);
+    const persistDraft = () => {
+      const fields = new FormData(form);
+      saveRequestDraft({petIds:fields.getAll('petIds'),service:fields.get('service'),city:fields.get('city'),area:fields.get('area'),mode:fields.get('mode'),start:fields.get('start'),end:fields.get('end'),slots:fields.getAll('slots'),budget:fields.get('budget'),urgent:fields.get('urgent')==='yes',tip:fields.get('tip'),note:fields.get('note'),visits:visits(fields)});
+    };
+    form.querySelector('.editor-inner').addEventListener('input',()=>{update();persistDraft();});
+    $('#clear-request-draft')?.addEventListener('click',()=>{clearRequestDraft();editor.close();editRequest();});
     update();
   }
   function offerEditor(request) {
@@ -1954,6 +1988,7 @@ const memberCenter = (() => {
       try {
         const result = await request(action,values(fields));
         if (revision !== serial || !editor.open) return;
+        if (action === 'requests') clearRequestDraft();
         if (result.pet) {
           const i = data.pets.findIndex(p => p.id === result.pet.id);
           if (i < 0) data.pets.push(result.pet);
@@ -2051,6 +2086,11 @@ const memberCenter = (() => {
       case 'edit': return editPet(pet);
       case 'apply': return editApplication();
       case 'create-request': return editRequest();
+      case 'duplicate-request': {
+        const rows=[...(data.requests?.owned || []),...(data.orderCenter?.published || []),...(data.orderCenter?.completed || [])];
+        return duplicateRequest(rows.find(row=>row.id===btn.dataset.request));
+      }
+      case 'duplicate-latest': return duplicateRequest((data.requests?.owned || [])[0]);
       case 'calendar-day':
         selectedDay=btn.dataset.day;
         body.innerHTML=calendarPage();

@@ -1095,6 +1095,8 @@ test('接单大厅先筛选再分页，同日发布的需求不重不漏',async 
   assert.equal(page.more,true);
   assert.equal(next.more,false);
   assert.equal(new Set([...page.opportunities,...next.opportunities].map(r=>r.id)).size,23);
+  assert.equal((await as(b,path+'&sort=budget')).sort,'budget');
+  await as(b,path+'&sort=unknown',null,400);
 });
 
 test('超过一百条的订单记录仍可翻页且统计覆盖全部订单',async t=>{

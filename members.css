@@ -152,8 +152,11 @@
 .board-join { display:flex; align-items:center; justify-content:center; gap:32px; padding-block:46px; }
 .board-join p { margin:8px 0 18px; max-width:34em; }
 .board-join .member-cta { width:fit-content; }
-.board-filters { display:grid; grid-template-columns:1fr 1.25fr 1fr 1fr auto; gap:12px; align-items:end; }
+.board-filters { display:grid; grid-template-columns:1fr 1.25fr 1fr 1fr 1fr auto; gap:12px; align-items:end; }
 .board-filters label { display:grid; gap:6px; margin:0; min-width:0; color:#405f52; font-size:13px; }
+.request-intro-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.repeat-request { margin-top:12px; }
+.draft-banner { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:12px; background:#fff5d8; color:#72501d; font-size:13px; }
 .board-filters input,.board-filters select { min-height:44px; height:44px; font-size:15px; font-weight:400; background:#fff; padding:8px 10px; }
 .board-filters button,.demand-row .member-cta,.board-join .member-cta { background:#165944; min-height:44px; }
 .board-filters button:hover,.demand-row .member-cta:hover,.board-join .member-cta:hover { background:#0b4533; }
