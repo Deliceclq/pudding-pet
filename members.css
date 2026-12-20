@@ -199,6 +199,9 @@
 .sitter-recommend-actions { grid-column:2/-1; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
 .sitter-recommend-actions .link-edit { font-size:13px; }
 .support-history { display:grid; gap:10px; }
+.coupon-welcome { display:grid; gap:4px; margin:12px 0 14px; padding:13px 15px; border:1px solid #f1d8a4; border-radius:14px; background:linear-gradient(120deg,#fff6df,#f4fbef); color:#704b21; }
+.coupon-welcome strong { font-size:15px; }
+.coupon-welcome span { color:#856b48; font-size:12px; line-height:1.6; }
 .support-history > .member-title { margin-bottom:0; }
 .support-ticket-mini { display:grid; gap:4px; padding:11px 13px; border:1px solid var(--line); border-radius:12px; background:#fbfdf9; }
 .support-ticket-mini span { display:flex; justify-content:space-between; gap:10px; }

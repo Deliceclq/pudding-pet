@@ -220,6 +220,12 @@ async function route(request, env) {
     statements.push(DB.prepare(
       'INSERT INTO accounts (id,username,display_name,password_salt,password_hash,iterations,created_at) VALUES (?,?,?,?,?,?,?)'
     ).bind(account.id, name, display, salt, hash, ROUNDS, now));
+    // Starter coupons are claimed in the same transaction as the account.
+    // This keeps the welcome pack complete even if registration is retried.
+    for (const code of ['WELCOME_CARE_10','HOLIDAY_CARE_20','HOME_EXPERIENCE_9']) {
+      statements.push(DB.prepare(`INSERT INTO coupon_claims(coupon_id,account_id)
+        SELECT id,? FROM coupons WHERE code=? AND status='active'`).bind(account.id, code));
+    }
     const referralCode = typeof form.referralCode === 'string' ? form.referralCode.trim().toUpperCase() : '';
     if (referralCode) {
       if (!/^[A-Z0-9]{6,16}$/.test(referralCode)) return error('推荐码格式无效。',400);

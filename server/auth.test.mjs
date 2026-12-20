@@ -91,6 +91,19 @@ test('注册、大小写、跨设备、退出、过期与会话轮换', async t 
   assert.equal((await call('session', null, 200, c.cookie)).user, null);
 });
 
+test('新用户注册自动领取三张新手优惠券', async t => {
+  const { db, call } = setup();
+  t.after(() => db.close());
+  const profile = { username:'首单礼包用户', password:randomBytes(24).toString('hex') };
+  const registered = await call('register', profile, 201);
+  const coupons = await call('coupons', null, 200, registered.cookie);
+  assert.equal(coupons.items.length, 3);
+  assert.ok(coupons.items.every(item => item.claimed && !item.redeemed));
+  assert.deepEqual(new Set(coupons.items.map(item => item.code)), new Set([
+    'WELCOME_CARE_10','HOLIDAY_CARE_20','HOME_EXPERIENCE_9'
+  ]));
+});
+
 test('拒绝跨站请求、无效输入与超限请求', async t => {
   const { db, call, env } = setup();
   t.after(() => db.close());
